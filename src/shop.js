@@ -117,7 +117,7 @@ export function guests(s, dt) {
   }
   if (known.length && s.hour % DAY >= 12 && s.lastMerchant !== day) { s.lastMerchant = day; visit(s, 'merchant', { merchant: true, limit: 1.05, cart: { n: 0 } }); }
   hungry(s, dt, day);
-  const free = sellers(s).filter((p) => p.counter).length;
+  const free = sellers(s).filter((p) => p.counter).length * (step(shop).serves ?? 1);
   let busy = 0;
   for (const v of s.visitors) {
     if (walk(s, v, dt, v.cart ? 0.75 : 0.9)) continue;
@@ -125,7 +125,7 @@ export function guests(s, dt) {
     if (v.inn) { dine(s, v, dt); continue; }
     v.phase = 'buy'; v.dir = 'up';
     v.waited = (v.waited ?? 0) + dt;
-    // Every seller serves one customer at a time.
+    // A bigger shop lets every seller serve more customers at once.
     if (busy < free) { busy++; v.left -= dt; if (v.left > 0) continue; serve(s, v); } else if (v.waited < 2.5 || v.order) continue; else { v.sad = true; v.why = 'nobody'; s.missed++; (s.why ??= {}).nobody = (s.why.nobody ?? 0) + 1; s.name = Math.max(10, s.name - 0.5); }
     v.phase = 'go';
     if (!go(s, v, ...v.from)) v.gone = true;

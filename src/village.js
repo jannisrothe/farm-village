@@ -68,7 +68,7 @@ export const coming = (s, b, good) => s.people.reduce((n, p) => n + (p.trip && p
 export function wants(s, b) {
   const makes = makesOf(b);
   if (makes) {
-    const goods = partsOf(makes).map(([good, n]) => { const has = have(s, b, good) + coming(s, b, good), left = Math.floor(n * 8 - has), can = spare(s, good, b); return { good, n: Math.min(left, can), fine: left >= n && can >= n, share: has / n }; }).filter((o) => o.fine).sort((x, y) => x.share - y.share);
+    const goods = partsOf(makes).map(([good, n]) => { const has = have(s, b, good) + coming(s, b, good), left = Math.floor(n * 16 - has), can = spare(s, good, b); return { good, n: Math.min(left, can), fine: left >= n && can >= n, share: has / n }; }).filter((o) => o.fine).sort((x, y) => x.share - y.share);
     if (hosts(s, b) && foodFor(s)) for (const good of MEALS) { const has = (b.table?.[good]?.n ?? 0) + coming(s, b, good), n = Math.min(Math.floor(TABLE - has), spare(s, good, b)); if (!s.hold[good] && has < TABLE / 2 && n >= 4) goods.unshift({ good, n, share: 0 }); }
     return { room: Math.max(0, ...goods.map((o) => o.n)), goods };
   }
@@ -85,7 +85,7 @@ export function wants(s, b) {
 
 // ---------- jobs ----------
 export const workersOf = (s, b) => s.people.filter((p) => p.job === b.id);
-export const placesOf = (s, b) => { const d = BUILDINGS[b.type]; return !d.jobs || b.built < 1 || s.stage < (d.jobStage ?? 0) ? 0 : step(b).places ?? d.jobs; };
+export const placesOf = (s, b) => { const d = BUILDINGS[b.type]; return !d.jobs || b.built < 1 || s.stage < (d.jobStage ?? 0) ? 0 : d.jobs; };
 export const canWork = (s, p, b) => { const d = BUILDINGS[b.type], home = byId(s, p.home); return !hired(p) && !p.trek && (!d.skill || BUILDINGS[home.type].tier >= d.skill); };
 /** People without work who could start here. Those from simple homes come first, so that skilled people stay free for skilled work. */
 export function candidates(s, b) {
@@ -106,6 +106,8 @@ export function canHire(s, b) {
   if (workersOf(s, b).length >= placesOf(s, b)) return no('Every place is taken');
   const next = candidates(s, b)[0];
   if (next) return { ok: true, p: next.p };
+  // An empty workplace comes before a second person somewhere else.
+  const second = !workersOf(s, b).length && s.people.map((p) => ({ p, from: byId(s, p.job) })).find(({ p, from }) => from && workersOf(s, from).length > 1 && !p.trip && !p.bag && !p.basket && canWork(s, p, b));
   if (skill > 1) {
     for (const p of s.people) {
       const at = byId(s, p.job);
@@ -113,10 +115,12 @@ export function canHire(s, b) {
       const instead = candidates(s, at)[0]?.p;
       if (instead) return { ok: true, p, instead, at };
     }
+    if (second) return { ok: true, ...second };
     const where = skill === 3 ? 'townhouses' : 'cottages';
     return no(homes(s).some((o) => o.family && BUILDINGS[o.type].tier >= skill) ? `Everyone from the ${where} has work already. Improve another ${skill === 3 ? 'cottage' : 'hut'}` : `Only people from ${where} can do this. Improve a happy ${skill === 3 ? 'cottage' : 'hut'}`);
   }
-  return no('Nobody is free. Build another home, or let someone go elsewhere');
+  if (second) return { ok: true, ...second };
+  return no('Nobody is free. Build another home, improve one, or let someone go elsewhere');
 }
 /** Hires the next free person. It costs nothing, but every person works in one place only. */
 export function hire(s, b) {
@@ -275,6 +279,21 @@ export function finishTrip(s, p, type, t) {
   } else { if (base) lay(s, p, base); p.cart = null; p.trip = null; }
 }
 
+// ---------- limits in the barn ----------
+/** The largest share of the barn one crop may take, as long as you set none yourself. */
+export const SHARE = 0.25;
+/** How much of a crop may lie in the barn. */
+export const mostOf = (s, crop) => Math.floor(room(s) * (s.most?.[crop] ?? SHARE));
+/** From here on the fields wait, so that there is always room for what the workshops make. */
+export const FILLED = 0.85;
+export const enough = (s, crop) => s.goods[crop].n >= mostOf(s, crop) || stored(s) >= room(s) * FILLED;
+/** Whether ripe plants of this kind stay in the field for now. Without a limit of your own that only happens in a barn that is half full. */
+export function stays(s, crop) {
+  const bags = s.people.reduce((n, p) => n + (p.bag?.n ?? 0), 0), own = s.people.reduce((n, p) => n + (p.bag?.good === crop ? p.bag.n : 0), 0);
+  if (stored(s) + bags >= room(s) * FILLED) return true;
+  return (s.most?.[crop] !== undefined || stored(s) > room(s) / 2) && s.goods[crop].n + own >= mostOf(s, crop);
+}
+
 // ---------- foreman ----------
 /** Whether this crop grows on most of a plot at all: some need the river or another land. */
 export const growsOn = (p, crop) => plotTiles(p).filter(([x, y]) => takes(crop, x, y)).length * 2 >= p.cells.length;
@@ -288,14 +307,15 @@ export function bestCrop(s, p, purse = s.coins) {
   // Workshops with someone at work get what they need first.
   const asked = new Set(s.buildings.filter((b) => makesOf(b) && workersOf(s, b).length).map((b) => makesOf(b).from));
   const worth = (k) => (asked.has(k) && s.goods[k].n < 40 ? 30 : 0) + CROPS[k].price * 4 - s.goods[k].n - (coming[k] ?? 0) + (CROPS[k].best === season ? 25 : 0) + (soil < 50 ? CROPS[k].soil * 8 : 0);
-  return Object.keys(CROPS).filter((k) => open(s, k) && CROPS[k].seed * bare <= purse && growsOn(p, k) && !tooCold(s, p, k) && (k !== 'flax' || (ready(s, 'weaver').length && s.goods.flax.n < 60)) && (k !== 'wheat' || (ready(s, 'handmill').length + ready(s, 'mill').length && s.goods.wheat.n < 90))).sort((a, b) => worth(b) - worth(a))[0] ?? null;
+  return Object.keys(CROPS).filter((k) => open(s, k) && !enough(s, k) && CROPS[k].seed * bare <= purse && growsOn(p, k) && !tooCold(s, p, k) && (k !== 'flax' || (ready(s, 'weaver').length && s.goods.flax.n < 60)) && (k !== 'wheat' || (ready(s, 'handmill').length + ready(s, 'mill').length && s.goods.wheat.n < 90))).sort((a, b) => worth(b) - worth(a))[0] ?? null;
 }
 /** What is sown next on a plot with an order, or null while it has to wait. */
 export function nextCrop(s, p) {
-  if (p.again !== 'auto') return CROPS[p.again] && growsOn(p, p.again) && !tooCold(s, p, p.again) ? p.again : null;
+  // With enough of one thing in the barn, something else is sown.
+  if (p.again !== 'auto') return !CROPS[p.again] || !growsOn(p, p.again) || tooCold(s, p, p.again) ? null : enough(s, p.again) ? bestCrop(s, p) : p.again;
   // Bare spots between growing plants get the same crop.
   const here = p.cells.find((c) => c.crop)?.crop;
-  return here && growsOn(p, here) && !tooCold(s, p, here) ? here : bestCrop(s, p);
+  return here && growsOn(p, here) && !tooCold(s, p, here) && !enough(s, here) ? here : bestCrop(s, p);
 }
 /** One order for all plots of a farm, and for those drawn later. Returns how many plots can take it. */
 export function orderFarm(s, b, again) {
@@ -442,14 +462,14 @@ export function problem(s, b) {
   }
   if (b.type === 'steward' && !familyOf(s, b).length) return { icon: 'icon_work', text: 'The office needs a steward' };
   if (b.type === 'barn') {
-    if (b === cartsOf(s) && stored(s) >= 1 && !ready(s, 'barn').some((o) => workersOf(s, o).length)) return { icon: 'icon_work', text: `Nobody carries goods out of the barn${canHire(s, b).ok ? '' : ', and nobody is free. Build another home'}` };
+    if (b === cartsOf(s) && stored(s) >= 1 && !ready(s, 'barn').some((o) => workersOf(s, o).length)) return { icon: 'icon_work', text: `Nobody carries goods out of the barn${canHire(s, b).ok ? '' : ', and nobody is free'}` };
     const late = waitsLong(s), open = ready(s, 'barn').find((o) => workersOf(s, o).length < placesOf(s, o));
-    return late && b === (open ?? cartsOf(s)) ? { icon: 'icon_work', text: `The ${BUILDINGS[late.type].name.toLowerCase()} waits long for its goods. ${open ? 'Hire another carrier' : 'Improve a barn or build another one'}` } : null;
+    return late && b === (open ?? cartsOf(s)) ? { icon: 'icon_work', text: `The ${BUILDINGS[late.type].name.toLowerCase()} waits long for its goods. ${open ? 'A second carrier helps, or a better barn' : 'Improve the barn or its carts'}` } : null;
   }
   if (!d.jobs) return null;
   const here = workersOf(s, b);
-  if (d.fields) return here.length ? null : { icon: 'icon_work', text: `${nameOf(s, b)} needs farmers${canHire(s, b).ok ? '' : ', and nobody is free. Build another home'}` };
-  if (!here.length) return { icon: 'icon_work', text: `Nobody works at the ${d.name.toLowerCase()}${d.skill > 1 || canHire(s, b).ok ? '' : ', and nobody is free. Build another home'}` };
+  if (d.fields) return here.length ? null : { icon: 'icon_work', text: `${nameOf(s, b)} needs a farmer${canHire(s, b).ok ? '' : ', and nobody is free'}` };
+  if (!here.length) return { icon: 'icon_work', text: `Nobody works at the ${d.name.toLowerCase()}${d.skill > 1 || canHire(s, b).ok ? '' : ', and nobody is free'}` };
   const why = here.every((p) => WAITS[p.idle]) ? WAITS[here[0].idle] : null;
   return why ? { icon: GOODS[here[0].idle] ? `icon_${here[0].idle}` : here[0].idle === 'trees' ? 'icon_axe' : 'icon_work', text: `${d.name}: ${why[0].toLowerCase()}${why.slice(1)}` } : null;
 }

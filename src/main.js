@@ -359,10 +359,10 @@ function card() {
     const here = vil.workersOf(s, b), places = vil.placesOf(s, b), trade = g.BUILDINGS[b.type].trade;
     table();
     if (text) note(text);
-    if (here.length >= places) note(places === 1 ? 'The only place is taken.' : `All ${count(places, 'place')} taken.`); else {
-    const can = vil.canHire(s, b), free = g.unhired(s).length, hire = el('button', '', { className: 'hire', disabled: !can.ok, onclick: () => { const r = vil.hire(s, b); sound.play(r.ok ? 'hire' : 'no'); say(!r.ok ? r.why : `${r.p.name} works as a ${trade.toLowerCase()} now.${r.instead ? ` ${r.instead.name} takes over at the ${g.BUILDINGS[r.at.type].name.toLowerCase()}.` : ''}`); holding = false; card(); panels(); save(); } });
-    hire.append(icon('icon_hire', 26), 'Hire someone'); out.push(hire);
-    note(can.ok ? `${count(places - here.length, 'place')} open. ${count(free, 'person', 'people')} without work.` : `${can.why}.`);
+    if (here.length >= places) note(places === 1 ? 'The only place is taken.' : 'Two people work here. That is the most.'); else {
+    const can = vil.canHire(s, b), free = g.unhired(s).length, hire = el('button', '', { className: 'hire', disabled: !can.ok, onclick: () => { const r = vil.hire(s, b); sound.play(r.ok ? 'hire' : 'no'); say(!r.ok ? r.why : `${r.p.name} works as a ${trade.toLowerCase()} now.${r.instead ? ` ${r.instead.name} takes over at the ${g.BUILDINGS[r.at.type].name.toLowerCase()}.` : r.from ? ` Before that, ${r.p.name} was the second person at the ${g.nameOf(s, r.from).toLowerCase()}.` : ''}`); holding = false; card(); panels(); save(); } });
+    hire.append(icon('icon_hire', 26), here.length ? 'Hire a second person' : 'Hire someone'); out.push(hire);
+    note(!can.ok ? here.length ? `One person is enough. ${can.why}.` : `${can.why}.` : can.from ? `Nobody is free, so ${can.p.name} would come over from the ${g.nameOf(s, can.from).toLowerCase()}. Someone else stays there.` : `${here.length ? 'One person is enough, a second one gets more done.' : places === 1 ? 'It takes one person.' : 'One person is enough to run it.'} ${count(free, 'person', 'people')} without work.`);
     }
     for (const p of here) { const row = el('div', '', { className: 'job' }); const who = el('span', `${p.name} ${s.buildings.find((o) => o.id === p.home)?.family ?? ''}`); who.append(el('small', DOING[p.task?.type] ?? IDLE[p.idle] ?? (p.way.length ? 'On the way' : 'Free right now'))); row.append(who, el('button', 'Let go', { onclick: () => { vil.assign(s, p, null); holding = false; card(); save(); } })); out.push(row); }
   };
@@ -389,6 +389,7 @@ function card() {
     if (!rise || b.turn || s.stage < rise.stage) return;
     const can = vil.canMoveUp(s, b), name = rise.name.toLowerCase();
     if (can.ok) pair([`Make it a ${name}: ${priceOf(rise)}`, () => { g.moveUp(s, b); say(`Ordered. The builders take care of it. A ${name} wants ${rise.wants}.`); }]); else note(`${rise.name}: ${can.why[0].toLowerCase()}${can.why.slice(1)}. It will want ${rise.wants}.`);
+    note(`A ${name} houses ${g.ROOMS[g.BUILDINGS[b.type].tier + 1]} people, one more than now.`);
   };
   const waiting = (b) => { const q = g.queue(s), i = q.findIndex((c) => c.id === b.id), me = q[i]; if (!me) return; if (me.by) note(`${me.by} is working on it.`); else if (!g.builders(s).length) note('Nobody builds. Hire someone at the builders\' yard.'); else { const ahead = q.slice(0, i).length; note(ahead ? `Waiting: ${count(ahead, 'job')} before this one, ${count(g.builders(s).length, 'builder')}.` : 'A builder is on the way.'); if (ahead) pair(['Do this next', () => g.first(s, b)]); } };
   if (picked.kind === 'person') {
@@ -424,7 +425,7 @@ function card() {
         const carriers = 'Everyone brings goods here. Carriers take them to the shop, the workshops, the pantries and the boats.';
         note(`${Math.round(g.stored(s))} of ${g.room(s)} goods stored. What the families need stays here. ${s.place === 'home' ? 'The rest goes to the shop.' : 'Boats take the rest home.'}`); meter(g.stored(s) / g.room(s));
         for (const [k, o] of Object.entries(s.goods)) if (o.n >= 1) rows.push([g.GOODS[k].name, `${Math.floor(o.n)}, ${bad(k) || g.word(o.q)}`]);
-        table();
+        table(); pair(['Limits for each crop', () => { picked = null; book = { page: 'village', tab: 'Goods' }; }]);
         if (s.stage && s.place === 'home') pair(...Object.entries(g.IMPORTS).filter(([, o]) => s.stage >= (o.stage ?? 0)).map(([k, o]) => [`Buy ${o.n} ${small(k)}, ${o.coins}`, () => { const r = g.buyIn(s, k); if (!r.ok) say(r.why); }])); staff(b, carriers);
       } else if (b.type === 'yard') {
         staff(b, 'Builders build, improve and fell trees. Nobody else does.');
@@ -471,7 +472,7 @@ function card() {
         staff(b);
       } else if (d.fields) {
         const tiles = g.tilesOf(s, b), hands = g.farmersOf(s, b).length;
-        rows.push(['Plots', s.plots.filter((p) => p.farm === b.id).length], ['Tiles to look after', hands ? `${tiles} of about ${hands * g.TILES_EACH}` : `${tiles}, no farmers`]);
+        rows.push(['Plots', s.plots.filter((p) => p.farm === b.id).length], ['Tiles to look after', hands ? `${tiles} of about ${hands * g.tilesPer(b)}` : `${tiles}, no farmer`]);
         if (s.buildings.some((o) => o.type === 'foreman' && o.built >= 1)) {
           table();
           const own = s.plots.filter((p) => p.farm === b.id), orders = new Set(own.map((p) => p.again ?? ''));
@@ -493,7 +494,7 @@ function card() {
     if (!p) return done();
     const farm = g.farmOf(s, p), n = (test) => p.cells.filter(test).length;
     out.push(el('h2', `Plot, ${p.w} × ${p.h}`));
-    note(`Worked by ${g.nameOf(s, farm)}${g.farmersOf(s, farm).length ? '' : ', which has no farmers'}. Drag it to move it, drag a corner to change its size.`);
+    note(`Worked by ${g.nameOf(s, farm)}${g.farmersOf(s, farm).length ? '' : ', which has no farmer'}. Drag it to move it, drag a corner to change its size.`);
     const grows = n((c) => c.crop && !c.ripe), ripe = n((c) => c.ripe > 0), plan = n((c) => c.plan), bare = n((c) => !c.crop && !c.plan);
     if (plan) rows.push(['To be sown', plan]); if (grows) rows.push(['Growing', grows]); if (ripe) rows.push(['Ripe', ripe]); if (bare) rows.push(['Free for seeds', bare]);
     table();
@@ -625,7 +626,7 @@ function shopPage(out, s) {
   if (here.length < places) {
     if (!here.length) out.push(el('p', 'Nobody sells here yet, so customers leave without buying.', { className: 'bad' }));
     const hire = el('button', '', { className: 'hire', disabled: !can.ok, onclick: again(() => { const r = vil.hire(s, b); sound.play(r.ok ? 'hire' : 'no'); say(r.ok ? `${r.p.name} works as a seller now.` : r.why); }) });
-    hire.append(icon('icon_hire', 26), 'Hire a seller'); out.push(hire);
+    hire.append(icon('icon_hire', 26), here.length ? 'Hire a second seller' : 'Hire a seller'); out.push(hire);
     if (!can.ok) out.push(el('p', `${can.why}.`));
   }
   const goods = vil.sellable.filter((k) => !g.GOODS[k].meal), meals = vil.MEALS.filter((k) => s.made[k]);
@@ -698,19 +699,26 @@ function village(out) {
       else row(face(b), `${b.family}, ${d.tier === 4 ? 'manor' : d.tier === 3 ? 'townhouse' : d.tier === 2 ? 'cottage' : 'hut'}`, `${at}. ${b.unmet.length ? `Lacks ${b.unmet.map((k) => vil.UNMET[k]).join(' and ')}` : 'Has everything'}`, show(b));
     }
   } else if (book.tab === 'Work') {
-    const free = g.unhired(s).length, open = s.buildings.reduce((n, b) => n + Math.max(0, vil.placesOf(s, b) - vil.workersOf(s, b).length), 0);
-    out.push(el('p', `${count(s.people.filter((p) => p.job).length, 'person', 'people')} at work, ${free} without work, ${count(open, 'open place')}. ${free ? 'Click a workplace and hire someone.' : 'Nobody is free. More homes bring more people.'}`));
-    for (const b of s.buildings) { const places = vil.placesOf(s, b), d = g.BUILDINGS[b.type]; if (places) row(b.type, b.title ?? d.name, vil.problem(s, b)?.text ?? (vil.workersOf(s, b).map((p) => p.name).join(' and ') || 'Nobody yet'), (() => { const end = show(b); end.prepend(el('span', `${vil.workersOf(s, b).length} of ${places}`)); return end; })()); }
+    const free = g.unhired(s).length, open = s.buildings.filter((b) => vil.placesOf(s, b) && !vil.workersOf(s, b).length).length;
+    out.push(el('p', `${count(s.people.filter((p) => p.job).length, 'person', 'people')} at work, ${free} without work, ${count(open, 'empty workplace')}. One person runs a workplace, a second one gets more done. ${free || !open ? '' : 'Nobody is free. Better homes and new ones bring more people.'}`));
+    for (const b of s.buildings) { const places = vil.placesOf(s, b), d = g.BUILDINGS[b.type]; if (places) row(b.type, b.title ?? d.name, vil.problem(s, b)?.text ?? (vil.workersOf(s, b).map((p) => p.name).join(' and ') || 'Nobody yet'), (() => { const end = show(b), n = vil.workersOf(s, b).length; end.prepend(el('span', n ? count(n, 'person', 'people') : 'Empty')); return end; })()); }
     if (!s.stage) out.push(el('p', 'Workshops open as a hamlet.'));
   } else if (book.tab === 'Goods') {
-    out.push(el('p', `The barn holds ${Math.round(g.stored(s))} of ${g.room(s)}. Wood, planks, clay and bricks lie outside. Fresh food goes bad after a few days, and the oldest is used first. Pickles, juice, jam, wine and dried mushrooms keep for good.`));
+    out.push(el('p', `The barn holds ${Math.round(g.stored(s))} of ${g.room(s)}. Wood, planks, clay and bricks lie outside. Fresh food goes bad after a few days, and the oldest is used first. Pickles, juice, jam, wine and dried mushrooms keep for good.`), el('p', 'Once the barn is half full, no crop takes more than a quarter of it. What is ripe then waits in the field, and foremen sow something else. A little room is always kept for what the workshops make. A limit you set yourself always counts.'));
+    /** How much of a crop there is, and how much of it the barn may hold. */
+    const limit = (k, n) => {
+      const list = [0.05, 0.1, 0.25, 0.5, 1], at = list.indexOf(s.most?.[k] ?? vil.SHARE), end = el('span', '', { className: 'limit' });
+      const turn = (text, by) => el('button', text, { disabled: !list[at + by], onclick: () => { (s.most ??= {})[k] = list[at + by]; holding = false; pages(); save(); } });
+      end.append(el('span', `${Math.floor(n)} of ${vil.mostOf(s, k)}`), turn('Less', -1), turn('More', 1));
+      return end;
+    };
     const lost = Object.entries(s.wasted ?? {});
     if (lost.length) out.push(el('p', `Thrown away yesterday: ${lost.map(([k, n]) => `${Math.round(n)} ${small(k)}`).join(', ')}.`, { className: 'bad' }));
     for (const [k, o] of Object.entries(g.GOODS)) {
       const n = g.OUTSIDE.includes(k) ? s[k] : s.goods[k].n;
       if ((g.CROPS[k] && !g.open(s, k)) || (!g.CROPS[k] && !n && !s.made[k])) continue;
       const pay = g.demand(s, k);
-      row(`icon_${k}`, o.name, `${o.sell ? `${pay > 0.93 ? 'Wanted as always' : pay > 0.75 ? 'Many have bought some lately' : 'Everyone has enough for now, sell something else'}. Usual price ${coins(g.usual(s, k))}` : 'For your workshops and builders'}. ${bad(k) || (o.keeps ? `Keeps ${o.keeps} days` : 'Keeps for good')}`, Math.floor(n));
+      row(`icon_${k}`, o.name, `${o.sell ? `${pay > 0.93 ? 'Wanted as always' : pay > 0.75 ? 'Many have bought some lately' : 'Everyone has enough for now, sell something else'}. Usual price ${coins(g.usual(s, k))}` : 'For your workshops and builders'}. ${bad(k) || (o.keeps ? `Keeps ${o.keeps} days` : 'Keeps for good')}`, g.CROPS[k] ? limit(k, n) : Math.floor(n));
     }
   } else {
     const list = Object.entries(s.yesterday ?? {}).filter(([, n]) => Math.abs(n) >= 0.5).sort((a, b) => b[1] - a[1]);

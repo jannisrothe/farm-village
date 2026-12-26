@@ -11,7 +11,7 @@ export const SEASONS = [
 // homes: how many lived-in homes it takes. A stage once reached stays.
 export const STAGES = [
   { name: 'Homestead', homes: 0, opens: [] },
-  { name: 'Hamlet', homes: 5, opens: ['Village inn, which cooks stew', 'Sawmill, which cuts wood into planks', 'Radishes, a quick crop', 'Better carts for the carriers', 'Beans, which make tired soil rich again', 'Cobbled streets'], asks: 'Who does which work? Every workplace hires from the same families. When nobody is free, build more homes.' },
+  { name: 'Hamlet', homes: 5, opens: ['Village inn, which cooks stew', 'Sawmill, which cuts wood into planks', 'Radishes, a quick crop', 'Better carts for the carriers', 'Beans, which make tired soil rich again', 'Cobbled streets'], asks: 'Who does which work? Every workplace hires from the same families. One person is enough for each. When nobody is free, build another home.' },
   { name: 'Village', homes: 10, opens: ['Cottages: huts with happy families can be improved', 'Small mills can grow into windmills, stone ovens into bakeries', 'Pantry, where families fetch their food', 'Foreman, who sows again on your order', 'Leeks and cabbages, which grow in winter too', 'Strawberries, only near the river', 'Cucumbers and a pickling shed: jars never go bad', 'Fruit press for juice', 'Clay pit at the river and a pottery for jars', 'Cherries around your first village'], asks: 'How do goods reach everyone? Cottages want bread, two kinds of vegetables and a pantry close by.' },
   { name: 'Market town', homes: 18, cottages: 6, opens: ['Explorers, who find out what lies under the mist', 'A character for your village, with a building of its own', 'Townhouses: cottages with happy families can be improved', 'Village inns can grow into market inns with soup, fruit presses into orchard houses with jam, pickling sheds into pickle houses', 'Flax, linen and clothes', 'Pumpkins near the river', 'Potteries can grow into brickworks: townhouses are built with bricks', 'Orders from other towns', 'School and knowledge'], asks: 'What do you make for the village, and what do you sell? Townhouses take bricks to build, and want soup or jam, clothes and a pretty place.' },
   { name: 'Valley', homes: 30, towns: 4, opens: ['A second village, on land you have explored', 'Landing stages and boats between villages', 'Grapes and apples on the hillsides, pears and plums in the river meadows, mushrooms and blueberries in the forest', 'Manors: townhouses with happy families can be improved', 'Stewards, who run a village by your rules'], asks: 'What is each village good at? Only your first village has a farm shop, so everything you sell has to get there.' },
@@ -81,7 +81,7 @@ export const GOODS = {
 for (const [k, o] of Object.entries(CROPS)) if (GOODS[k].keeps) o.note += `. Keeps ${GOODS[k].keeps} days`;
 export const OUTSIDE = ['wood', 'planks', 'clay', 'bricks'];
 
-// hours: work for one builder. tier: a family can live here. jobs: how many people work here. skill: only people from homes of this tier.
+// hours: work for one builder. tier: a family can live here. jobs: how many people can work here. One is enough, a second one is a bonus. skill: only people from homes of this tier.
 // next and rise: what a building can grow into, and what that takes. Both have the same size.
 // fields: people from here work plots. makes: one batch. hours in makes: for one person. paves: rows of paving laid in front.
 const HUT = 'A family of two moves in. Both can work anywhere';
@@ -91,7 +91,7 @@ const FRUIT = { strawberry: 'Strawberry', cherry: 'Cherry', blueberry: 'Blueberr
 const JUICES = Object.entries(FRUIT).map(([from, name]) => ({ name: `${name} juice`, from, n: 3, to: 'juice', gives: 3, hours: 0.6 }));
 export const BUILDINGS = {
   farm: { name: 'Farm', w: 5, h: 2, door: 2, coins: 50, wood: 12, hours: 3, jobs: 2, trade: 'Farmer', fields: true, note: 'Farmers from here work the plots inside its circle' },
-  yard: { name: 'Builders\' yard', w: 4, h: 2, door: 1, jobs: 1, trade: 'Builder' },
+  yard: { name: 'Builders\' yard', w: 4, h: 2, door: 1, jobs: 2, trade: 'Builder' },
   hut: { name: 'Thatched hut', w: 4, h: 2, door: 1, coins: 40, wood: 10, hours: 6, home: true, tier: 1, next: 'cottage', note: HUT },
   hut2: { name: 'Tiled hut', w: 4, h: 2, door: 1, coins: 55, wood: 10, hours: 6, home: true, tier: 1, next: 'cottage2', note: HUT },
   hut3: { name: 'Mossy hut', w: 4, h: 2, door: 1, coins: 55, wood: 10, hours: 6, home: true, tier: 1, next: 'cottage3', note: HUT },
@@ -104,31 +104,31 @@ export const BUILDINGS = {
   manor: { name: 'Manor', w: 4, h: 2, door: 1, home: true, tier: 4 },
   manor2: { name: 'Manor', w: 4, h: 2, door: 1, home: true, tier: 4 },
   manor3: { name: 'Manor', w: 4, h: 2, door: 1, home: true, tier: 4 },
-  shop: { name: 'Farm shop', w: 6, h: 3, door: 2, coins: 70, wood: 14, hours: 5, jobs: 1, trade: 'Seller', note: 'Customers buy here, and that is where your coins come from. It needs a seller' },
-  barn: { name: 'Barn', w: 5, h: 2, door: 2, coins: 60, wood: 14, hours: 6, jobs: 3, trade: 'Carrier', note: 'Keeps the harvest. Its carriers take goods to the shop and the workshops' },
+  shop: { name: 'Farm shop', w: 6, h: 3, door: 2, coins: 70, wood: 14, hours: 5, jobs: 2, trade: 'Seller', note: 'Customers buy here, and that is where your coins come from. It needs a seller' },
+  barn: { name: 'Barn', w: 5, h: 2, door: 2, coins: 60, wood: 14, hours: 6, jobs: 2, trade: 'Carrier', note: 'Keeps the harvest. Its carriers take goods to the shop and the workshops' },
   well: { name: 'Well', w: 2, h: 1, door: 0, coins: 30, wood: 2, hours: 3, note: 'Homes need one close by' },
-  handmill: { name: 'Small mill', w: 4, h: 2, door: 1, coins: 25, wood: 6, hours: 3, jobs: 1, trade: 'Miller', makes: { from: 'wheat', n: 3, to: 'flour', gives: 2, hours: 0.4 }, output: 'flour', note: 'Grinds wheat into flour by hand. Can grow into a windmill', next: 'mill',
-    rise: { name: 'Windmill', coins: 145, planks: 24, hours: 8, stage: 2, does: 'Windmill: more flour from less wheat, room for a second miller' } },
-  oven: { name: 'Stone oven', w: 5, h: 2, door: 1, coins: 35, wood: 6, hours: 4, jobs: 1, trade: 'Baker', makes: { from: 'flour', n: 2, to: 'flatbread', gives: 4, hours: 0.5 }, output: 'flatbread', note: 'Bakes flour into flatbread. Can grow into a bakery', next: 'bakery',
-    rise: { name: 'Bakery', coins: 115, planks: 20, hours: 7, stage: 2, does: 'Bakery: bread for cottages, more flatbread, room for a second baker' } },
+  handmill: { name: 'Small mill', w: 4, h: 2, door: 1, coins: 25, wood: 6, hours: 3, jobs: 2, trade: 'Miller', makes: { from: 'wheat', n: 3, to: 'flour', gives: 2, hours: 0.4 }, output: 'flour', note: 'Grinds wheat into flour by hand. Can grow into a windmill', next: 'mill',
+    rise: { name: 'Windmill', coins: 145, planks: 24, hours: 8, stage: 2, does: 'Windmill: more flour from less wheat, twice as fast' } },
+  oven: { name: 'Stone oven', w: 5, h: 2, door: 1, coins: 35, wood: 6, hours: 4, jobs: 2, trade: 'Baker', makes: { from: 'flour', n: 2, to: 'flatbread', gives: 4, hours: 0.5 }, output: 'flatbread', note: 'Bakes flour into flatbread. Can grow into a bakery', next: 'bakery',
+    rise: { name: 'Bakery', coins: 115, planks: 20, hours: 7, stage: 2, does: 'Bakery: bread for cottages, more flatbread, twice as fast' } },
   inn: { name: 'Village inn', w: 5, h: 2, door: 2, coins: 90, wood: 18, hours: 7, stage: 1, jobs: 2, inn: true, trade: 'Innkeeper', recipes: STEWS, output: 'stew', note: 'Cooks vegetables into stew. In your first village guests eat and drink here and pay for it. Can grow into a market inn', next: 'marketinn',
-    rise: { name: 'Market inn', coins: 200, planks: 30, hours: 9, stage: 3, does: 'Market inn: soup for townhouses as well as stew, room for a third person' } },
-  marketinn: { name: 'Market inn', w: 5, h: 2, door: 2, planks: 30, hours: 10, stage: 3, jobs: 3, skill: 2, inn: true, trade: 'Innkeeper', recipes: [...STEWS, ...[['cabbage', 'Cabbage', 3, 2], ['leek', 'Leek', 3, 2], ['pumpkin', 'Pumpkin', 2, 3], ['mushroom', 'Mushroom', 2, 2]].map(([from, name, n, gives]) => ({ name: `${name} soup`, from, n, to: 'soup', gives, hours: 0.7 })), { name: 'Dried mushroom soup', from: 'dried', n: 1, to: 'soup', gives: 3, hours: 0.7 }], output: 'stew', note: 'Cooks vegetables into stew and soup. In your first village guests eat and drink here and pay for it' },
+    rise: { name: 'Market inn', coins: 200, planks: 30, hours: 9, stage: 3, does: 'Market inn: soup for townhouses as well as stew, a quarter faster' } },
+  marketinn: { name: 'Market inn', w: 5, h: 2, door: 2, planks: 30, hours: 10, stage: 3, jobs: 2, skill: 2, inn: true, trade: 'Innkeeper', recipes: [...STEWS, ...[['cabbage', 'Cabbage', 3, 2], ['leek', 'Leek', 3, 2], ['pumpkin', 'Pumpkin', 2, 3], ['mushroom', 'Mushroom', 2, 2]].map(([from, name, n, gives]) => ({ name: `${name} soup`, from, n, to: 'soup', gives, hours: 0.7 })), { name: 'Dried mushroom soup', from: 'dried', n: 1, to: 'soup', gives: 3, hours: 0.7 }], output: 'stew', note: 'Cooks vegetables into stew and soup. In your first village guests eat and drink here and pay for it' },
   lodge: { name: 'Woodcutter\'s lodge', w: 4, h: 2, door: 1, coins: 40, wood: 6, hours: 4, jobs: 2, trade: 'Woodcutter', output: 'wood', note: 'Fells grown trees within 12 tiles and plants new ones' },
   sawmill: { name: 'Sawmill', w: 5, h: 2, door: 2, coins: 110, wood: 24, hours: 8, stage: 1, jobs: 2, trade: 'Sawyer', makes: { from: 'wood', n: 3, to: 'planks', gives: 2, hours: 0.9 }, output: 'planks', note: 'Cuts wood into planks' },
   mill: { name: 'Windmill', w: 4, h: 2, door: 1, planks: 24, hours: 10, stage: 2, jobs: 2, skill: 2, trade: 'Miller', makes: { from: 'wheat', n: 4, to: 'flour', gives: 3, hours: 0.6 }, output: 'flour', note: 'Grinds wheat into flour' },
   bakery: { name: 'Bakery', w: 5, h: 2, door: 1, planks: 20, hours: 9, stage: 2, jobs: 2, skill: 2, trade: 'Baker', recipes: [{ name: 'Bread', from: 'flour', n: 2, to: 'bread', gives: 3, hours: 0.6 }, { name: 'Flatbread', from: 'flour', n: 2, to: 'flatbread', gives: 5, hours: 0.4 }], output: 'bread', note: 'Bakes flour into bread' },
   pantry: { name: 'Pantry', w: 5, h: 2, door: 2, coins: 160, wood: 0, planks: 22, hours: 8, stage: 2, paves: 1, note: 'Carriers of the barn fill it, families within 18 tiles fetch their food here' },
   foreman: { name: 'Foreman\'s office', w: 4, h: 2, door: 1, coins: 120, wood: 0, planks: 16, hours: 7, stage: 2, jobs: 1, skill: 2, trade: 'Foreman', note: 'Has plots sown again on your order' },
-  pickler: { name: 'Pickling shed', w: 4, h: 2, door: 1, coins: 90, wood: 0, planks: 10, hours: 5, stage: 2, jobs: 1, trade: 'Pickler', recipes: PICKLES.slice(0, 2), output: 'pickles', note: 'Pickles vegetables in stone crocks of its own. Pickles never go bad. Can grow into a pickle house', next: 'picklehouse',
-    rise: { name: 'Pickle house', coins: 160, planks: 26, hours: 8, stage: 3, does: 'Pickle house: beans and radishes as well, more from every load, room for a second pickler. It needs clay jars' } },
+  pickler: { name: 'Pickling shed', w: 4, h: 2, door: 1, coins: 90, wood: 0, planks: 10, hours: 5, stage: 2, jobs: 2, trade: 'Pickler', recipes: PICKLES.slice(0, 2), output: 'pickles', note: 'Pickles vegetables in stone crocks of its own. Pickles never go bad. Can grow into a pickle house', next: 'picklehouse',
+    rise: { name: 'Pickle house', coins: 160, planks: 26, hours: 8, stage: 3, does: 'Pickle house: beans and radishes as well, more from every load, twice as fast. It needs clay jars' } },
   picklehouse: { name: 'Pickle house', w: 4, h: 2, door: 1, planks: 26, hours: 9, stage: 3, jobs: 2, skill: 2, trade: 'Pickler', recipes: PICKLES.map((o) => ({ ...o, and: ['jars', 3], gives: 3 })), output: 'pickles', note: 'Puts vegetables into clay jars, where they never go bad' },
-  press: { name: 'Fruit press', w: 5, h: 2, door: 1, coins: 100, wood: 0, planks: 12, hours: 5, stage: 2, jobs: 1, trade: 'Fruit presser', recipes: JUICES, output: 'juice', note: 'Presses fruit into juice, which never goes bad. Guests drink it at the inn, and it makes cottages happier. Can grow into an orchard house', next: 'orchard',
-    rise: { name: 'Orchard house', coins: 190, planks: 28, hours: 9, stage: 3, does: 'Orchard house: jam as well as juice, room for a second person. Jam needs clay jars' } },
+  press: { name: 'Fruit press', w: 5, h: 2, door: 1, coins: 100, wood: 0, planks: 12, hours: 5, stage: 2, jobs: 2, trade: 'Fruit presser', recipes: JUICES, output: 'juice', note: 'Presses fruit into juice, which never goes bad. Guests drink it at the inn, and it makes cottages happier. Can grow into an orchard house', next: 'orchard',
+    rise: { name: 'Orchard house', coins: 190, planks: 28, hours: 9, stage: 3, does: 'Orchard house: jam as well as juice, twice as fast. Jam needs clay jars' } },
   orchard: { name: 'Orchard house', w: 5, h: 2, door: 1, planks: 28, hours: 10, stage: 3, jobs: 2, skill: 2, trade: 'Jam maker', recipes: [...JUICES, ...['strawberry', 'cherry', 'blueberry', 'plum'].map((from) => ({ name: `${FRUIT[from]} jam`, from, n: 3, and: ['jars', 2], to: 'jam', gives: 2, hours: 0.9 }))], output: 'juice', note: 'Turns fruit into juice and jam, which never go bad. Jam needs clay jars' },
   claypit: { name: 'Clay pit', w: 5, h: 2, door: 1, coins: 60, wood: 12, hours: 4, stage: 2, jobs: 2, river: true, trade: 'Clay digger', makes: { to: 'clay', gives: 4, hours: 0.8 }, output: 'clay', note: 'Digs clay out of the river bank. Only near the river' },
-  pottery: { name: 'Pottery', w: 5, h: 2, door: 1, coins: 110, wood: 0, planks: 14, hours: 6, stage: 2, jobs: 1, trade: 'Potter', makes: { from: 'clay', n: 3, and: ['wood', 1], to: 'jars', gives: 6, hours: 0.7 }, output: 'jars', note: 'Fires clay into jars for pickles, jam and wine. Can grow into a brickworks', next: 'brickworks',
-    rise: { name: 'Brickworks', coins: 210, planks: 28, hours: 9, stage: 3, does: 'Brickworks: bricks for townhouses and manors as well as jars, room for a second person' } },
+  pottery: { name: 'Pottery', w: 5, h: 2, door: 1, coins: 110, wood: 0, planks: 14, hours: 6, stage: 2, jobs: 2, trade: 'Potter', makes: { from: 'clay', n: 3, and: ['wood', 1], to: 'jars', gives: 6, hours: 0.7 }, output: 'jars', note: 'Fires clay into jars for pickles, jam and wine. Can grow into a brickworks', next: 'brickworks',
+    rise: { name: 'Brickworks', coins: 210, planks: 28, hours: 9, stage: 3, does: 'Brickworks: bricks for townhouses and manors as well as jars, twice as fast' } },
   brickworks: { name: 'Brickworks', w: 5, h: 2, door: 1, planks: 28, hours: 10, stage: 3, jobs: 2, skill: 2, trade: 'Brickmaker', recipes: [{ name: 'Clay jars', from: 'clay', n: 3, and: ['wood', 1], to: 'jars', gives: 6, hours: 0.7 }, { name: 'Bricks', from: 'clay', n: 4, and: ['wood', 1], to: 'bricks', gives: 4, hours: 0.7 }], output: 'jars', note: 'Fires clay into bricks and jars' },
   weaver: { name: 'Weaver\'s house', w: 5, h: 2, door: 1, coins: 220, wood: 0, planks: 28, hours: 9, stage: 3, jobs: 2, skill: 2, trade: 'Weaver', makes: { from: 'flax', n: 3, to: 'linen', gives: 2, hours: 0.8 }, output: 'linen', note: 'Weaves flax into linen' },
   tailor: { name: 'Tailor\'s shop', w: 4, h: 2, door: 1, coins: 260, wood: 0, planks: 28, hours: 9, stage: 3, jobs: 2, skill: 2, trade: 'Tailor', makes: { from: 'linen', n: 2, to: 'clothes', gives: 1, hours: 0.9 }, output: 'clothes', note: 'Sews linen into clothes' },
@@ -154,6 +154,8 @@ export const makesOf = (b) => { const d = BUILDINGS[b.type]; return d.recipes ? 
 /** Everything one batch takes, as [good, amount]. */
 export const partsOf = (m) => [...(m.from ? [[m.from, m.n]] : []), ...(m.and ? [m.and] : [])];
 export const outputOf = (b) => makesOf(b)?.to ?? BUILDINGS[b.type].output;
+// How many people live in a home of each tier.
+export const ROOMS = { 1: 2, 2: 3, 3: 4, 4: 5 };
 // Moving up: from huts to cottages, from cottages to townhouses. days: good days in a row.
 export const RISE = {
   1: { name: 'Cottage', coins: 70, planks: 12, hours: 6, days: 3, stage: 2, wants: 'bread, two kinds of vegetables and a pantry nearby', can: 'millers, bakers, cooks, weavers, tailors and foremen' },

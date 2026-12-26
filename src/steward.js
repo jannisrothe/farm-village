@@ -1,5 +1,5 @@
 // A steward runs a village by your rules and never spends more a day than you allow.
-import { DAY, CROPS, BUILDINGS, RISE, homes, ready, familyOf, farms, farmersOf, unhired, tilesOf, doorOf, go, open, sow, place, addPlot, plotTiles, livedIn, foodFor, wellNear, costOf, moveUp, person, tell, touch, hired, stored, room, grown, markTree, TILES_EACH } from './rules.js';
+import { DAY, CROPS, BUILDINGS, RISE, homes, ready, familyOf, farms, farmersOf, unhired, tilesOf, doorOf, go, open, sow, place, addPlot, plotTiles, livedIn, foodFor, wellNear, costOf, moveUp, person, tell, touch, hired, stored, room, grown, markTree, tilesPer, upgrades, buy } from './rules.js';
 import { W, TREES, placeAt } from './map.js';
 import { hire, bestCrop, nextCrop, canMoveUp, placesOf, workersOf, problem } from './village.js';
 import { freeSpot, freePlot } from './valley.js';
@@ -18,7 +18,7 @@ export function appoint(s) {
   const office = ready(s, 'steward')[0], next = applicants(s)[0];
   if (!office) return no('The office is not built yet');
   if (stewardOf(s)) return no('There is a steward');
-  if (!next) return no('A steward comes from a townhouse with two people');
+  if (!next) return no('A steward comes from a townhouse or a manor');
   const { p, from } = next, [x, y] = doorOf(office), family = from.buildings.find((b) => b.id === p.home).family;
   from.people.splice(from.people.indexOf(p), 1);
   s.people.push({ ...person(p.name, p.who, office.id, x, y), look: p.look, steward: true, family });
@@ -44,13 +44,13 @@ function round(s, r) {
   if (r.staff) {
     // One person everywhere first, then the farms are filled up.
     for (const b of s.buildings) if (b.type === 'barn' ? problem(s, b) : !workersOf(s, b).length && placesOf(s, b)) hire(s, b);
-    for (const b of farms(s)) while (hire(s, b).ok);
+    for (const b of farms(s)) if (unhired(s).length > 1 && tilesOf(s, b) > farmersOf(s, b).length * tilesPer(b)) hire(s, b);
   }
   // Seeds of the steward's own choice take at most half of the day's money, so that some is left for building.
   const forSeeds = () => Math.min(left(), r.spend * 0.5 - (r.seeds ?? 0));
   // With a full barn, sowing would only waste seeds.
   if (r.sow && stored(s) < room(s) * 0.8) {
-    for (const b of farms(s)) { const hands = farmersOf(s, b).length; if (hands && tilesOf(s, b) + 16 <= hands * TILES_EACH && left() >= 16) { const box = find(s, `plot${b.id}`, () => freePlot(s, b, 4, 4)); if (box) pay(() => addPlot(s, box, b.id)); } }
+    for (const b of farms(s)) { const hands = farmersOf(s, b).length; if (hands && tilesOf(s, b) + 16 <= hands * tilesPer(b) && left() >= 16) { const box = find(s, `plot${b.id}`, () => freePlot(s, b, 4, 4)); if (box) pay(() => addPlot(s, box, b.id)); } }
     for (const p of s.plots) {
       const bare = p.cells.filter((c) => !c.crop && !c.plan).length;
       if (bare < p.cells.length / 2) continue;
@@ -61,11 +61,15 @@ function round(s, r) {
   if (s.buildings.some((b) => b.built < 1 || b.work)) return;
   const next = r.improve && homes(s).find((b) => canMoveUp(s, b).ok && RISE[BUILDINGS[b.type].tier].coins <= left());
   if (next) { const was = BUILDINGS[next.type].name.toLowerCase(); pay(() => moveUp(s, next)); tell(next.x, next.y, `The steward improves the ${was} of the ${next.family} family`, 'done'); return; }
-  // Free hands need a farm to work at.
+  // Free hands get another farm when the others have enough to do.
   const farm = costOf(s, 'farm');
-  if (r.sow && unhired(s).length > 1 && left() >= farm.coins && s.wood >= farm.wood) { const near = homes(s).at(-1), at = near && find(s, 'farm', () => freeSpot(s, 'farm', near.x + 2, near.y + 6, { air: 2 })); if (at) { pay(() => place(s, 'farm', at.x, at.y)); return; } }
+  const busy = (b) => tilesOf(s, b) + 16 > Math.max(1, farmersOf(s, b).length) * tilesPer(b) || !find(s, `plot${b.id}`, () => freePlot(s, b, 4, 4));
+  if (r.sow && unhired(s).length > 1 && farms(s).every(busy) && left() >= farm.coins && s.wood >= farm.wood) { const near = homes(s).at(-1), at = near && find(s, 'farm', () => freeSpot(s, 'farm', near.x + 2, near.y + 6, { air: 2 })); if (at) { pay(() => place(s, 'farm', at.x, at.y)); return; } }
   const barns = s.buildings.filter((b) => b.type === 'barn'), shed = costOf(s, 'barn');
-  if (stored(s) > room(s) * 0.85 && barns.length < 4 && left() >= shed.coins && s.wood >= (shed.wood ?? 0) && s.planks >= (shed.planks ?? 0)) { const at = find(s, 'barn', () => freeSpot(s, 'barn', barns[0].x + 3, barns[0].y + 5)); if (at) { pay(() => place(s, 'barn', at.x, at.y)); return; } }
+  // A bigger barn comes before a second one.
+  const more = stored(s) > room(s) * 0.85 && upgrades(s).find((u) => u.key === `work:${barns[0].id}`);
+  if (more?.ok && more.next.coins <= left()) { pay(() => buy(s, more.key)); return; }
+  if (stored(s) > room(s) * 0.85 && !more?.next && barns.length < 4 && left() >= shed.coins && s.wood >= (shed.wood ?? 0) && s.planks >= (shed.planks ?? 0)) { const at = find(s, 'barn', () => freeSpot(s, 'barn', barns[0].x + 3, barns[0].y + 5)); if (at) { pay(() => place(s, 'barn', at.x, at.y)); return; } }
   if (livedIn(s) >= r.homes || homes(s).some((b) => !b.family) || !foodFor(s)) return;
   const hut = costOf(s, 'hut'), near = homes(s).at(-1) ?? ready(s, 'barn')[0];
   if (s.wood < hut.wood + 10) fell(s, near);
