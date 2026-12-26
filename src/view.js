@@ -528,7 +528,9 @@ export function view(canvas) {
     if (v.sad) { c.strokeStyle = RED; c.lineWidth = 4; c.beginPath(); c.moveTo(sx - r * 0.75, sy + r * 0.75); c.lineTo(sx + r * 0.75, sy - r * 0.75); c.stroke(); }
   }
 
-  function ghosts({ tiles = [], what, ok, sprite: name, box, trees }) {
+  function ghosts({ tiles = [], what, ok, sprite: name, box, trees, doors }) {
+    // Doors that carts go to: gold with a street to the barn, pale without.
+    for (const { x, y, on } of doors ?? []) { const [sx, sy] = toScreen(x, y), k = camera.tile; c.fillStyle = on ? 'rgba(255,205,70,.75)' : 'rgba(255,255,255,.3)'; c.fillRect(sx + 3, sy + 3, k - 6, k - 6); c.strokeStyle = on ? GOLD : '#fff6d8'; c.lineWidth = 3; c.strokeRect(sx + 3, sy + 3, k - 6, k - 6); }
     if (box) {
       const [sx, sy] = toScreen(box.x, box.y), w = box.w * camera.tile, h = box.h * camera.tile;
       c.fillStyle = ok ? 'rgba(134,84,42,.5)' : 'rgba(196,52,32,.42)'; c.fillRect(sx, sy, w, h);

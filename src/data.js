@@ -184,7 +184,7 @@ export const DECOR = {
   den: { name: 'Log den', coins: 14, nature: true, note: 'For hedgehogs, and foxes in pine woods' },
 };
 // Ground people walk on. pace is in path.js.
-export const PATHS = { trail: { name: 'Trail', coins: 1, stage: 0, note: 'Faster than grass' }, road: { name: 'Cobbled street', coins: 3, stage: 1, note: 'The fastest way to walk' } };
+export const PATHS = { trail: { name: 'Trail', coins: 1, stage: 0, note: 'Faster than grass. Where people walk a lot, one appears by itself' }, road: { name: 'Cobbled street', coins: 3, stage: 1, note: 'Carriers bring twice as much to a shop, an inn or a workshop on a street to the barn' } };
 
 // What a home needs every day. any: one of these goods will do. kinds: how many different ones. days: for how long a family fetches it. winter: only then.
 const WARM = (n) => ({ id: 'warm', name: 'Firewood', any: ['wood'], n, kinds: 1, winter: true });

@@ -146,6 +146,11 @@ function tilesOf(a, b) {
 const centre = ([x, y]) => (tool === 'greatbridge' ? [Math.abs(g.bridgeX(y - 1) + 4 - x) < 9 ? g.bridgeX(y - 1) : x - 4, y - 1] : g.BUILDINGS[tool] ? [x - Math.floor(g.BUILDINGS[tool].w / 2), y - g.BUILDINGS[tool].h + 1] : [x, y]);
 /** Everything a drawn area would clear. Buildings only go with a single click on them. */
 const clearable = (tiles) => tiles.filter(([x, y]) => { const i = cell(x, y), c = g.spotAt(s, x, y); return (s.plants[i] && s.chop[i] === undefined) || c?.crop || c?.plan || paved(s.ground[i]); });
+/** The doors that carts go to, and whether a street links them to a barn. more: street tiles about to be laid. */
+function doors(more = null) {
+  const net = g.streets(s, more);
+  return s.buildings.filter((b) => b.type === 'barn' || g.carted(b.type)).map((b) => { const at = g.doorOf(b); return { x: at[0], y: at[1], on: g.onStreet(s, at, net) }; });
+}
 /** What the tool would do right now: tiles with their state, the sum and why not. */
 function quote() {
   if (!tool || !hover) return null;
@@ -171,11 +176,11 @@ function quote() {
   if (b) {
     const [x, y] = tiles[0], can = g.fits(s, tool, x, y), why = !can.ok ? can.why : s.coins < b.coins ? 'Not enough coins' : s.wood < (b.wood ?? 0) ? `Needs ${b.wood} wood` : s.planks < (b.planks ?? 0) ? `Needs ${b.planks} planks` : null;
     const list = []; for (let dy = 0; dy < b.h; dy++) for (let dx = 0; dx < b.w; dx++) list.push({ x: x + dx, y: y + dy, ok: !why });
-    return { tiles: list, what: tool, ok: !why, bad: !!why, text: why ?? (b.home && !g.wellNear(s, x, y) ? 'No well nearby' : b.project ? `${b.name}, first part needs ${g.PROJECTS[tool].parts[0].needs.coins} coins and goods` : priceOf(b)) };
+    return { tiles: list, what: tool, ok: !why, bad: !!why, doors: s.stage && g.carted(tool) ? doors() : null, text: why ?? (b.home && !g.wellNear(s, x, y) ? 'No well nearby' : g.carted(tool) && s.stage ? `${priceOf(b)}, ${g.onStreet(s, [x + b.door, y + b.h]) ? 'on a street to the barn' : 'no street to the barn yet'}` : b.project ? `${b.name}, first part needs ${g.PROJECTS[tool].parts[0].needs.coins} coins and goods` : priceOf(b)) };
   }
   let n = 0, why = '';
   const list = tiles.map(([x, y]) => { const can = g.fits(s, tool, x, y), ok = can.ok && (n + 1) * price <= s.coins; if (ok) n++; else why = can.ok ? 'Not enough coins' : can.why; return { x, y, ok }; });
-  return { tiles: list, what: tool, sprite: g.PATHS[tool] ? null : tool, bad: !n, text: n ? `${n * price} coins` : why };
+  return { tiles: list, what: tool, sprite: g.PATHS[tool] ? null : tool, bad: !n, doors: tool === 'road' ? doors(new Set(list.filter((t) => t.ok).map((t) => cell(t.x, t.y)))) : null, text: n ? `${n * price} coins` : why };
 }
 const crew = () => g.builders(s).map((p) => p.name).join(' and ');
 function clearOne() {
@@ -421,7 +426,10 @@ function card() {
     if (wrong && !d.tier) out.push(el('p', `${wrong.text}.`, { className: 'bad' }));
     if (d.project) project(b, out, note, meter, waiting); else if (b.built < 1) { meter(b.built); waiting(b); if (d.home) note(d.note); } else {
       if (b.work) { note(b.turn ? `Becoming a ${g.BUILDINGS[b.turn].name.toLowerCase()}` : 'Being improved'); meter(b.work); waiting(b); }
+      if (g.carted(b.type) && (s.stage || g.linked(s, b))) rows.push(['Street to the barn', g.linked(s, b) ? 'yes, carts carry double' : 'none']);
       if (b.type === 'barn') {
+        const list = s.buildings.filter((o) => o.built >= 1 && g.carted(o.type));
+        if (s.stage && list.length) rows.push(['On a street to a barn', `${list.filter((o) => g.linked(s, o)).length} of ${list.length} buildings`]);
         const carriers = 'Everyone brings goods here. Carriers take them to the shop, the workshops, the pantries and the boats.';
         note(`${Math.round(g.stored(s))} of ${g.room(s)} goods stored. What the families need stays here. ${s.place === 'home' ? 'The rest goes to the shop.' : 'Boats take the rest home.'}`); meter(g.stored(s) / g.room(s));
         for (const [k, o] of Object.entries(s.goods)) if (o.n >= 1) rows.push([g.GOODS[k].name, `${Math.floor(o.n)}, ${bad(k) || g.word(o.q)}`]);
@@ -619,6 +627,7 @@ function shopPage(out, s) {
   fact('Earned today', `${Math.round(s.today.Shop ?? 0)} coins${s.today.Inn ? `, and ${Math.round(s.today.Inn)} at the inn` : ''}`);
   const left = [[why.dear, 'too dear'], [why.none, 'not on the counter'], [why.nobody, 'waited too long']].filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(', ');
   if (left) fact('Bought nothing today', left);
+  if (s.stage || g.linked(s, b)) fact('Street to the barn', g.linked(s, b) ? 'yes, carts carry double' : 'none');
   out.push(facts);
   // The sellers, and a way to hire or let go.
   const here = g.sellers(s), places = vil.placesOf(s, b), can = vil.canHire(s, b);

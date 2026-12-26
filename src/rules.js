@@ -141,6 +141,30 @@ export function ways(s) {
   return nav;
 }
 
+/** Buildings that carts come to. A street between their door and a barn lets every cart carry twice as much. */
+export const carted = (type) => type !== 'lodge' && (type === 'shop' || type === 'dock' || !!makesOf({ type }) || !!BUILDINGS[type].output);
+const beside = (i) => [i, i % W ? i - 1 : -1, i % W < W - 1 ? i + 1 : -1, i - W, i + W].filter((k) => k >= 0 && k < W * H);
+/** Every street tile that hangs together with the door of a barn. more: tiles that count as street already, for a preview. */
+export function streets(s, more = null) {
+  const nav = ways(s);
+  if (!more && nav.streets) return nav.streets;
+  const is = (i) => s.ground[i] === ROAD || s.ground[i] === BRIDGE || more?.has(i), net = new Set(ready(s, 'barn').flatMap((b) => beside(cell(...doorOf(b)))).filter(is)), todo = [...net];
+  while (todo.length) for (const k of beside(todo.pop())) if (!net.has(k) && is(k)) { net.add(k); todo.push(k); }
+  if (!more) nav.streets = net;
+  return net;
+}
+/** Whether a street leads from this door to a barn. */
+export const onStreet = (s, [x, y], net = streets(s)) => beside(cell(x, y)).some((i) => net.has(i));
+export const linked = (s, b) => carted(b.type) && onStreet(s, doorOf(b));
+/** So many steps on one tile within a few days make a trail. */
+export const WORN = 60;
+function wear(s) {
+  let n = 0;
+  for (const [i, steps] of Object.entries(s.worn ?? {})) if (steps >= WORN) { delete s.worn[i]; if (s.ground[i] === GRASS && !s.plants[i]) { s.ground[i] = TRAIL; n++; } }
+  if (n) touch();
+}
+const fade = (s) => { for (const i of Object.keys(s.worn ?? {})) if ((s.worn[i] = Math.floor(s.worn[i] * 0.6)) < 2) delete s.worn[i]; };
+
 /** Which tiles are open ground, as a list of 0 and 1. own: a plot that counts as open. */
 function openGround(s, nav, own) {
   const [x0, y0, x1, y1] = nav.box ?? [0, 0, W - 1, H - 1], open = new Uint8Array(W * H);
@@ -226,7 +250,7 @@ export function plotFits(s, { x, y, w, h }, { own = null, farm = null } = {}) {
     if (out) return no(out);
     if (s.ground[i] === WATER || s.ground[i] === BRIDGE) return no('The river is in the way');
     if (other && other !== own) return no('Another plot is in the way');
-    if (paved(s.ground[i])) return no('A road is in the way');
+    if (s.ground[i] === ROAD) return no('A road is in the way');
     if (buildingAt(s, cx, cy)) return no('A building is in the way');
     if (TREES.includes(s.plants[i])) return no('A tree is in the way');
     if (!flat(s.plants[i]) || MARKS[s.plants[i - 1]] || MARKS[s.plants[i + 1]]) return no('Something is in the way');
@@ -328,7 +352,7 @@ export function fits(s, what, x, y) {
     if (plotAt(s, x + dx, y + dy)) return no('A plot is there');
     if (TREES.includes(s.plants[i])) return no('A tree is in the way');
     if (!flat(s.plants[i]) || MARKS[s.plants[i - 1]] || MARKS[s.plants[i + 1]]) return no('Something stands there');
-    if (PATHS[what] ? s.ground[i] === ROAD || (what === 'trail' && s.ground[i] === TRAIL) : paved(s.ground[i])) return no(PATHS[what] ? 'There is a road already' : 'A road runs there');
+    if (PATHS[what] ? s.ground[i] === ROAD || (what === 'trail' && s.ground[i] === TRAIL) : BUILDINGS[what] ? s.ground[i] === ROAD : paved(s.ground[i])) return no(PATHS[what] ? 'There is a road already' : 'A road runs there');
   }
   if (BUILDINGS[what]?.river && !nearWater(x + w / 2, y + h / 2)) return no('Only near the river');
   if (what === 'dock') return wet < 2 || wet > 7 ? no('Has to stand at the shore, half in the water') : gangway(s, x, y) ? yes : no('Needs free ground beside it');
@@ -374,7 +398,7 @@ export function place(s, what, x, y) {
   book(s, 'Building', -need.coins); s.wood -= need.wood ?? 0; s.planks -= need.planks ?? 0;
   const i = cell(x, y);
   if (b) {
-    for (let dy = 0; dy < b.h; dy++) for (let dx = 0; dx < b.w; dx++) delete s.plants[cell(x + dx, y + dy)];
+    for (let dy = 0; dy < b.h; dy++) for (let dx = 0; dx < b.w; dx++) { const k = cell(x + dx, y + dy); delete s.plants[k]; if (s.ground[k] === TRAIL) s.ground[k] = GRASS; }
     s.buildings.push({ id: s.next++, type: what, x, y, built: 0, level: 0, order: s.order++, ...(what === 'farm' ? { title: farmName(s) } : {}), ...(what === 'pantry' || what === 'shop' || (b.output && what !== 'barn') ? { store: {} } : {}), ...(what === 'dock' ? { store: {}, landed: {}, gate: gangway(s, x, y) } : {}), ...(b.project ? { part: 0, given: {} } : {}), ...(what === 'greatbridge' ? { gate: [x - 1, y + 1] } : {}) });
     // The counter of the shop stands on cobbles.
     if (what === 'shop') for (let dx = 0; dx < b.w; dx++) s.ground[cell(x + dx, y + 2)] = ROAD;
@@ -679,7 +703,7 @@ export function walk(s, p, dt, pace = 1) {
       if (wide > high * 1.3 || (wide > 0.01 && high <= wide * 1.3 && side)) p.dir = dx > 0 ? 'right' : 'left';
       else if (high > 0.01) p.dir = dy > 0 ? 'down' : 'up';
     }
-    if (d <= far) { p.x = x; p.y = y; p.way.shift(); far -= d; } else { p.x += (dx / d) * far; p.y += (dy / d) * far; far = 0; }
+    if (d <= far) { p.x = x; p.y = y; p.way.shift(); far -= d; const i = cell(x, y); if (s.ground[i] === GRASS && !s.plants[i]) (s.worn ??= {})[i] = (s.worn[i] ?? 0) + 1; } else { p.x += (dx / d) * far; p.y += (dy / d) * far; far = 0; }
   }
   return true;
 }
@@ -735,10 +759,10 @@ export function tick(s, dt) {
   for (const k in s.glut) s.glut[k] *= Math.exp(-0.012 * dt);
   for (const [i, at] of Object.entries(s.young)) if (s.hour - at >= GROWN) delete s.young[i];
   for (const v of s.villages) { fieldsGrow(v, dt); settlers(v); }
-  if (Math.floor(s.hour) > Math.floor(s.hour - dt)) for (const v of s.villages) perish(v);
+  if (Math.floor(s.hour) > Math.floor(s.hour - dt)) for (const v of s.villages) { perish(v); wear(v); }
   if (nextStage(s)?.ready) { s.stage++; news.push({ kind: 'stage', stage: s.stage }); }
   if (Math.floor(s.hour / DAY + 1e-9) > before) {
-    for (const v of s.villages) { newDay(v); thrownAway(v); }
+    for (const v of s.villages) { fade(v); newDay(v); thrownAway(v); }
     s.yesterday = s.today; s.today = {}; s.soldYesterday = s.soldToday ?? {}; s.soldToday = {}; s.why = {};
     dayInTown(home);
   }
