@@ -1,5 +1,5 @@
 // All rules of the homestead. No screen code. Time is counted in hours.
-import { W, H, cell, chance, newMap, GRASS, WATER, ROAD, FIELD, BRIDGE, GATE, TREES, TRAIL, paved, roadAt, riverAt, armAt, LAKE, HOME_W, HOME_H, regionAt, placeAt, MARKS } from './map.js';
+import { W, H, cell, chance, newMap, GRASS, WATER, ROAD, FIELD, BRIDGE, GATE, TREES, TRAIL, paved, roadAt, riverAt, armAt, LAKE, HOME_W, HOME_H, regionAt, placeAt, onHill, MARKS } from './map.js';
 import { wake, single, forget } from './world.js';
 import { route, cost } from './path.js';
 import { TOOLS, SEEDS, tool, works, step } from './upgrades.js';
@@ -10,7 +10,7 @@ import { knows, during, firstTime, dayInTown } from './town.js';
 import { supplied, advance, bridgeFits, PROJECTS } from './projects.js';
 import { SEASON_DAYS, SEASONS, STAGES, CROPS, GOODS, OUTSIDE, BUILDINGS, DECOR, PATHS, WELL_NEAR, FAMILIES, IMPORTS, HOME_MORE, RIVER_NEAR, CHARACTERS, makesOf, outputOf, riseOf } from './data.js';
 import { lay, badIn, perish, ageOf } from './fresh.js';
-import { jobWork, finishTrip, tripWay, shopping, finishShopping, newDay, wants, planOrders, canMoveUp, problems, placesOf, workersOf, candidates, canWork, assign, emptyInto } from './village.js';
+import { jobWork, finishTrip, tripWay, shopping, finishShopping, newDay, wants, planOrders, canMoveUp, problems, placesOf, workersOf, candidates, canWork, assign, emptyInto, growsOn } from './village.js';
 
 export * from './data.js';
 export * from './shop.js';
@@ -100,7 +100,7 @@ const flat = (kind) => !kind || FLAT.includes(kind);
 export const yieldOf = (s, crop) => CROPS[crop].yields * SEEDS[s.seeds[crop]].more * (knows(s, 'harvest') ? 1.2 : 1) * ((crop === 'grape' && is(s, 'wine')) || (crop === 'mushroom' && is(s, 'forest')) ? 1.25 : 1);
 /** Whether a crop takes here at all. */
 const nearWater = (x, y) => Math.abs(x - riverAt(y)) <= RIVER_NEAR || (x > riverAt(y) && Math.abs(y - armAt(x)) <= RIVER_NEAR) || Math.hypot((x - LAKE.x) / (LAKE.rx + RIVER_NEAR), (y - LAKE.y) / (LAKE.ry + RIVER_NEAR)) < 1;
-export const takes = (crop, x, y) => { const c = CROPS[crop]; return c.land ? regionAt(x, y) === c.land : !c.river || nearWater(x, y); };
+export const takes = (crop, x, y) => { const c = CROPS[crop]; return c.land === 'hills' ? onHill(x, y) : c.land ? regionAt(x, y) === c.land : !c.river || nearWater(x, y); };
 /** Middle of a farm and how far its people go to work. */
 export const reachOf = (b) => ({ x: b.x + BUILDINGS[b.type].w / 2, y: b.y + BUILDINGS[b.type].h / 2 + 0.5, r: step(b).reach });
 export const tilesOf = (s, b) => s.plots.filter((p) => p.farm === b.id).reduce((n, p) => n + p.w * p.h, 0);
@@ -139,6 +139,43 @@ export function ways(s) {
   return nav;
 }
 
+/** The building or plot nobody could get to any more with something solid on this box, or null. own: the plot that is being moved. */
+export function cutsOff(s, { x, y, w, h }, own = null) {
+  const nav = ways(s), [x0, y0, x1, y1] = nav.box ?? [0, 0, W - 1, H - 1];
+  const free = (a, b) => { const i = cell(a, b), plot = nav.area.get(i); return i >= 0 && a >= x0 && b >= y0 && a <= x1 && b <= y1 && s.ground[i] !== WATER && !nav.walls.has(i) && (plot === undefined || plot === own?.id); };
+  const covered = (a, b) => a >= x && b >= y && a < x + w && b < y + h;
+  const spots = [...s.buildings.map((b) => ({ b, at: doorOf(b) })), ...s.plots.filter((p) => p !== own && nav.gate.has(p.id)).map((p) => { const { out } = nav.gate.get(p.id); return { p, at: [out % W, Math.floor(out / W)] }; })].filter(({ at }) => free(...at));
+  const door = spots.find(({ b, at }) => b && covered(...at));
+  if (door) return door;
+  // Once around the box: only what closes a gap between two free sides can cut anything off.
+  const ring = [];
+  for (let a = x - 1; a <= x + w; a++) ring.push([a, y - 1]);
+  for (let b = y; b < y + h; b++) ring.push([x + w, b]);
+  for (let a = x + w; a >= x - 1; a--) ring.push([a, y + h]);
+  for (let b = y + h - 1; b >= y; b--) ring.push([x - 1, b]);
+  const sides = ring.filter(([a, b], i) => free(a, b) && !free(...ring[(i + 1) % ring.length]));
+  if (sides.length < 2) return null;
+  // Which free ground hangs together, before and after.
+  const parts = (open) => {
+    const part = new Int16Array(W * H).fill(-1);
+    spots.forEach(({ at }, n) => {
+      if (part[cell(...at)] >= 0 || !open(...at)) return;
+      const next = [cell(...at)];
+      part[next[0]] = n;
+      const step = (c, d) => { const i = cell(c, d); if (i >= 0 && part[i] < 0 && open(c, d)) { part[i] = n; next.push(i); } };
+      while (next.length) { const i = next.pop(), c = i % W, d = (i - c) / W; step(c + 1, d); step(c - 1, d); step(c, d + 1); step(c, d - 1); }
+    });
+    return part;
+  };
+  const before = own ? parts(free) : (nav.parts ??= parts(free)), after = parts((a, b) => !covered(a, b) && free(a, b));
+  // The side with the most doors stays the village, the rest is cut off.
+  const groups = new Map();
+  for (const spot of spots) { const now = after[cell(...spot.at)]; if (now < 0) continue; const was = before[cell(...spot.at)]; if (!groups.has(was)) groups.set(was, new Map()); const g = groups.get(was); if (!g.has(now)) g.set(now, []); g.get(now).push(spot); }
+  for (const g of groups.values()) if (g.size > 1) return [...g.values()].sort((a, b) => a.length - b.length)[0][0];
+  return null;
+}
+const blocks = (s, box, own) => { const cut = cutsOff(s, box, own); return cut && no(cut.b ? `That blocks the way to the ${BUILDINGS[cut.b.type].name.toLowerCase()}` : 'That blocks the way to a plot'); };
+
 /** Why nobody from here can build or work there, or null. */
 function outside(s, x, y) {
   if (cell(x, y) < 0) return 'That is outside the valley';
@@ -168,6 +205,8 @@ export function plotFits(s, { x, y, w, h }, { own = null, farm = null } = {}) {
   // The farm with the least to do per person takes it, then the closest.
   const load = (b) => (tilesOf(s, b) + w * h) / (farmersOf(s, b).length || 0.5);
   near.sort((a, b) => load(a) - load(b) || far(a) - far(b));
+  const shut = blocks(s, { x, y, w, h }, own);
+  if (shut) return shut;
   return { ok: true, farm: near[0] };
 }
 const bare = () => ({ plan: null, crop: null, growth: 0, water: 60, soil: 76, q: 0, ripe: 0 });
@@ -267,7 +306,8 @@ export function fits(s, what, x, y) {
     if (shut(front)) return no('The door needs free ground in front');
     for (let dy = 0; dy < (BUILDINGS[what].paves ?? 0); dy++) for (let dx = 0; dx < w; dx++) if (shut(cell(x + dx, y + h + dy))) return no('The square in front needs two free rows');
   }
-  return yes;
+  // Nothing may shut in a door, or people could never get there again.
+  return (!PATHS[what] && !(DECOR[what] && flat(what)) && blocks(s, MARKS[what] ? { x: x - 1, y, w: 3, h: 1 } : { x, y, w, h })) || yes;
 }
 /** Where people step on a landing stage: free ground beside it, in front if there is any. */
 export function gangway(s, x, y) {
@@ -463,7 +503,17 @@ export function go(s, p, x, y, near) {
   p.way = way;
   return true;
 }
-export const send = (s, p, type, b, more) => { const [x, y] = doorOf(b); if (!go(s, p, x, y)) return false; p.task = { type, x, y, key: `${type}${p.name}${p.home}`, ...more }; p.left = WORK.load; return true; };
+/** Like go, for ways people have to be able to walk. If something shuts them in, they climb over fences and plants, or squeeze past houses. */
+export function reach(s, p, x, y) {
+  if (go(s, p, x, y)) return true;
+  const { box, walls } = ways(s), none = { box, area: new Map(), gates: new Set() };
+  const from = [Math.round(p.x), Math.round(p.y)], houses = new Set([...walls].filter((i) => flat(s.plants[i]) && buildingAt(s, i % W, Math.floor(i / W))));
+  const way = route(s.ground, { ...none, walls: houses }, from, [x, y]) ?? route(s.ground, { ...none, walls: new Set() }, from, [x, y]);
+  if (!way) return false;
+  p.way = way;
+  return true;
+}
+export const send = (s, p, type, b, more) => { const [x, y] = doorOf(b); if (!reach(s, p, x, y)) return false; p.task = { type, x, y, key: `${type}${p.name}${p.home}`, ...more }; p.left = WORK.load; return true; };
 export const barnFor = (s, p) => ready(s, 'barn').sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
 
 function choose(s, p) {
@@ -484,7 +534,7 @@ function choose(s, p) {
     }
     // Nothing to do: back to the yard.
     const [x, y] = doorOf(at);
-    if (Math.hypot(p.x - x, p.y - y) > 2.5) go(s, p, x + (builders(s).indexOf(p) % 3) - 1, y + 1);
+    if (Math.hypot(p.x - x, p.y - y) > 2.5) go(s, p, x + (builders(s).indexOf(p) % 3) - 1, y + 1) || reach(s, p, x, y);
     return;
   }
   const farm = at && BUILDINGS[at.type].fields ? at : null;
@@ -504,7 +554,7 @@ function choose(s, p) {
   if (p.bag) { const barn = barnFor(s, p); if (barn) send(s, p, 'store', barn); return; }
   // Nothing to do in the fields, or no work at all: a while at the farm or at home.
   const [x, y] = doorOf(farm ?? home);
-  if (Math.hypot(p.x - x, p.y - y) < 1.5) { p.rest = (p.rest ?? 0) + 1; if (p.rest > 6) p.inside = true; } else go(s, p, x, y);
+  if (Math.hypot(p.x - x, p.y - y) < 1.5) { p.rest = (p.rest ?? 0) + 1; if (p.rest > 6) p.inside = true; } else reach(s, p, x, y);
 }
 /** Unhappy families work more slowly. */
 export const slow = (home) => ((home?.mood ?? 70) < 40 ? 1.35 : 1);
@@ -967,6 +1017,8 @@ export function load(text) {
   // A village where nothing was ever done begins the new way.
   if (s.version < 13 && s.villages.length < 2 && s.buildings.length < 7 && !s.plots.length && !s.served && !s.stage) return newGame();
   if (s.version < 13) { for (const v of s.villages) atHome(v); s.goal = [2, 3, 8, 9, 11, 10][s.goal] ?? s.goal + 6; s.version = 13; }
+  // Grapes and apples once grew on the flat land between the hills too. Orders for them there would never be carried out.
+  for (const v of s.villages) for (const p of v.plots) if (CROPS[p.again]?.land === 'hills' && !growsOn(p, p.again)) p.again = 'auto';
   // Hot meals moved from the shop to the inn.
   const shop = shopOf(s);
   for (const k of Object.keys(GOODS).filter((o) => GOODS[o].meal)) { if (shop.store[k]) { blend(s.goods[k], shop.store[k].n, shop.store[k].q); delete shop.store[k]; } if (s.known) delete s.known[k]; }

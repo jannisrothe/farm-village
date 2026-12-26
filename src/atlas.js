@@ -1,7 +1,8 @@
 // The painted map of the whole valley, one small square for every tile.
-import { W, H, cell, chance, WATER, BRIDGE, FIELD, TREES, MARKS, paved, regionAt } from './map.js';
+import { W, H, cell, chance, WATER, BRIDGE, FIELD, TREES, MARKS, paved, regionAt, heightAt } from './map.js';
 import { BUILDINGS, LANDS, explorers, seen } from './rules.js';
 import { icon } from './view.js';
+import { terrace } from './ground.js';
 
 const Q = 6;
 const GRASS = { spring: '#94a83c', summer: '#86a03a', autumn: '#b49c46', winter: '#e2e8ea' };
@@ -23,6 +24,7 @@ export function valleyMap(s, look, camera, chosen) {
     const land = regionAt(x, y), shade = regionAt(x + (chance(x >> 2, y >> 1, 83) - 0.5) * 6, y + (chance(x >> 1, y >> 2, 84) - 0.5) * 6), i = cell(x, y), g = s.ground[i], kind = s.plants[i], r = chance(x, y, 80);
     if (!seen(s, x, y)) { const n = chance(x >> 2, y >> 1, 81) * 0.6 + r * 0.4; box(x, y, 1, 1, land === chosen ? (n > 0.5 ? '#f6e7b4' : '#eed99a') : n > 0.62 ? '#e4e8da' : n > 0.36 ? '#d7ddcb' : '#cad2bd'); continue; }
     box(x, y, 1, 1, GRASS[look]); box(x, y, 1, 1, LAND[shade]);
+    if (land === 'hills') { const step = terrace(heightAt(x + 0.5, y + 0.5)); if (step) box(x, y, 1, 1, `rgba(255,236,170,${step * 0.13})`); if (terrace(heightAt(x + 0.5, y - 0.5)) > step) box(x, y, 1, 0.6, 'rgba(110,72,36,.75)'); }
     if (g === WATER) box(x, y, 1, 1, r > 0.85 ? '#74bca8' : '#4a9a8c');
     else if (g === BRIDGE) box(x, y, 1, 1, '#a8713c');
     else if (g === FIELD) box(x, y, 1, 1, '#9a6236');

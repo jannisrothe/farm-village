@@ -24,6 +24,17 @@ export const regionAt = (x, y) => (x < HOME_W && y < HOME_H ? 'home' : y >= HOME
 /** Which village may build here. The old wood in the south can be reached on foot from the first one. */
 const PLACE = { home: 'home', south: 'home', delta: 'delta', hills: 'hills', forest: 'forest' };
 export const placeAt = (x, y) => PLACE[regionAt(x, y)] ?? null;
+// The hills themselves: middle and size. Between them the ground is flat.
+const HILLS = [[106, 12, 8, 6], [122, 13, 9, 6], [143, 15, 10, 7], [111, 34, 9, 6], [131, 35, 12, 7], [151, 33, 7, 8], [117, 46, 9, 5.5], [140, 49, 11, 6], [104, 54, 6, 5], [127, 57, 7, 4]];
+/** How high the ground is: 0 on flat land, up to 1 on top of a hill. */
+export function heightAt(x, y) {
+  let top = 0;
+  for (const [cx, cy, rx, ry] of HILLS) top = Math.max(top, 1 - Math.hypot((x - cx) / rx, (y - cy) / ry));
+  return top;
+}
+/** Whether a tile lies on a hill. */
+const SLOPES = Uint8Array.from({ length: W * H }, (_, i) => heightAt((i % W) + 0.5, Math.floor(i / W) + 0.5) > 0);
+export const onHill = (x, y) => SLOPES[cell(x, y)] === 1;
 export const ROAD_Y = 27;
 // Level near the first buildings and the bridge, winding further out.
 export const roadAt = (x) => ROAD_Y + (x < 19 ? Math.round(1.6 * Math.sin((19 - x) / 4)) : x > 53 ? -Math.round(2.2 * Math.sin((x - 53) / 6)) : 0);

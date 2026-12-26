@@ -504,7 +504,7 @@ function card() {
       again('Sow again', p.again ?? '', (k) => vil.growsOn(p, k), (k) => { p.again = k; });
       if (p.again && bare && !vil.nextCrop(s, p)) note(g.CROPS[p.again] && !vil.growsOn(p, p.again) ? `${g.CROPS[p.again].name} don't grow here.` : 'Too cold for it now. The foreman waits until it grows again.');
     }
-    if (bare) pair(...Object.keys(g.CROPS).filter((k) => g.open(s, k) && p.cells.some((_, i) => g.takes(k, p.x + (i % p.w), p.y))).map((k) => [`Sow ${small(k)}, ${bare * g.CROPS[k].seed}`, () => { const r = g.sow(s, k, g.plotTiles(p)); if (r.n) float(p.x + p.w / 2, p.y, `−${r.coins}`, 'coin'); else say('Not enough coins'); }]));
+    if (bare) pair(...Object.keys(g.CROPS).filter((k) => g.open(s, k) && p.cells.some((_, i) => g.takes(k, p.x + (i % p.w), p.y + Math.floor(i / p.w)))).map((k) => [`Sow ${small(k)}, ${bare * g.CROPS[k].seed}`, () => { const r = g.sow(s, k, g.plotTiles(p)); if (r.n) float(p.x + p.w / 2, p.y, `−${r.coins}`, 'coin'); else say('Not enough coins'); }]));
     const others = g.otherFarms(s, p);
     if (others.length) pair(...others.map((b) => [`Give to ${g.nameOf(s, b)}`, () => g.giveTo(s, p, b)]));
     pair([picked.sure ? 'Yes, remove it' : 'Remove plot', () => { if (picked.sure || (!grows && !ripe)) { g.removePlot(s, p); picked = null; } else picked.sure = true; }]);

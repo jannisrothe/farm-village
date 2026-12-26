@@ -5,7 +5,7 @@ import { CROPS, STAGES, GOODS, OUTSIDE, BUILDINGS, NEEDS, EXTRAS, PRETTY, PANTRY
 import { knows } from './town.js';
 import { is, shipments } from './valley.js';
 import { lay as pile, ageOf } from './fresh.js';
-import { DAY, WORK, seasonOf, ready, room, stored, sum, homes, familyOf, cartsOf, nameOf, wellNear, doorOf, plotTiles, ways, grown, hired, go, send, barnFor, tell, slow, sow, livedIn, foodFor, open, takes, underGlass } from './rules.js';
+import { DAY, WORK, seasonOf, ready, room, stored, sum, homes, familyOf, cartsOf, nameOf, wellNear, doorOf, plotTiles, ways, grown, hired, go, reach, send, barnFor, tell, slow, sow, livedIn, foodFor, open, takes, underGlass } from './rules.js';
 
 export const sellable = Object.keys(GOODS).filter((k) => GOODS[k].sell);
 /** Meals are served at the inn, everything else is sold at the farm shop. */
@@ -193,7 +193,7 @@ export function jobWork(s, p, b) {
     p.idle = 'quiet';
   } else if (b.type === 'school' || b.type === 'bath' || b.type === 'greenhouse') {
     const [x, y] = doorOf(b);
-    if (go(s, p, x, y)) { p.task = { type: b.type === 'school' ? 'teach' : 'tend', x, y, at: b.id, key: `teach${p.name}${p.home}` }; p.left = 2; return; }
+    if (reach(s, p, x, y)) { p.task = { type: b.type === 'school' ? 'teach' : 'tend', x, y, at: b.id, key: `teach${p.name}${p.home}` }; p.left = 2; return; }
     p.idle = 'way';
   } else if (b.type === 'foreman') {
     const asked = new Set(s.people.map((q) => q.task?.orders));
@@ -208,7 +208,7 @@ export function jobWork(s, p, b) {
   }
   // Waits at the workplace.
   const [x, y] = doorOf(b), at = x + (workersOf(s, b).indexOf(p) % 3) - 1;
-  if (Math.hypot(p.x - x, p.y - y) > 2.2) go(s, p, at, y) || go(s, p, x, y);
+  if (Math.hypot(p.x - x, p.y - y) > 2.2) go(s, p, at, y) || reach(s, p, x, y);
 }
 /** Grown trees a woodcutter from here may fell. */
 export function treesNear(s, b) {
@@ -221,7 +221,7 @@ export function treesNear(s, b) {
 }
 function makeOne(s, p, b) {
   const [x, y] = doorOf(b);
-  if (!go(s, p, x, y)) { p.idle = 'way'; return; }
+  if (!reach(s, p, x, y)) { p.idle = 'way'; return; }
   p.task = { type: 'make', x, y, at: b.id, key: `make${p.name}${p.home}` };
   p.left = makesOf(b).hours * (step(b).speed ?? 1) * (knows(s, 'tools') ? 0.8 : 1) * (is(s, 'craft') ? 0.8 : 1) * (BUILDINGS[byId(s, p.home).type].tier === 4 ? 0.67 : 1) * slow(byId(s, p.home));
 }
@@ -295,7 +295,7 @@ export function nextCrop(s, p) {
   if (p.again !== 'auto') return CROPS[p.again] && growsOn(p, p.again) && !tooCold(s, p, p.again) ? p.again : null;
   // Bare spots between growing plants get the same crop.
   const here = p.cells.find((c) => c.crop)?.crop;
-  return here && !tooCold(s, p, here) ? here : bestCrop(s, p);
+  return here && growsOn(p, here) && !tooCold(s, p, here) ? here : bestCrop(s, p);
 }
 /** One order for all plots of a farm, and for those drawn later. Returns how many plots can take it. */
 export function orderFarm(s, b, again) {

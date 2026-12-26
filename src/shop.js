@@ -3,7 +3,7 @@ import { W, HOME_W, chance, roadAt } from './map.js';
 import { step } from './upgrades.js';
 import { species } from './nature.js';
 import { GOODS, BUILDINGS } from './data.js';
-import { DAY, seasonOf, worth, sum, stored, room, doorOf, go, walk, earn, contentHomes, capital, all } from './rules.js';
+import { DAY, seasonOf, worth, sum, stored, room, doorOf, go, reach, walk, earn, contentHomes, capital, all } from './rules.js';
 import { sellable, workersOf, MEALS } from './village.js';
 import { tended } from './valley.js';
 import { knows, during } from './town.js';
@@ -47,7 +47,7 @@ export function visit(s, who, more, to = shopOf(s)) {
   // As long as nobody has explored the east, customers step out of the mist.
   const [sx, sy] = doorOf(to), east = s.guest % 2 === 0, x = east ? (s.seen.hills ? W : HOME_W) - 1 : 0;
   const v = { id: s.guest++, who, x, y: roadAt(x), from: [x, roadAt(x)], dir: east ? 'left' : 'right', way: [], phase: 'come', left: 0.2, goal: true, ...more };
-  if (go(s, v, sx + (v.inn ? [-2, 2, -1, 1][v.id % 4] : (v.id % 5) - 2), sy) || go(s, v, sx, sy)) s.visitors.push(v);
+  if (go(s, v, sx + (v.inn ? [-2, 2, -1, 1][v.id % 4] : (v.id % 5) - 2), sy) || reach(s, v, sx, sy)) s.visitors.push(v);
   return v;
 }
 /** One item from the counter or a table, if it is there and not too dear. */
@@ -139,5 +139,5 @@ export function sellerWork(s, p) {
   // The way behind the counter is at its left end.
   if (at(shop.x - 1, shop.y + 2) || at(sx, sy)) { p.counter = true; p.dir = 'down'; return; }
   p.counter = false;
-  go(s, p, shop.x - 1, shop.y + 2) || go(s, p, sx, sy);
+  go(s, p, shop.x - 1, shop.y + 2) || reach(s, p, sx, sy);
 }

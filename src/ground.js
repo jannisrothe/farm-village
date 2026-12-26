@@ -1,5 +1,5 @@
 // Paints the ground in blocks of 8 by 8 tiles, so that only changed blocks are painted again.
-import { W, H, cell, chance, WATER, FIELD, BRIDGE, TRAIL, paved, regionAt } from './map.js';
+import { W, H, cell, chance, WATER, FIELD, BRIDGE, TRAIL, paved, regionAt, heightAt } from './map.js';
 
 const T = 32; // painted pixels per tile
 export const BLOCK = 8;
@@ -27,6 +27,35 @@ const near = (ground, x, y, test) => {
 };
 const isWater = (g) => g === WATER || g === BRIDGE, isRoad = paved, isTrail = (g) => g === TRAIL, isField = (g) => g === FIELD;
 
+// Hills rise in up to three terraces. Their banks are seen from the front.
+const BANK = 24;
+export const terrace = (h) => (h <= 0 ? 0 : h < 0.34 ? 1 : h < 0.66 ? 2 : 3);
+/** The terrace of every pixel of a block, with some rows above and below it. Null on flat land. */
+function terraces(bx, by) {
+  const size = BLOCK * T, rows = size + BANK * 2;
+  if (regionAt(bx * BLOCK + BLOCK - 1, by * BLOCK) !== 'hills') return null;
+  const out = new Uint8Array(size * rows); let any = false;
+  for (let j = 0; j < rows; j++) for (let i = 0; i < size; i++) {
+    const x = (bx * size + i), y = (by * size + j - BANK), wob = (noise(x, y, 30, 41) - 0.5) * 0.09 + (noise(x, y, 7, 42) - 0.5) * 0.03;
+    const h = heightAt(x / T, y / T);
+    if (h > -0.1 && (out[j * size + i] = terrace(h > 0 ? h + wob : 0))) any = true;
+  }
+  return any ? out : null;
+}
+/** The colour of a bank: a grassy lip, a dry stone wall, dark ground at its foot. null: no bank here. */
+function bank(levels, size, px, py, x, y, snow) {
+  const at = (d) => levels[(py + BANK + d) * size + px], here = at(0);
+  let d = 0;
+  while (d < BANK && at(-d) <= here) d++;
+  if (d >= BANK || !d) return null;
+  if (d > BANK - 5) return snow ? [150, 158, 164] : [74, 84, 30];
+  if (d < 4) return snow ? [246, 249, 249] : [104, 112, 34];
+  const row = Math.floor((y - Math.floor(noise(x, 0, 24, 43) * 3)) / 5), sx = x + (row % 2) * 5 + Math.floor(chance(row, 0, 44) * 4), stone = Math.floor(sx / 10), t = chance(stone, row, 45);
+  if (((sx % 10) + 10) % 10 === 0 || y % 5 === 0) return [92, 72, 52];
+  const c = t < 0.12 && !snow ? [116, 122, 56] : t < 0.45 ? [168, 146, 112] : t < 0.75 ? [184, 162, 126] : [150, 128, 98];
+  return y % 5 === 1 ? c.map((n) => n + 16) : c;
+}
+
 function paint(canvas, ground, look, bx, by) {
   const c = canvas.getContext('2d'), size = BLOCK * T, image = c.createImageData(size, size), d = image.data;
   const { grass, blade, tip, leaf, snow } = LOOKS[look];
@@ -37,6 +66,9 @@ function paint(canvas, ground, look, bx, by) {
   const n4 = size / 4, swell = new Float32Array(n4 * n4);
   for (let j = 0; j < n4; j++) for (let i = 0; i < n4; i++) swell[j * n4 + i] = noise(bx * size + i * 4, by * size + j * 4, 46, 1) * 0.6 + noise(bx * size + i * 4, by * size + j * 4, 13, 2) * 0.4;
   const land = Array.from(swell, (n, k) => SHADE[regionAt(bx * BLOCK + (k % n4) * 4 / T + (n - 0.5) * 5, by * BLOCK + Math.floor(k / n4) * 4 / T + (n - 0.5) * 5)]);
+  const levels = terraces(bx, by);
+  // Light comes from the upper left, so slopes to the lower right lie in shade.
+  const light = levels && Float32Array.from(swell, (_, k) => { const x = bx * BLOCK + (k % n4) * 4 / T, y = by * BLOCK + Math.floor(k / n4) * 4 / T; return 1 + Math.max(-0.2, Math.min(0.16, (heightAt(x + 0.7, y) - heightAt(x - 0.7, y)) * 0.7 + (heightAt(x, y + 0.7) - heightAt(x, y - 0.7)) * 0.8)); });
   for (let py = 0; py < size; py++) for (let px = 0; px < size; px++) {
     const x = bx * size + px, y = by * size + py;
     let col = null;
@@ -80,6 +112,7 @@ function paint(canvas, ground, look, bx, by) {
         }
       }
     }
+    if (!col && levels) col = bank(levels, size, px, py, x, y, snow);
     if (!col) {
       const n = swell[(py >> 2) * n4 + (px >> 2)] + (chance(x >> 1, y >> 1, 3) - 0.5) * 0.16;
       col = grass[n < 0.36 ? 0 : n < 0.5 ? 1 : n < 0.66 ? 2 : 3];
@@ -90,6 +123,12 @@ function paint(canvas, ground, look, bx, by) {
         if (ay >= 0 && ay < 4 && ((ax === 0 && ay > 1) || (ax === 2 && ay >= 0) || (ax === 4 && ay > 1))) col = ay < 1 || (ax !== 2 && ay === 2) ? tip : blade;
       } else if (leaf && r > 0.93) { const ax = x - gx * 9 - 3, ay = y - gy * 7 - 2; if (ax >= 0 && ay >= 0 && ax < 3 && ay < 2) col = leaf[Math.floor(chance(gx, gy, 7) * 3)]; }
       const tone = !snow && land[(py >> 2) * n4 + (px >> 2)];
+      const step = levels ? levels[(py + BANK) * size + px] : 0;
+      if (step) {
+        // Higher ground is lighter, with a bright rim where it drops away to the back.
+        const rim = levels[(py + BANK - 2) * size + px] < step, up = rim ? 1.2 : light[(py >> 2) * n4 + (px >> 2)] + step * 0.03;
+        col = [Math.min(255, col[0] * up), Math.min(255, col[1] * up), col[2] * (rim ? 1.1 : 1)];
+      }
       if (tone) col = [Math.min(255, col[0] * tone[0]), Math.min(255, col[1] * tone[1]), Math.min(255, col[2] * tone[2])];
     }
     const k = (py * size + px) * 4;
