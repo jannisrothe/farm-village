@@ -176,7 +176,8 @@ function quote() {
   if (b) {
     const [x, y] = tiles[0], can = g.fits(s, tool, x, y), why = !can.ok ? can.why : s.coins < b.coins ? 'Not enough coins' : s.wood < (b.wood ?? 0) ? `Needs ${b.wood} wood` : s.planks < (b.planks ?? 0) ? `Needs ${b.planks} planks` : null;
     const list = []; for (let dy = 0; dy < b.h; dy++) for (let dx = 0; dx < b.w; dx++) list.push({ x: x + dx, y: y + dy, ok: !why });
-    return { tiles: list, what: tool, ok: !why, bad: !!why, doors: s.stage && g.carted(tool) ? doors() : null, text: why ?? (b.home && !g.wellNear(s, x, y) ? 'No well nearby' : g.carted(tool) && s.stage ? `${priceOf(b)}, ${g.onStreet(s, [x + b.door, y + b.h]) ? 'on a street to the barn' : 'no street to the barn yet'}` : b.project ? `${b.name}, first part needs ${g.PROJECTS[tool].parts[0].needs.coins} coins and goods` : priceOf(b)) };
+    const trees = why ? 0 : g.treesOn(s, tool, x, y).length, fells = trees ? `, ${count(trees, 'tree')} felled first` : '';
+    return { tiles: list, what: tool, ok: !why, bad: !!why, doors: s.stage && g.carted(tool) ? doors() : null, text: why ?? (b.home && !g.wellNear(s, x, y) ? 'No well nearby' : g.carted(tool) && s.stage ? `${priceOf(b)}, ${g.onStreet(s, [x + b.door, y + b.h]) ? 'on a street to the barn' : 'no street to the barn yet'}` : b.project ? `${b.name}, first part needs ${g.PROJECTS[tool].parts[0].needs.coins} coins and goods` : priceOf(b)) + (why ? '' : fells) };
   }
   let n = 0, why = '';
   const list = tiles.map(([x, y]) => { const can = g.fits(s, tool, x, y), ok = can.ok && (n + 1) * price <= s.coins; if (ok) n++; else why = can.ok ? 'Not enough coins' : can.why; return { x, y, ok }; });
@@ -424,7 +425,7 @@ function card() {
     out.push(el('h2', b.family ? `The ${b.family} family` : b.title ?? d.name));
     const wrong = vil.problem(s, b);
     if (wrong && !d.tier) out.push(el('p', `${wrong.text}.`, { className: 'bad' }));
-    if (d.project) project(b, out, note, meter, waiting); else if (b.built < 1) { meter(b.built); waiting(b); if (d.home) note(d.note); } else {
+    if (d.project) project(b, out, note, meter, waiting); else if (b.built < 1) { const trees = g.treesOn(s, b.type, b.x, b.y).length; if (trees) note(`${count(trees, 'tree')} to fell first. You keep the wood.`); meter(b.built); waiting(b); if (d.home) note(d.note); } else {
       if (b.work) { note(b.turn ? `Becoming a ${g.BUILDINGS[b.turn].name.toLowerCase()}` : 'Being improved'); meter(b.work); waiting(b); }
       if (g.carted(b.type) && (s.stage || g.linked(s, b))) rows.push(['Street to the barn', g.linked(s, b) ? 'yes, carts carry double' : 'none']);
       if (b.type === 'barn') {

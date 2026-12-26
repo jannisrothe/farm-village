@@ -5,7 +5,7 @@ import { CROPS, STAGES, GOODS, OUTSIDE, BUILDINGS, NEEDS, EXTRAS, PRETTY, PANTRY
 import { knows } from './town.js';
 import { is, shipments } from './valley.js';
 import { lay as pile, ageOf } from './fresh.js';
-import { DAY, WORK, seasonOf, ready, room, stored, sum, homes, familyOf, cartsOf, nameOf, wellNear, doorOf, plotTiles, ways, grown, hired, go, reach, send, barnFor, tell, slow, sow, livedIn, foodFor, open, takes, underGlass, linked } from './rules.js';
+import { DAY, WORK, seasonOf, ready, room, stored, sum, homes, familyOf, cartsOf, nameOf, wellNear, doorOf, plotTiles, ways, grown, hired, go, reach, send, barnFor, tell, slow, sow, livedIn, foodFor, open, takes, underGlass, linked, treesOn } from './rules.js';
 
 export const sellable = Object.keys(GOODS).filter((k) => GOODS[k].sell);
 /** Meals are served at the inn, everything else is sold at the farm shop. */
@@ -216,10 +216,10 @@ export function jobWork(s, p, b) {
 }
 /** Grown trees a woodcutter from here may fell. */
 export function treesNear(s, b) {
-  const out = [], cx = b.x + 2, cy = b.y + 1;
+  const out = [], cx = b.x + 2, cy = b.y + 1, sites = new Set(s.buildings.filter((o) => o.built < 1 && o.type !== 'greatbridge').flatMap((o) => treesOn(s, o.type, o.x, o.y)));
   for (let y = Math.max(0, cy - LODGE_REACH); y <= Math.min(H - 1, cy + LODGE_REACH); y++) for (let x = Math.max(0, cx - LODGE_REACH); x <= Math.min(W - 1, cx + LODGE_REACH); x++) {
     const i = cell(x, y);
-    if (TREES.includes(s.plants[i]) && !s.stay[i] && s.chop[i] === undefined && grown(s, i) === 1 && Math.hypot(x - cx, y - cy) <= LODGE_REACH) out.push(i);
+    if (TREES.includes(s.plants[i]) && !s.stay[i] && !sites.has(i) && s.chop[i] === undefined && grown(s, i) === 1 && Math.hypot(x - cx, y - cy) <= LODGE_REACH) out.push(i);
   }
   return out;
 }

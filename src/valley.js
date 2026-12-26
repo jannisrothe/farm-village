@@ -77,7 +77,7 @@ export function freeSpot(s, what, cx, cy, { air = 1, far = 24, ok = null } = {})
   let best = null;
   for (let y = Math.max(1, Math.floor(cy - far)); y <= Math.min(H - 5, cy + far); y++) for (let x = Math.max(1, Math.floor(cx - far)); x <= Math.min(W - 7, cx + far); x++) {
     const d = Math.hypot(x + w / 2 - cx, (y + h / 2 - cy) * 1.2);
-    if (d > far || (best && d >= best.d) || !fits(s, what, x, y).ok || (ok && !ok(x, y))) continue;
+    if (d > far || (best && d >= best.d) || !fits(s, what, x, y, { trees: false }).ok || (ok && !ok(x, y))) continue;
     let free = true;
     for (let dy = -air; free && dy < h + air + 1; dy++) for (let dx = -air; free && dx < w + air; dx++) if (buildingAt(s, x + dx, y + dy) || plotAt(s, x + dx, y + dy)) free = false;
     if (free) best = { x, y, d };

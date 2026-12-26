@@ -1,6 +1,6 @@
 // Draws the valley. Knows nothing about rules beyond reading the state.
 import { W, H, cell, chance, WATER, GRASS, TREES, paved, riverAt, armAt, onWater, regionAt, MARKS, ROAD_Y } from './map.js';
-import { BUILDINGS, DRY, changed, grown, reachOf, seasonOf, ways, outputOf, sellers, LODGE_REACH, PANTRY_NEAR, riseOf, seen } from './rules.js';
+import { BUILDINGS, DRY, changed, grown, reachOf, seasonOf, ways, outputOf, sellers, LODGE_REACH, PANTRY_NEAR, riseOf, seen, treesOn } from './rules.js';
 import { PROJECTS } from './projects.js';
 import { problem, charm, daysToRise, canMoveUp } from './village.js';
 import { nature } from './nature.js';
@@ -234,6 +234,8 @@ export function view(canvas) {
     sprite('bridge', Math.round(riverAt(ROAD_Y)) + 0.5, ROAD_Y + 1.62);
     const areas = near.map((n) => ways(n).area);
 
+    // Trees on a building site belong to it until they are felled.
+    const sites = new Map(near.flatMap((n) => n.buildings.filter((b) => b.built < 1 && b.type !== 'greatbridge').flatMap((b) => treesOn(s, b.type, b.x, b.y).map((i) => [i, b.id]))));
     const tree = (k) => (look === 'summer' ? (k === 'blossom' ? 'blossom_summer' : k) : look !== 'spring' && CHANGES.has(k) ? `${k}_${look}` : k);
     for (let y = Math.max(0, Math.floor(y0) - 1); y < Math.min(H, y1 + 4); y++) for (let x = Math.max(0, Math.floor(x0) - 2); x < Math.min(W, x1 + 2); x++) {
       const i = cell(x, y), kind = s.plants[i];
@@ -241,7 +243,7 @@ export function view(canvas) {
       if (kind) {
         const big = TREES.includes(kind), free = big || ['tuft', 'fern', 'daisies', 'pink', 'blue', 'stones', 'mushrooms'].includes(kind), age = big ? grown(s, i) : 1;
         const jx = free ? (chance(x, y, 8) - 0.5) * 0.35 : 0, g = big ? (0.9 + chance(x, y, 9) * 0.22) * (0.4 + 0.6 * age) : 1;
-        const own = { hit: { kind: 'plant', ref: i }, mark: s.chop[i] !== undefined ? RED : mark('plant', i) };
+        const site = sites.get(i), own = site ? { hit: { kind: 'building', ref: site }, mark: mark('building', site) } : { hit: { kind: 'plant', ref: i }, mark: s.chop[i] !== undefined ? RED : mark('plant', i) };
         if (kind === 'fence') put(y + 0.72, () => fence(s, x, y, own));
         else if (kind === 'lilies') { if (!white) sprite('lilies', x + 0.5, y + 0.9); }
         else if (age < 0.35) put(y + 0.85, () => { shade(x + 0.5, y + 0.86, 0.25, 0.1); sprite('sapling', x + 0.5, y + 0.95, { grow: 0.8 + age, ...own }); });
@@ -250,7 +252,7 @@ export function view(canvas) {
           else if (['rock', 'bush', 'berry', 'bench', 'lantern', 'pot', 'cone', 'fountain', 'stump', 'rack', 'den', 'nestbox'].includes(kind) || MARKS[kind]) shade(x + 0.5, y + 0.86, ['lantern', 'nestbox', 'pot', 'cone'].includes(kind) ? 0.25 : kind === 'fountain' ? 0.85 : MARKS[kind] ? 1.4 : 0.62, MARKS[kind] ? 0.35 : 0.16);
           sprite(tree(kind), x + 0.5 + jx, y + 0.98, { cold: !CHANGES.has(kind), grow: g, flip: free && chance(x, y, 10) > 0.5, ...own });
         });
-        if (s.chop[i] !== undefined) put(y + 0.9, () => sprite('icon_axe', x + 0.5 + jx, y + 0.3 + Math.sin(time * 3) * 0.05, { grow: 0.8 }));
+        if (site || s.chop[i] !== undefined) put(y + 0.9, () => sprite('icon_axe', x + 0.5 + jx, y + 0.3 + Math.sin(time * 3) * 0.05, { grow: 0.8 }));
       } else if (!white && s.ground[i] === GRASS && !areas.some((a) => a.has(i))) {
         // Little plants settle along paths, fences and walls by themselves.
         const r = chance(x, y, 50), path = (a, b) => paved(s.ground[cell(a, b)]);
