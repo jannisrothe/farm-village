@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Farm village</title>
+  <meta name="description" content="A calm farming and village game. Draw fields, build homes and workshops, and grow a homestead into a whole valley.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <canvas id="valley" tabindex="0" aria-label="The valley"></canvas>
+  <header>
+    <div class="panel" id="date"><strong id="season"></strong><span><span id="clock"></span><i class="part"><i id="part"></i></i></span></div>
+    <div class="panel" id="place" hidden></div>
+    <div class="panel" id="stock"></div>
+  </header>
+  <div id="speed" class="panel" role="group" aria-label="Speed">
+    <button data-speed="0">Pause</button><button data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button>
+  </div>
+  <div id="side">
+    <button data-do="shop" id="b-shop" aria-label="Shop"><b>Shop</b></button>
+    <button data-do="village" id="b-village" aria-label="Village"><b>Village</b></button>
+    <button data-do="valley" id="b-valley" aria-label="Valley" hidden><b>Valley</b></button>
+    <button data-do="upgrades" id="b-upgrades" aria-label="Upgrades"><b>Upgrades</b></button>
+    <button data-do="wildlife" id="b-wildlife" aria-label="Wildlife"><b>Wildlife</b></button>
+    <button data-do="menu" id="b-menu" aria-pressed="false"><b>Menu</b></button>
+    <button data-do="in" aria-label="Zoom in">+</button>
+    <button data-do="out" aria-label="Zoom out">−</button>
+  </div>
+  <div id="menu" class="panel" hidden>
+    <button data-do="home">Back to the first village</button>
+    <button data-do="look"><span id="look">Evening light</span></button>
+    <button data-do="layer"><span id="layer">Layers</span></button>
+    <button data-do="sound"><span id="sound">Sound</span></button>
+    <button data-do="music"><span id="music">Music</span></button>
+    <div><button data-do="in" aria-label="Zoom in">+</button><button data-do="out" aria-label="Zoom out">−</button></div>
+    <button data-do="keep">Save and load</button>
+    <button data-do="new">New game</button>
+  </div>
+  <aside id="card" class="panel" hidden></aside>
+  <section id="goal" class="panel" hidden aria-label="First steps"></section>
+  <section id="book" class="panel" hidden aria-label="Village, upgrades and wildlife"></section>
+  <button id="tip" class="panel" hidden></button>
+  <nav>
+    <div id="items" class="panel" hidden></div>
+    <div id="groups" class="panel"></div>
+  </nav>
+  <div id="cost" hidden></div>
+  <div id="floats" aria-hidden="true"></div>
+  <dialog id="ask"><h2>Start a new game?</h2><p>Your farm in this browser will be deleted.</p><form method="dialog"><button value="yes">Start new</button><button value="no" autofocus>Keep playing</button></form></dialog>
+  <dialog id="keep"></dialog>
+  <dialog id="grown"><h2></h2><div></div><form method="dialog"><button value="ok" autofocus>Go on</button></form></dialog>
+  <dialog id="event"><h2></h2><p></p><div class="choices"></div></dialog>
+  <p id="loading" class="panel">Loading the valley</p>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

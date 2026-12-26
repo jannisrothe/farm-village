@@ -1,0 +1,117 @@
+// Paints the ground in blocks of 8 by 8 tiles, so that only changed blocks are painted again.
+import { W, H, cell, chance, WATER, FIELD, BRIDGE, TRAIL, paved, regionAt } from './map.js';
+
+const T = 32; // painted pixels per tile
+export const BLOCK = 8;
+const LOOKS = {
+  spring: { grass: [[126, 146, 38], [138, 157, 42], [149, 166, 46], [164, 177, 54]], blade: [92, 116, 30], tip: [190, 198, 78], leaf: null },
+  summer: { grass: [[104, 134, 40], [116, 146, 42], [130, 156, 46], [148, 168, 54]], blade: [76, 106, 30], tip: [190, 192, 84], leaf: null },
+  autumn: { grass: [[150, 136, 46], [162, 146, 50], [174, 155, 54], [188, 167, 62]], blade: [118, 106, 36], tip: [212, 186, 90], leaf: [[196, 98, 34], [216, 142, 44], [170, 66, 32]] },
+  winter: { grass: [[206, 216, 222], [218, 226, 230], [228, 234, 236], [238, 242, 242]], blade: [176, 178, 158], tip: [198, 200, 184], leaf: null, snow: true },
+};
+// Every land has grass of its own shade.
+const SHADE = { hills: [1.05, 0.99, 0.9], forest: [0.8, 0.9, 0.88], delta: [0.93, 1.04, 0.95], south: [0.88, 0.95, 0.9], shore: [0.95, 0.97, 1] };
+const STONE = [[214, 178, 116], [203, 165, 103], [222, 189, 130], [194, 155, 98]];
+const SOIL = [[128, 80, 42], [118, 72, 37], [138, 88, 47]];
+
+// Soft noise from 0 to 1, size in painted pixels.
+function noise(x, y, size, n) {
+  const u = x / size, v = y / size, i = Math.floor(u), j = Math.floor(v);
+  const s = (t) => t * t * (3 - 2 * t), a = s(u - i), b = s(v - j);
+  return (chance(i, j, n) * (1 - a) + chance(i + 1, j, n) * a) * (1 - b) + (chance(i, j + 1, n) * (1 - a) + chance(i + 1, j + 1, n) * a) * b;
+}
+const near = (ground, x, y, test) => {
+  const u = x / T - 0.5, v = y / T - 0.5, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+  const at = (cx, cy) => (test(ground[cell(Math.max(0, Math.min(W - 1, cx)), Math.max(0, Math.min(H - 1, cy)))]) ? 1 : 0);
+  return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
+};
+const isWater = (g) => g === WATER || g === BRIDGE, isRoad = paved, isTrail = (g) => g === TRAIL, isField = (g) => g === FIELD;
+
+function paint(canvas, ground, look, bx, by) {
+  const c = canvas.getContext('2d'), size = BLOCK * T, image = c.createImageData(size, size), d = image.data;
+  const { grass, blade, tip, leaf, snow } = LOOKS[look];
+  // Which kinds of ground lie in or around this block. Most blocks are grass only.
+  const has = { water: false, road: false, field: false, trail: false };
+  for (let y = by * BLOCK - 1; y <= (by + 1) * BLOCK; y++) for (let x = bx * BLOCK - 1; x <= (bx + 1) * BLOCK; x++) { const g = ground[cell(x, y)]; if (isWater(g)) has.water = true; if (isRoad(g)) has.road = true; if (isTrail(g)) has.trail = true; if (isField(g)) has.field = true; }
+  // The slow swell of light and dark grass is measured on every fourth pixel only.
+  const n4 = size / 4, swell = new Float32Array(n4 * n4);
+  for (let j = 0; j < n4; j++) for (let i = 0; i < n4; i++) swell[j * n4 + i] = noise(bx * size + i * 4, by * size + j * 4, 46, 1) * 0.6 + noise(bx * size + i * 4, by * size + j * 4, 13, 2) * 0.4;
+  const land = Array.from(swell, (n, k) => SHADE[regionAt(bx * BLOCK + (k % n4) * 4 / T + (n - 0.5) * 5, by * BLOCK + Math.floor(k / n4) * 4 / T + (n - 0.5) * 5)]);
+  for (let py = 0; py < size; py++) for (let px = 0; px < size; px++) {
+    const x = bx * size + px, y = by * size + py;
+    let col = null;
+    const wob = has.water || has.road ? (noise(x, y, 9, 11) - 0.5) * 0.3 + (noise(x, y, 4, 12) - 0.5) * 0.12 : 0;
+    if (has.water) {
+      const w = near(ground, x, y, isWater) + wob;
+      if (w > 0.5) {
+        const wave = noise(x * 0.6, y * 1.6, 7, 21);
+        col = w < 0.56 ? [52, 92, 82] : w < 0.66 ? [112, 182, 160] : wave > 0.72 ? [104, 182, 166] : wave < 0.24 ? [54, 128, 124] : [70, 150, 138];
+      } else if (w > 0.4) col = w > 0.46 ? [78, 62, 34] : chance(x >> 2, y >> 2, 4) > 0.45 ? [176, 156, 108] : [148, 124, 78];
+    }
+    if (!col && has.road) {
+      const r = near(ground, x, y, isRoad) + wob * 0.8;
+      if (r > 0.44) {
+        if (has.trail && near(ground, x, y, isTrail) > r * 0.5) {
+          // Trodden earth with a few pebbles.
+          const n = noise(x, y, 6, 14) + (chance(x >> 1, y >> 1, 15) - 0.5) * 0.3;
+          col = r < 0.5 ? [138, 112, 52] : chance(x >> 2, y >> 1, 16) > 0.965 ? [214, 188, 140] : n < 0.4 ? [160, 118, 66] : n < 0.66 ? [174, 131, 76] : [188, 146, 88];
+        } else if (r < 0.49) col = [110, 84, 40];
+        else {
+          // Cobbles: the closest of the scattered middles, a joint where two are equally close.
+          const s = 7, i = Math.floor(x / s), j = Math.floor(y / s);
+          let one = 99, two = 99, id = 0;
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            const mx = (i + dx + 0.2 + 0.6 * chance(i + dx, j + dy, 31)) * s, my = (j + dy + 0.2 + 0.6 * chance(i + dx, j + dy, 32)) * s;
+            const far = Math.hypot(x - mx, (y - my) * 1.15);
+            if (far < one) { two = one; one = far; id = chance(i + dx, j + dy, 33); } else if (far < two) two = far;
+          }
+          col = two - one < 1.1 ? [160, 120, 70] : STONE[Math.floor(id * 4)];
+          if (r < 0.56 && two - one >= 1.1 && id > 0.5) col = [172, 140, 78];
+        }
+      }
+    }
+    if (!col && has.field) {
+      const f = near(ground, x, y, isField) + (noise(x, y, 5, 13) - 0.5) * 0.1;
+      if (f > 0.42) {
+        if (f < 0.5) col = [84, 54, 28];
+        else {
+          const row = y % 16;
+          col = snow && row > 9 && chance(x >> 2, y >> 1, 17) > 0.35 ? [204, 204, 204] : row < 2 ? [92, 56, 29] : row < 4 ? [106, 65, 34] : row > 12 ? [150, 98, 54] : SOIL[Math.floor(chance(x >> 1, y >> 1, 5) * 3)];
+        }
+      }
+    }
+    if (!col) {
+      const n = swell[(py >> 2) * n4 + (px >> 2)] + (chance(x >> 1, y >> 1, 3) - 0.5) * 0.16;
+      col = grass[n < 0.36 ? 0 : n < 0.5 ? 1 : n < 0.66 ? 2 : 3];
+      // Little blades of grass, in a loose pattern.
+      const gx = Math.floor(x / 9), gy = Math.floor(y / 7), r = chance(gx, gy, 6);
+      if (r < (snow ? 0.1 : 0.42)) {
+        const ax = x - gx * 9 - Math.floor(r * 10), ay = y - gy * 7 - 1;
+        if (ay >= 0 && ay < 4 && ((ax === 0 && ay > 1) || (ax === 2 && ay >= 0) || (ax === 4 && ay > 1))) col = ay < 1 || (ax !== 2 && ay === 2) ? tip : blade;
+      } else if (leaf && r > 0.93) { const ax = x - gx * 9 - 3, ay = y - gy * 7 - 2; if (ax >= 0 && ay >= 0 && ax < 3 && ay < 2) col = leaf[Math.floor(chance(gx, gy, 7) * 3)]; }
+      const tone = !snow && land[(py >> 2) * n4 + (px >> 2)];
+      if (tone) col = [Math.min(255, col[0] * tone[0]), Math.min(255, col[1] * tone[1]), Math.min(255, col[2] * tone[2])];
+    }
+    const k = (py * size + px) * 4;
+    d[k] = col[0]; d[k + 1] = col[1]; d[k + 2] = col[2]; d[k + 3] = 255;
+  }
+  c.putImageData(image, 0, 0);
+}
+
+const blocks = new Map();
+/** The painted block, fresh if the ground or the look changed. fresh: how many more may be painted in this frame. */
+export function block(ground, look, bx, by, fresh) {
+  const key = by * 100 + bx;
+  let b = blocks.get(key);
+  if (b && b.look === look && b.version === fresh.version) return b.canvas;
+  let mark = look;
+  for (let y = by * BLOCK - 1; y <= (by + 1) * BLOCK; y++) for (let x = bx * BLOCK - 1; x <= (bx + 1) * BLOCK; x++) mark += ground[cell(x, y)] ?? 0;
+  if (b && b.mark === mark) { b.version = fresh.version; b.look = look; return b.canvas; }
+  if (b && fresh.left <= 0) return b.canvas;
+  fresh.left--;
+  b ??= { canvas: Object.assign(document.createElement('canvas'), { width: BLOCK * T, height: BLOCK * T }) };
+  paint(b.canvas, ground, look, bx, by);
+  Object.assign(b, { mark, look, version: fresh.version });
+  blocks.set(key, b);
+  return b.canvas;
+}
