@@ -100,7 +100,7 @@ export function assign(s, p, b) {
   if (p.task && !p.trip && !p.basket && !p.bag && p.task.type !== 'sleep') { p.task = null; p.way = []; }
   return { ok: true };
 }
-/** Who would be hired here, or why nobody can be. instead: someone free who takes over the simple work of a skilled person. */
+/** Who would be hired here, or why nobody can be. Only people without work are hired. offer: who could come over from another workplace if the player says so. instead: someone free who takes over there. */
 export function canHire(s, b) {
   const d = BUILDINGS[b.type], skill = d.skill ?? 0;
   if (workersOf(s, b).length >= placesOf(s, b)) return no('Every place is taken');
@@ -113,22 +113,28 @@ export function canHire(s, b) {
       const at = byId(s, p.job);
       if (!at || (BUILDINGS[at.type].skill ?? 0) >= skill || p.trip || p.bag || p.basket || !canWork(s, p, b)) continue;
       const instead = candidates(s, at)[0]?.p;
-      if (instead) return { ok: true, p, instead, at };
+      if (instead) return { ...no('Everyone who can do this has work'), offer: { p, instead, at } };
     }
-    if (second) return { ok: true, ...second };
+    if (second) return { ...no('Everyone who can do this has work'), offer: second };
     const where = skill === 3 ? 'townhouses' : 'cottages';
     return no(homes(s).some((o) => o.family && BUILDINGS[o.type].tier >= skill) ? `Everyone from the ${where} has work already. Improve another ${skill === 3 ? 'cottage' : 'hut'}` : `Only people from ${where} can do this. Improve a happy ${skill === 3 ? 'cottage' : 'hut'}`);
   }
-  if (second) return { ok: true, ...second };
+  if (second) return { ...no('Everyone has work'), offer: second };
   return no('Nobody is free. Build another home, improve one, or let someone go elsewhere');
 }
 /** Hires the next free person. It costs nothing, but every person works in one place only. */
 export function hire(s, b) {
   const can = canHire(s, b);
-  if (!can.ok) return can;
-  assign(s, can.p, null); assign(s, can.p, b);
-  if (can.instead) assign(s, can.instead, can.at);
+  if (can.ok) assign(s, can.p, b);
   return can;
+}
+/** Brings someone over from another workplace. Only ever on the player's order. */
+export function bringOver(s, b) {
+  const can = canHire(s, b), o = can.offer;
+  if (!o) return can.ok ? hire(s, b) : can;
+  assign(s, o.p, null); assign(s, o.p, b);
+  if (o.instead) assign(s, o.instead, o.at);
+  return { ok: true, ...o };
 }
 const loadOf = (s, p, at) => { const b = byId(s, p.job), cart = tool(cartsOf(s), 'cart').load; return (b?.type === 'dock' ? step(b).load : b?.type === 'barn' ? Math.max(step(b).load, cart) : cart) * (knows(s, 'wheels') ? 1.5 : 1) * linkOf(s, at); };
 /** A carrier of the barn takes goods to wherever they are needed most: shop, workshops, pantries, landing stage. Nobody else takes anything out of the barn. */
@@ -427,7 +433,8 @@ export function newDay(s) {
     if (b.sad === 1) tell(b.x, b.y, `The ${b.family} family is unhappy and thinks about leaving. They miss ${unmet.map((k) => UNMET[k]).join(' and ') || 'a nicer place'}`, 'done');
     if (b.sad > 3 && !left && livedIn(s) > 2) {
       left = true;
-      tell(b.x, b.y, `The ${b.family} family has moved away`, 'done');
+      const gone = familyOf(s, b).map((p) => ({ p, at: byId(s, p.job) })).filter((o) => o.at).map((o) => `${o.p.name} no longer works at the ${nameOf(s, o.at).toLowerCase()}`).join(', ');
+      tell(b.x, b.y, `The ${b.family} family has moved away${gone ? `. ${gone}` : ''}`, 'done');
       s.people = s.people.filter((p) => p.home !== b.id || p.trek);
       Object.assign(b, { family: null, since: s.hour + DAY, unmet: [], good: 0, sad: 0 });
     }

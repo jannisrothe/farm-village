@@ -48,7 +48,7 @@ export function route(ground, nav, from, to, near = false) {
       if (!free(nx, ny) && !(n === goal && !near)) continue;
       if (dx && dy && !(free(nx, y) && free(x, ny) && [n, cell(nx, y), cell(x, ny)].every((c) => nav.area.get(c) === nav.area.get(i)))) continue;
       if (!(dx && dy) && !passes(nav, i, n)) continue;
-      const total = so + cost(ground[n]) * (dx && dy ? 1.414 : 1);
+      const total = so + (cost(ground[n]) + (nav.inside?.has(n) ? 1 : 0)) * (dx && dy ? 1.414 : 1);
       if (total >= (best.get(n) ?? Infinity) - 1e-9) continue;
       best.set(n, total); back.set(n, i);
       push([total + Math.max(0, Math.hypot(nx - to[0], ny - to[1]) - 1), n]);

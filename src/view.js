@@ -445,10 +445,10 @@ export function view(canvas) {
     const ring = (b, strong) => { const r = reachOf(b), [sx, sy] = toScreen(r.x, r.y); c.beginPath(); c.arc(sx, sy, r.r * camera.tile, 0, 7); c.fillStyle = strong ? 'rgba(255,240,170,.17)' : 'rgba(255,240,170,.13)'; c.fill(); c.strokeStyle = strong ? 'rgba(255,240,180,.95)' : 'rgba(255,240,180,.8)'; c.lineWidth = strong ? 3 : 2; c.setLineDash([10, 8]); c.stroke(); c.setLineDash([]); };
     if (ghost?.reach) for (const b of s.buildings) if (BUILDINGS[b.type].fields && b.built >= 1) ring(b, ghost.farm === b.id);
     // Pantries and lodges have a circle of their own.
-    const wide2 = { pantry: PANTRY_NEAR, lodge: LODGE_REACH, farm: works('farm').steps[0].reach }, round = (x, y, r) => { const [sx, sy] = toScreen(x, y); c.beginPath(); c.arc(sx, sy, r * camera.tile, 0, 7); c.fillStyle = 'rgba(190,226,255,.16)'; c.fill(); c.strokeStyle = 'rgba(220,240,255,.9)'; c.lineWidth = 3; c.setLineDash([10, 8]); c.stroke(); c.setLineDash([]); };
+    const wide2 = { pantry: PANTRY_NEAR, lodge: LODGE_REACH, farm: works('farm').steps[0].reach, well: works('well').steps[0].pump }, round = (x, y, r) => { const [sx, sy] = toScreen(x, y); c.beginPath(); c.arc(sx, sy, r * camera.tile, 0, 7); c.fillStyle = 'rgba(190,226,255,.16)'; c.fill(); c.strokeStyle = 'rgba(220,240,255,.9)'; c.lineWidth = 3; c.setLineDash([10, 8]); c.stroke(); c.setLineDash([]); };
     if (wide2[ghost?.what] && ghost.tiles[0]) { const d = BUILDINGS[ghost.what]; round(ghost.tiles[0].x + d.w / 2, ghost.tiles[0].y + 1, wide2[ghost.what]); }
     const chosen = select?.kind === 'building' ? s.buildings.find((b) => b.id === select.ref) : null;
-    if (chosen && chosen.type !== 'farm' && wide2[chosen.type]) round(chosen.x + BUILDINGS[chosen.type].w / 2, chosen.y + 1, wide2[chosen.type]);
+    if (chosen && chosen.type !== 'farm' && wide2[chosen.type]) round(chosen.x + BUILDINGS[chosen.type].w / 2, chosen.y + 1, chosen.type === 'well' ? works('well').steps[chosen.level ?? 0].pump : wide2[chosen.type]);
     const owner = select?.kind === 'building' ? s.buildings.find((b) => b.id === select.ref) : select?.kind === 'plot' ? s.buildings.find((b) => b.id === s.plots.find((p) => p.id === select.ref)?.farm) : null;
     if (!ghost?.reach && owner && BUILDINGS[owner.type].fields && owner.built >= 1) ring(owner, true);
   }

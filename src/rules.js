@@ -146,20 +146,22 @@ export function setGate(s, p, edge = null) {
 export function ways(s) {
   let nav = navs.get(s);
   if (nav?.at === changes) return nav;
-  nav = { at: changes, box: BOX[s.place], walls: new Set(), area: new Map(), gates: new Set(), gate: new Map() };
+  nav = { at: changes, box: BOX[s.place], walls: new Set(), inside: new Set(), area: new Map(), gates: new Set(), gate: new Map() };
   navs.set(s, nav);
   for (const [i, kind] of Object.entries(s.plants)) if (!flat(kind)) { nav.walls.add(+i); if (MARKS[kind]) { nav.walls.add(+i - 1); nav.walls.add(+i + 1); } }
   // People walk over the deck of the finished great bridge.
-  for (const b of s.buildings) { const { w, h } = BUILDINGS[b.type]; for (let y = 0; y < h; y++) if (b.type !== 'greatbridge' || b.built < 1 || y !== 1) for (let x = 0; x < w; x++) nav.walls.add(cell(b.x + x, b.y + y)); }
+  // A farm is an open shed: people walk through it, so it never stands between them and a plot.
+  for (const b of s.buildings) { const { w, h, fields } = BUILDINGS[b.type], tiles = fields && b.built >= 1 ? nav.inside : nav.walls; for (let y = 0; y < h; y++) if (b.type !== 'greatbridge' || b.built < 1 || y !== 1) for (let x = 0; x < w; x++) tiles.add(cell(b.x + x, b.y + y)); }
   for (const p of s.plots) for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) nav.area.set(cell(p.x + x, p.y + y), p.id);
-  // Every plot gets one gate, on the free side closest to its farm.
+  // Every plot gets one gate, where the walk from the farm and on to a barn is shortest.
+  const barns = ready(s, 'barn').map(doorOf);
   for (const p of s.plots) {
-    const farm = farmOf(s, p), [hx, hy] = farm ? doorOf(farm) : [p.x, p.y];
+    const farm = farmOf(s, p), [hx, hy] = farm ? doorOf(farm) : [p.x, p.y], walk = stepsFrom(s, nav, [hx, hy]), back = barns.map((at) => stepsFrom(s, nav, at));
     let best = null;
     const look = (x, y, dx, dy) => {
       const out = cell(x + dx, y + dy);
       if (nav.walls.has(cell(x, y)) || out < 0 || s.ground[out] === WATER || nav.walls.has(out) || nav.area.has(out)) return;
-      const far = Math.hypot(x + dx - hx, y + dy - hy) + (dx ? 0.5 : 0);
+      const far = (walk[out] < 0 ? 9999 : walk[out] + Math.min(...back.map((o) => (o[out] < 0 ? 999 : o[out])), 999)) + Math.hypot(x + dx - hx, y + dy - hy) / 100 + (dx ? 0.5 : 0);
       if (!best || far < best.far) best = { x, y, dx, dy, far, out };
     };
     // The place the player chose, as long as it is free.
@@ -222,6 +224,30 @@ function parts(open, spots) {
     }
   });
   return part;
+}
+/** How many steps it takes from here to every open tile, or -1. shut: a box that counts as closed. */
+function stepsFrom(s, nav, from, shut = null) {
+  const key = cell(...from), kept = (nav.steps ??= new Map());
+  if (!shut && kept.has(key)) return kept.get(key);
+  const open = shut ? openGround(s, nav) : (nav.open ??= openGround(s, nav)), steps = new Int16Array(W * H).fill(-1);
+  if (shut) for (let y = shut.y; y < shut.y + shut.h; y++) for (let x = shut.x; x < shut.x + shut.w; x++) if (cell(x, y) >= 0) open[cell(x, y)] = 0;
+  if (key >= 0) { trail[0] = key; steps[key] = 0; }
+  for (let at = 0, end = key >= 0 ? 1 : 0; at < end; at++) { const i = trail[at]; for (const k of beside(i)) if (open[k] && steps[k] < 0) { steps[k] = steps[i] + 1; trail[end++] = k; } }
+  if (!shut) kept.set(key, steps);
+  return steps;
+}
+/** So many steps more than the straight way are fine. */
+export const DETOUR = 14;
+const detour = (p, [hx, hy], steps) => {
+  const outs = edgesOf(p).map(([x, y, dx, dy]) => [x + dx, y + dy]), ways = outs.map(([x, y]) => (cell(x, y) < 0 ? -1 : steps[cell(x, y)])).filter((n) => n >= 0);
+  return ways.length ? Math.min(...ways) - Math.min(...outs.map(([x, y]) => Math.abs(x - hx) + Math.abs(y - hy))) : Infinity;
+};
+/** How many steps farmers walk around things on the way to this plot. */
+export function wayRound(s, p) {
+  const farm = farmOf(s, p), gate = ways(s).gate.get(p.id);
+  if (!farm || !gate) return 0;
+  const [hx, hy] = doorOf(farm), n = stepsFrom(s, ways(s), [hx, hy])[gate.out];
+  return n < 0 ? 0 : n - Math.abs(gate.x - hx) - Math.abs(gate.y - hy);
 }
 /** The building or plot nobody could get to any more with something solid on this box, or null. own: the plot that is being moved. door: where people would enter a new building. */
 export function cutsOff(s, { x, y, w, h }, own = null, door = null) {
@@ -297,6 +323,10 @@ export function plotFits(s, { x, y, w, h }, { own = null, farm = null } = {}) {
   near.sort((a, b) => load(a) - load(b) || far(a) - far(b));
   const shut = blocks(s, { x, y, w, h }, own);
   if (shut) return shut;
+  // Farmers should not have to walk all the way around something, neither here nor to the other plots of the farm.
+  const nav = ways(s), door = doorOf(near[0]), after = stepsFrom(s, nav, door, { x, y, w, h });
+  if (detour({ x, y, w, h }, door, after) > DETOUR) return no('Too long a way round from the farm. Leave a gap');
+  if (s.plots.some((p) => p !== own && p.farm === near[0].id && detour(p, door, after) > DETOUR && detour(p, door, stepsFrom(s, nav, door)) <= DETOUR)) return no('Farmers would have to walk far around it. Leave a gap');
   return { ok: true, farm: near[0] };
 }
 const bare = () => ({ plan: null, crop: null, growth: 0, water: 60, soil: 76, q: 0, ripe: 0 });
@@ -751,7 +781,7 @@ export function walk(s, p, dt, pace = 1) {
       if (wide > high * 1.3 || (wide > 0.01 && high <= wide * 1.3 && side)) p.dir = dx > 0 ? 'right' : 'left';
       else if (high > 0.01) p.dir = dy > 0 ? 'down' : 'up';
     }
-    if (d <= far) { p.x = x; p.y = y; p.way.shift(); far -= d; const i = cell(x, y); if (s.ground[i] === GRASS && !s.plants[i]) (s.worn ??= {})[i] = (s.worn[i] ?? 0) + 1; } else { p.x += (dx / d) * far; p.y += (dy / d) * far; far = 0; }
+    if (d <= far) { p.x = x; p.y = y; p.way.shift(); far -= d; const i = cell(x, y); if (s.ground[i] === GRASS && !s.plants[i] && !ways(s).inside.has(i)) (s.worn ??= {})[i] = (s.worn[i] ?? 0) + 1; } else { p.x += (dx / d) * far; p.y += (dy / d) * far; far = 0; }
   }
   return true;
 }
@@ -819,7 +849,7 @@ export function tick(s, dt) {
   for (const k in s.glut) s.glut[k] *= Math.exp(-0.012 * dt);
   for (const [i, at] of Object.entries(s.young)) if (s.hour - at >= GROWN) delete s.young[i];
   for (const v of s.villages) { fieldsGrow(v, dt); settlers(v); }
-  if (Math.floor(s.hour) > Math.floor(s.hour - dt)) for (const v of s.villages) { perish(v); wear(v); v.lost.clear(); } // What one person could not reach is tried again every hour.
+  if (Math.floor(s.hour) > Math.floor(s.hour - dt)) for (const v of s.villages) { perish(v); wear(v); for (const k of v.lost) if (!k.startsWith('fell')) v.lost.delete(k); } // What one person could not reach is tried again every hour. Woodcutters have other trees.
   if (nextStage(s)?.ready) { s.stage++; news.push({ kind: 'stage', stage: s.stage }); }
   if (Math.floor(s.hour / DAY + 1e-9) > before) {
     for (const v of s.villages) { fade(v); newDay(v); thrownAway(v); }
@@ -857,10 +887,10 @@ export const goingBad = (s) => Object.keys(s.goods).map((k) => [k, badIn(s, k, s
 /** Whether a gardener keeps this plot warm in winter. */
 export const underGlass = (s, p, glass = tended(s, 'greenhouse')) => glass.some((b) => Math.hypot(b.x + BUILDINGS[b.type].w / 2 - p.x - p.w / 2, b.y - p.y - p.h / 2) <= BUILDINGS.greenhouse.near);
 function fieldsGrow(s, dt) {
-  const season = seasonOf(s), pumps = ready(s, 'well').filter((b) => step(b).pump), glass = tended(s, 'greenhouse');
+  const season = seasonOf(s), pumps = ready(s, 'well'), glass = tended(s, 'greenhouse');
   for (const p of s.plots) {
     const near = (b, r) => Math.hypot(b.x + BUILDINGS[b.type].w / 2 - p.x - p.w / 2, b.y - p.y - p.h / 2) <= r;
-    const wet = pumps.some((b) => near(b, step(b).pump)) ? 0.5 : 1, warm = underGlass(s, p, glass) ? 1 : 0;
+    const wet = Math.min(1, ...pumps.filter((b) => near(b, step(b).pump)).map((b) => step(b).wet)), warm = underGlass(s, p, glass) ? 1 : 0;
     for (const c of p.cells) {
       c.water = Math.max(0, c.water - season.dries * wet * dt * (during(s, 'dry') ? 2 : 1));
       if (!c.crop) { c.soil = Math.min(90, c.soil + 0.2 * dt * (knows(s, 'compost') ? 2 : 1)); continue; }
