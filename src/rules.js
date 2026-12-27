@@ -170,21 +170,24 @@ export function ways(s) {
   return nav;
 }
 
-/** Buildings that carts come to. A street between their door and a barn lets every cart carry twice as much. */
+/** Buildings that carts come to. A street between their door and a barn lets every cart carry twice as much, a trail half more. */
 export const carted = (type) => type !== 'lodge' && (type === 'shop' || type === 'dock' || !!makesOf({ type }) || !!BUILDINGS[type].output);
 const beside = (i) => [i, i % W ? i - 1 : -1, i % W < W - 1 ? i + 1 : -1, i - W, i + W].filter((k) => k >= 0 && k < W * H);
-/** Every street tile that hangs together with the door of a barn. more: tiles that count as street already, for a preview. */
-export function streets(s, more = null) {
-  const nav = ways(s);
-  if (!more && nav.streets) return nav.streets;
-  const is = (i) => s.ground[i] === ROAD || s.ground[i] === BRIDGE || more?.has(i), net = new Set(ready(s, 'barn').flatMap((b) => beside(cell(...doorOf(b)))).filter(is)), todo = [...net];
+/** Every street tile that hangs together with the door of a barn. more: tiles that count already, for a preview. paths: trails count as well. */
+export function streets(s, more = null, paths = false) {
+  const nav = ways(s), key = paths ? 'paths' : 'streets';
+  if (!more && nav[key]) return nav[key];
+  const is = (i) => s.ground[i] === ROAD || s.ground[i] === BRIDGE || (paths && s.ground[i] === TRAIL) || more?.has(i), net = new Set(ready(s, 'barn').flatMap((b) => beside(cell(...doorOf(b)))).filter(is)), todo = [...net];
   while (todo.length) for (const k of beside(todo.pop())) if (!net.has(k) && is(k)) { net.add(k); todo.push(k); }
-  if (!more) nav.streets = net;
+  if (!more) nav[key] = net;
   return net;
 }
 /** Whether a street leads from this door to a barn. */
 export const onStreet = (s, [x, y], net = streets(s)) => beside(cell(x, y)).some((i) => net.has(i));
-export const linked = (s, b) => carted(b.type) && onStreet(s, doorOf(b));
+/** How much more a cart carries to this door: twice as much by street, half more if part of the way or all of it is a trail. */
+export const loadAt = (s, at) => (onStreet(s, at) ? 2 : onStreet(s, at, streets(s, null, true)) ? 1.5 : 1);
+export const linkOf = (s, b) => (carted(b.type) ? loadAt(s, doorOf(b)) : 1);
+export const linked = (s, b) => linkOf(s, b) === 2;
 /** So many steps on one tile within a few days make a trail. */
 export const WORN = 60;
 function wear(s) {
@@ -584,14 +587,18 @@ function builderChores(s) {
   for (const [k, order] of Object.entries(s.chop)) if (placeAt(k % W, Math.floor(k / W)) === s.place) list.push({ type: 'chop', x: k % W, y: Math.floor(k / W), key: `chop${k}`, order });
   return list.sort((a, b) => a.order - b.order);
 }
+/** After so many hours work gets more urgent, however far away it is. Otherwise fields close by would always come first. */
+const PATIENCE = 8;
 function plotChores(s, farm) {
   const list = [], waits = {};
   for (const p of s.plots) if (p.farm === farm) p.cells.forEach((c, k) => {
     const x = p.x + (k % p.w), y = p.y + Math.floor(k / p.w);
-    const add = (type, worth) => list.push({ type, x, y, worth, plot: p.id, key: `${type}${cell(x, y)}` });
+    const add = (type, worth) => { due = true; c.due ??= s.hour; list.push({ type, x, y, worth: worth + 2 * Math.max(0, s.hour - c.due - PATIENCE), plot: p.id, key: `${type}${cell(x, y)}` }); };
+    let due = false;
     if (c.ripe > 0) { if (!(waits[c.crop] ??= stays(s, c.crop))) add('harvest', 60); }
     else if (c.plan) add('sow', 49);
     else if (c.crop && c.water < DRY) add('water', 53 - c.water / 4);
+    if (!due) delete c.due;
   });
   return list;
 }
@@ -662,10 +669,9 @@ function choose(s, p) {
   const farm = at && BUILDINGS[at.type].fields ? at : null;
   if (!p.bag && p.job && !farm) { jobWork(s, p, at); return; }
   if (farm && !(p.bag?.n >= Math.max(BAG, tool(farm, 'cart').load) * step(farm).hands)) {
-    const open = plotChores(s, farm.id).filter((c) => !taken.has(c.key) && !s.lost.has(c.key) && !(p.bag && c.type !== 'harvest'))
+    const open = plotChores(s, farm.id).filter((c) => !taken.has(c.key) && !s.lost.has(c.key) && !(p.bag && (c.type !== 'harvest' || p.bag.good !== spotAt(s, c.x, c.y)?.crop)))
       .sort((a, b) => b.worth - a.worth - (Math.hypot(b.x - p.x, b.y - p.y) - Math.hypot(a.x - p.x, a.y - p.y)));
     for (const c of open.slice(0, 5)) {
-      if (p.bag && p.bag.good !== spotAt(s, c.x, c.y)?.crop) continue;
       if (!go(s, p, c.x, c.y)) { s.lost.add(c.key); continue; }
       p.task = c;
       p.left = WORK[c.type] * slow(home) * (c.type === 'harvest' ? tool(farm, 'sickle').speed ?? 1 : c.type === 'water' ? 1 : tool(farm, 'spade').speed ?? 1);
@@ -761,6 +767,7 @@ function act(s, p, dt) {
     p.dir = 'right';
     const pace = step(s.buildings.find((o) => o.id === p.job) ?? b).pace ?? 1;
     const [tree] = b.built < 1 && b.type !== 'greatbridge' ? treesOn(s, b.type, b.x, b.y) : [];
+    t.fells = tree !== undefined;
     if (tree !== undefined) {
       p.left -= dt * pace;
       if (p.left > 0) return;
@@ -812,7 +819,7 @@ export function tick(s, dt) {
   for (const k in s.glut) s.glut[k] *= Math.exp(-0.012 * dt);
   for (const [i, at] of Object.entries(s.young)) if (s.hour - at >= GROWN) delete s.young[i];
   for (const v of s.villages) { fieldsGrow(v, dt); settlers(v); }
-  if (Math.floor(s.hour) > Math.floor(s.hour - dt)) for (const v of s.villages) { perish(v); wear(v); }
+  if (Math.floor(s.hour) > Math.floor(s.hour - dt)) for (const v of s.villages) { perish(v); wear(v); v.lost.clear(); } // What one person could not reach is tried again every hour.
   if (nextStage(s)?.ready) { s.stage++; news.push({ kind: 'stage', stage: s.stage }); }
   if (Math.floor(s.hour / DAY + 1e-9) > before) {
     for (const v of s.villages) { fade(v); newDay(v); thrownAway(v); }

@@ -492,14 +492,25 @@ export function view(canvas) {
   }
 
   // ---------- people ----------
+  /** A swinging hammer, held at its handle. */
+  function hammer(x, y, flip) {
+    const [px, py, w, h] = places.icon_hammer, k = (camera.tile / 64) * 0.5, [sx, sy] = toScreen(x, y), swing = Math.max(0, Math.sin(time * 9));
+    c.save(); c.translate(sx, sy); if (flip) c.scale(-1, 1);
+    c.rotate(0.7 - swing * 1.5);
+    c.drawImage(atlas, px, py, w, h, -w * k * 0.12, -h * k * 0.88, w * k, h * k);
+    c.restore();
+  }
   function body(p, own) {
     const moving = p.way.length > 0, t = moving ? null : p.task?.type, x = p.x + 0.5, y = p.y + 0.92;
     const who = `${p.who}${p.look || ''}`;
     shade(x, p.y + 0.86, 0.3, 0.1);
     const side = p.dir === 'left' || p.dir === 'right', flip = p.dir === 'left', beat = Math.floor(time * 3.2) % 2;
-    if ((t === 'build' || t === 'chop') && p.who !== 'builder') { sprite(`${who}_chop`, x, y + (beat ? 0.04 : 0), { ax: 0.4, flip, ...own }); return; }
-    if (t === 'build') { sprite(`builder_hammer${beat}`, x, y, { ax: HANDS[`hammer${beat}`], flip, ...own }); return; }
-    if (t === 'chop') { sprite(`builder_chop${beat}`, x, y, { ax: HANDS[`chop${beat}`], flip, ...own }); return; }
+    // Builders fell trees with an axe, and use a hammer for everything else.
+    const fells = t === 'chop' || (t === 'build' && p.task.fells);
+    if (fells && p.who !== 'builder') { sprite(`${who}_chop`, x, y + (beat ? 0.04 : 0), { ax: 0.4, flip, ...own }); return; }
+    if (t === 'build' && !fells && p.who === 'builder') { sprite(`builder_hammer${beat}`, x, y, { ax: HANDS[`hammer${beat}`], flip, ...own }); return; }
+    if (t === 'build' && !fells) { sprite(who, x, y + (beat ? 0.03 : 0), { part: [0, 92, 64, 92], flip, ...own }); hammer(x + (flip ? -0.24 : 0.24), y - 0.5, flip); return; }
+    if (fells) { sprite(`builder_chop${beat}`, x, y, { ax: HANDS[`chop${beat}`], flip, ...own }); return; }
     if (t === 'fell') { sprite(`${who}_chop`, x, y + (beat ? 0.04 : 0), { ax: 0.4, flip, ...own }); return; }
     if (t === 'sow' && p.left > p.task.time / 2) { sprite(`${who}_dig`, x - 0.12, y + Math.abs(Math.sin(time * 5)) * 0.05, { ax: HANDS.dig, ...own }); return; }
     if (t === 'water') { sprite(`${who}_water`, x - 0.15, y - 0.05, { ax: HANDS.water, ...own }); return; }

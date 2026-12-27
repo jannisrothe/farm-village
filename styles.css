@@ -35,7 +35,7 @@ header .panel { padding: 7px 14px; display: flex; gap: 14px; align-items: center
 #card label:has(select) { flex-wrap: wrap; }
 #card label:has(select) select { flex: 1 1 100%; }
 #card label { min-width: 0; display: flex; gap: 8px; align-items: center; font-weight: 600; } #card input { width: 18px; height: 18px; accent-color: var(--green); }
-#side button[data-do=shop], #side button[data-do=village], #side button[data-do=valley], #side button[data-do=upgrades], #side button[data-do=wildlife], #side button[data-do=menu] { display: flex; align-items: center; gap: 6px; }
+#side button[data-do=shop], #side button[data-do=stock], #side button[data-do=village], #side button[data-do=valley], #side button[data-do=upgrades], #side button[data-do=wildlife], #side button[data-do=menu] { display: flex; align-items: center; gap: 6px; }
 #book { position: fixed; left: 50%; top: 78px; transform: translateX(-50%); width: min(680px, calc(100vw - 34px)); max-height: calc(100vh - 230px); overflow-y: auto; padding: 14px 16px 16px; z-index: 2; }
 #book .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; } #book h2 { font-size: 19px; }
 #book .tabs { display: flex; flex-wrap: wrap; gap: 12px; padding: 3px; margin-bottom: 12px; }
@@ -113,3 +113,9 @@ dialog::backdrop { background: rgba(40, 24, 8, .5); }
   #items { padding: 10px; width: 100%; } #items:has(.now) { width: 100%; max-width: 100%; } #items .top { align-items: flex-start; } #items .tabs { gap: 8px; } #items .top button { min-height: 40px; padding: 4px 9px; font-size: 12px; } #items .grid, #items .grid.big { grid-template-columns: 1fr 1fr; gap: 9px; } #items .grid button { padding: 6px 7px; gap: 6px; grid-template-columns: 38px 1fr; } #items .grid button > canvas { width: 38px !important; height: 38px !important; } #items .note { display: none; } #items .now { gap: 9px; } #items .now button { padding: 6px 8px; font-size: 12px; min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { #floats span { animation-timing-function: steps(1); } .hint { animation: none; } }
+/* Where everything lies: one row a good. */
+.where { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-variant-numeric: tabular-nums; }
+.where th, .where td { text-align: right; padding: 5px 6px; } .where th:first-child, .where td:first-child { text-align: left; padding-left: 0; } .where th { padding-top: 14px; font-size: 13px; }
+.where td { border-top: 2px solid var(--line); font-weight: 600; } .where td > div:has(canvas) { display: flex; align-items: center; gap: 8px; } .where small { display: block; font-weight: 500; font-size: 12px; color: #7a5a3c; }
+@media (max-width: 859px) { .where th, .where td { padding: 5px 3px; font-size: 13px; } .where small { font-size: 11px; } }
+#stock { cursor: pointer; pointer-events: auto; }

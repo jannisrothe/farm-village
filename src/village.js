@@ -5,7 +5,7 @@ import { CROPS, STAGES, GOODS, OUTSIDE, BUILDINGS, NEEDS, EXTRAS, PRETTY, PANTRY
 import { knows } from './town.js';
 import { is, shipments } from './valley.js';
 import { lay as pile, ageOf } from './fresh.js';
-import { DAY, WORK, seasonOf, ready, room, stored, sum, homes, familyOf, cartsOf, nameOf, wellNear, doorOf, plotTiles, ways, grown, hired, go, reach, send, barnFor, tell, slow, sow, livedIn, foodFor, open, takes, underGlass, linked, treesOn } from './rules.js';
+import { DAY, WORK, seasonOf, ready, room, stored, sum, homes, familyOf, cartsOf, nameOf, wellNear, doorOf, plotTiles, ways, grown, hired, go, reach, send, barnFor, tell, slow, sow, livedIn, foodFor, open, takes, underGlass, linkOf, treesOn } from './rules.js';
 
 export const sellable = Object.keys(GOODS).filter((k) => GOODS[k].sell);
 /** Meals are served at the inn, everything else is sold at the farm shop. */
@@ -68,7 +68,7 @@ export const coming = (s, b, good) => s.people.reduce((n, p) => n + (p.trip && p
 export function wants(s, b) {
   const makes = makesOf(b);
   if (makes) {
-    const goods = partsOf(makes).map(([good, n]) => { const has = have(s, b, good) + coming(s, b, good), left = Math.floor(n * (linked(s, b) ? 32 : 16) - has), can = spare(s, good, b); return { good, n: Math.min(left, can), fine: left >= n && can >= n, share: has / n }; }).filter((o) => o.fine).sort((x, y) => x.share - y.share);
+    const goods = partsOf(makes).map(([good, n]) => { const has = have(s, b, good) + coming(s, b, good), left = Math.floor(n * 16 * linkOf(s, b) - has), can = spare(s, good, b); return { good, n: Math.min(left, can), fine: left >= n && can >= n, share: has / n }; }).filter((o) => o.fine).sort((x, y) => x.share - y.share);
     if (hosts(s, b) && foodFor(s)) for (const good of MEALS) { const has = (b.table?.[good]?.n ?? 0) + coming(s, b, good), n = Math.min(Math.floor(TABLE - has), spare(s, good, b)); if (!s.hold[good] && has < TABLE / 2 && n >= 4) goods.unshift({ good, n, share: 0 }); }
     return { room: Math.max(0, ...goods.map((o) => o.n)), goods };
   }
@@ -130,7 +130,7 @@ export function hire(s, b) {
   if (can.instead) assign(s, can.instead, can.at);
   return can;
 }
-const loadOf = (s, p, at) => { const b = byId(s, p.job), cart = tool(cartsOf(s), 'cart').load; return (b?.type === 'dock' ? step(b).load : b?.type === 'barn' ? Math.max(step(b).load, cart) : cart) * (knows(s, 'wheels') ? 1.5 : 1) * (linked(s, at) ? 2 : 1); };
+const loadOf = (s, p, at) => { const b = byId(s, p.job), cart = tool(cartsOf(s), 'cart').load; return (b?.type === 'dock' ? step(b).load : b?.type === 'barn' ? Math.max(step(b).load, cart) : cart) * (knows(s, 'wheels') ? 1.5 : 1) * linkOf(s, at); };
 /** A carrier of the barn takes goods to wherever they are needed most: shop, workshops, pantries, landing stage. Nobody else takes anything out of the barn. */
 export function carry(s, p, b) {
   const list = [];
@@ -281,6 +281,13 @@ export function finishTrip(s, p, type, t) {
 
 // ---------- limits in the barn ----------
 /** The largest share of the barn one crop may take, as long as you set none yourself. */
+/** Where a good lies. kept: what of the barn is meant for the families. at: other places by name. */
+export function whereIs(s, shop, k) {
+  const barn = OUTSIDE.includes(k) ? s[k] : s.goods[k].n, at = { Workshops: 0, Inns: 0, Pantries: 0, Carts: 0 };
+  for (const b of s.buildings) if (b.type !== 'shop') at[b.type === 'pantry' ? 'Pantries' : b.table ? 'Inns' : 'Workshops'] += (b.store?.[k]?.n ?? 0) + (b.table?.[k]?.n ?? 0) + (b.landed?.[k]?.n ?? 0);
+  for (const p of s.people) at.Carts += (p.cart?.good === k ? p.cart.n ?? 0 : 0) + (p.bag?.good === k ? p.bag.n : 0);
+  return { shop: shop?.store?.[k]?.n ?? 0, barn, kept: OUTSIDE.includes(k) ? 0 : Math.min(barn, reserveOf(s, k)), at };
+}
 export const SHARE = 0.25;
 /** How much of a crop may lie in the barn. */
 export const mostOf = (s, crop) => Math.floor(room(s) * (s.most?.[crop] ?? SHARE));

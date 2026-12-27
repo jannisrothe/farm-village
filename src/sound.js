@@ -90,7 +90,7 @@ export function around(s, camera, speed, season, dt) {
     nextWork = any(0.35, 0.7);
     const wide = innerWidth / camera.tile / 2, high = innerHeight / camera.tile / 2, names = { chop: 'chop', fell: 'chop', build: 'build', sow: 'sow', harvest: 'harvest', water: 'water' };
     const list = s.people.filter((p) => names[p.task?.type] && !p.way.length && Math.abs(p.x - camera.x) < wide && Math.abs(p.y - camera.y) < high);
-    if (list.length) { const p = list[Math.floor(Math.random() * list.length)]; play(names[p.task.type], 0.8 * close * (1 - 0.6 * Math.hypot(p.x - camera.x, p.y - camera.y) / Math.hypot(wide, high))); }
+    if (list.length) { const p = list[Math.floor(Math.random() * list.length)]; play(p.task.fells ? 'chop' : names[p.task.type], 0.8 * close * (1 - 0.6 * Math.hypot(p.x - camera.x, p.y - camera.y) / Math.hypot(wide, high))); }
   }
   if ((nextBird -= dt) <= 0) {
     nextBird = { spring: any(1.5, 5), summer: any(3, 8), autumn: any(6, 14), winter: any(15, 35) }[season] ?? 8;
