@@ -1,6 +1,6 @@
 // The painted map of the whole valley, one small square for every tile.
 import { W, H, cell, chance, WATER, BRIDGE, FIELD, TREES, MARKS, paved, regionAt, heightAt } from './map.js';
-import { BUILDINGS, LANDS, explorers, seen } from './rules.js';
+import { BUILDINGS, LANDS, explorers, seen, sizeOf } from './rules.js';
 import { icon } from './view.js';
 import { terrace } from './ground.js';
 
@@ -33,7 +33,7 @@ export function valleyMap(s, look, camera, chosen) {
     else if (MARKS[kind]) { c.fillStyle = '#6d6a62'; c.fillRect(x * Q - Q, y * Q - Q, Q * 2.4, Q * 2); c.fillStyle = '#a5a196'; c.fillRect(x * Q - Q + 2, y * Q - Q + 2, Q * 1.2, Q); }
   }
   for (const n of s.villages) for (const b of n.buildings) {
-    const { w, h, home } = BUILDINGS[b.type];
+    const { w, h } = sizeOf(b), { home } = BUILDINGS[b.type];
     box(b.x, b.y, w, h, '#4a2916'); c.fillStyle = b.type === 'shop' ? '#e8b24d' : home ? '#c8502f' : '#8a5a34'; c.fillRect(b.x * Q + 1, b.y * Q + 1, w * Q - 2, h * Q - 2);
   }
   for (const b of s.boats) { c.fillStyle = '#4a2916'; c.fillRect(b.x * Q - 6, b.y * Q - 2, 16, 8); c.fillStyle = '#fdf6e6'; c.fillRect(b.x * Q - 4, b.y * Q, 12, 4); }

@@ -90,8 +90,19 @@ export const unhired = (s) => s.people.filter((p) => !hired(p) && !p.job && !p.t
 export const cartsOf = (s) => ready(s, 'barn')[0];
 export const familyOf = (s, b) => s.people.filter((p) => p.home === b.id);
 export const nameOf = (s, b) => (b.type === 'farm' ? b.title ?? 'Farm' : b.family ? `The ${b.family} family` : BUILDINGS[b.type].name);
-export const buildingAt = (s, x, y) => s.buildings.find((b) => x >= b.x && y >= b.y && x < b.x + BUILDINGS[b.type].w && y < b.y + BUILDINGS[b.type].h);
-export const doorOf = (b) => b.gate ?? [b.x + BUILDINGS[b.type].door, b.y + BUILDINGS[b.type].h];
+/** Whether a building can be turned. Counters, banks and large projects always look to the front. */
+export const turns = (type) => !!BUILDINGS[type] && !BUILDINGS[type].project && !['shop', 'dock', 'well', 'pond'].includes(type);
+const SHAPES = {};
+/** Size of a building and where its door is. face: where the door looks, 0 front, 1 left, 2 back, 3 right. From the side everything is 3 by 3. */
+export function shapeOf(type, face = 0) {
+  const { w, h, door } = BUILDINGS[type];
+  return (SHAPES[type] ??= [{ w, h, door: [door, h] }, { w: 3, h: 3, door: [-1, 2] }, { w, h, door: [w - 1 - door, -1] }, { w: 3, h: 3, door: [3, 2] }])[face];
+}
+export const sizeOf = (b) => shapeOf(b.type, b.face);
+export const buildingAt = (s, x, y) => s.buildings.find((b) => { const { w, h } = sizeOf(b); return x >= b.x && y >= b.y && x < b.x + w && y < b.y + h; });
+export const doorOf = (b) => { if (b.gate) return b.gate; const [dx, dy] = sizeOf(b).door; return [b.x + dx, b.y + dy]; };
+/** Where one of several people waits: side by side in front of the door. */
+export const besideDoor = (b, n) => { const [x, y] = doorOf(b); return b.face % 2 ? [x, y + n - 1] : [x + n - 1, y]; };
 export const wellNear = (s, x, y) => ready(s, 'well').some((b) => Math.hypot(b.x - x, b.y - y) <= WELL_NEAR);
 export const plotAt = (s, x, y) => s.plots.find((p) => x >= p.x && y >= p.y && x < p.x + p.w && y < p.y + p.h);
 export const spotAt = (s, x, y) => { const p = plotAt(s, x, y); return p ? p.cells[(y - p.y) * p.w + x - p.x] : null; };
@@ -104,7 +115,7 @@ export const yieldOf = (s, crop) => CROPS[crop].yields * SEEDS[s.seeds[crop]].mo
 const nearWater = (x, y) => Math.abs(x - riverAt(y)) <= RIVER_NEAR || (x > riverAt(y) && Math.abs(y - armAt(x)) <= RIVER_NEAR) || Math.hypot((x - LAKE.x) / (LAKE.rx + RIVER_NEAR), (y - LAKE.y) / (LAKE.ry + RIVER_NEAR)) < 1;
 export const takes = (crop, x, y) => { const c = CROPS[crop]; return c.land === 'hills' ? onHill(x, y) : c.land ? regionAt(x, y) === c.land : !c.river || nearWater(x, y); };
 /** Middle of a farm and how far its people go to work. */
-export const reachOf = (b) => ({ x: b.x + BUILDINGS[b.type].w / 2, y: b.y + BUILDINGS[b.type].h / 2 + 0.5, r: step(b).reach });
+export const reachOf = (b) => ({ x: b.x + sizeOf(b).w / 2, y: b.y + sizeOf(b).h / 2 + 0.5, r: step(b).reach });
 export const tilesOf = (s, b) => s.plots.filter((p) => p.farm === b.id).reduce((n, p) => n + p.w * p.h, 0);
 
 let changes = 0;
@@ -151,7 +162,7 @@ export function ways(s) {
   for (const [i, kind] of Object.entries(s.plants)) if (!flat(kind)) { nav.walls.add(+i); if (MARKS[kind]) { nav.walls.add(+i - 1); nav.walls.add(+i + 1); } }
   // People walk over the deck of the finished great bridge.
   // A farm is an open shed: people walk through it, so it never stands between them and a plot.
-  for (const b of s.buildings) { const { w, h, fields } = BUILDINGS[b.type], tiles = fields && b.built >= 1 ? nav.inside : nav.walls; for (let y = 0; y < h; y++) if (b.type !== 'greatbridge' || b.built < 1 || y !== 1) for (let x = 0; x < w; x++) tiles.add(cell(b.x + x, b.y + y)); }
+  for (const b of s.buildings) { const { w, h } = sizeOf(b), tiles = BUILDINGS[b.type].fields && b.built >= 1 ? nav.inside : nav.walls; for (let y = 0; y < h; y++) if (b.type !== 'greatbridge' || b.built < 1 || y !== 1) for (let x = 0; x < w; x++) tiles.add(cell(b.x + x, b.y + y)); }
   for (const p of s.plots) for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) nav.area.set(cell(p.x + x, p.y + y), p.id);
   // Every plot gets one gate, where the walk from the farm and on to a barn is shortest.
   const barns = ready(s, 'barn').map(doorOf);
@@ -401,18 +412,21 @@ export function sow(s, crop, tiles) {
 export const plotTiles = (p) => p.cells.map((_, i) => [p.x + (i % p.w), p.y + Math.floor(i / p.w)]);
 
 // ---------- building ----------
-/** Whether something fits here. what: a path, a building or a decoration. */
+/** Rows of paving in front. Only buildings that look to the front have some. */
+const pavesOf = (what, face) => (face ? 0 : BUILDINGS[what].paves ?? 0);
 /** Trees that have to go before this can be built here: on the site itself, in front of the door and on the square. */
-export function treesOn(s, what, x, y) {
-  const { w, h, door, paves = 0 } = BUILDINGS[what], out = [];
-  for (let b = y; b < y + h + Math.max(1, paves); b++) for (let a = x; a < x + w; a++) { const i = cell(a, b); if ((b < y + h + paves || (a === x + door && !['pond', 'dock'].includes(what))) && TREES.includes(s.plants[i])) out.push(i); }
+export function treesOn(s, what, x, y, face = 0) {
+  const { w, h, door } = shapeOf(what, face), out = [];
+  const look = (a, b) => { const i = cell(a, b); if (i >= 0 && TREES.includes(s.plants[i]) && !out.includes(i)) out.push(i); };
+  for (let b = y; b < y + h + pavesOf(what, face); b++) for (let a = x; a < x + w; a++) look(a, b);
+  if (!['pond', 'dock'].includes(what)) look(x + door[0], y + door[1]);
   return out;
 }
-/** trees: whether trees may stand there, which builders then fell first. */
-export function fits(s, what, x, y, { trees = true } = {}) {
+/** Whether something fits here. what: a path, a building or a decoration. trees: whether trees may stand there, which builders then fell first. face: where the door looks. */
+export function fits(s, what, x, y, { trees = true, face = 0 } = {}) {
   if (what === 'greatbridge') return bridgeFits(s, x, y);
-  const { w, h } = BUILDINGS[what] ?? { w: 1, h: 1 };
-  const felled = new Set(trees && BUILDINGS[what] ? treesOn(s, what, x, y) : []);
+  const { w, h, door } = BUILDINGS[what] ? shapeOf(what, face) : { w: 1, h: 1 };
+  const felled = new Set(trees && BUILDINGS[what] ? treesOn(s, what, x, y, face) : []);
   if ([...felled].some((i) => s.stay[i])) return no('You wanted to keep a tree here');
   let wet = 0;
   for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) {
@@ -430,13 +444,13 @@ export function fits(s, what, x, y, { trees = true } = {}) {
   if (BUILDINGS[what]?.river && !nearWater(x + w / 2, y + h / 2)) return no('Only near the river');
   if (what === 'dock') return wet < 2 || wet > 7 ? no('Has to stand at the shore, half in the water') : gangway(s, x, y) ? yes : no('Needs free ground beside it');
   if (BUILDINGS[what] && what !== 'pond') {
-    const front = cell(x + BUILDINGS[what].door, y + h);
+    const front = cell(x + door[0], y + door[1]);
     const shut = (i) => i < 0 || s.ground[i] === WATER || (ways(s).walls.has(i) && !felled.has(i)) || ways(s).area.has(i);
     if (shut(front)) return no('The door needs free ground in front');
-    for (let dy = 0; dy < (BUILDINGS[what].paves ?? 0); dy++) for (let dx = 0; dx < w; dx++) if (shut(cell(x + dx, y + h + dy))) return no('The square in front needs two free rows');
+    for (let dy = 0; dy < pavesOf(what, face); dy++) for (let dx = 0; dx < w; dx++) if (shut(cell(x + dx, y + h + dy))) return no('The square in front needs two free rows');
   }
   // Nothing may shut in a door, or people could never get there again.
-  return (!PATHS[what] && !(DECOR[what] && flat(what)) && blocks(s, MARKS[what] ? { x: x - 1, y, w: 3, h: 1 } : { x, y, w, h }, null, BUILDINGS[what] && !['pond', 'dock'].includes(what) ? [x + BUILDINGS[what].door, y + h] : null)) || yes;
+  return (!PATHS[what] && !(DECOR[what] && flat(what)) && blocks(s, MARKS[what] ? { x: x - 1, y, w: 3, h: 1 } : { x, y, w, h }, null, BUILDINGS[what] && !['pond', 'dock'].includes(what) ? [x + door[0], y + door[1]] : null)) || yes;
 }
 /** Where people step on a landing stage: free ground beside it, in front if there is any. */
 export function gangway(s, x, y) {
@@ -454,7 +468,15 @@ export function buyIn(s, good) {
   book(s, 'Bought in', -o.coins); s[good] += o.n;
   return { ok: true, ...o };
 }
-export function place(s, what, x, y) {
+/** Clears the ground for a building and lays what belongs to it. */
+function groundFor(s, what, x, y, face) {
+  const { w, h } = shapeOf(what, face);
+  for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) { const k = cell(x + dx, y + dy); if (!TREES.includes(s.plants[k])) delete s.plants[k]; if (s.ground[k] === TRAIL) s.ground[k] = GRASS; }
+  for (let dy = 0; dy < pavesOf(what, face); dy++) for (let dx = 0; dx < w; dx++) { const k = cell(x + dx, y + h + dy); s.ground[k] = ROAD; if (!TREES.includes(s.plants[k])) delete s.plants[k]; }
+  // From now on these trees belong to the site, so nobody else fells them.
+  for (const k of treesOn(s, what, x, y, face)) { markTree(s, k, false); for (const p of s.people) if (p.task?.type === 'fell' && cell(p.task.x, p.task.y) === k) { p.task = null; p.way = []; } }
+}
+export function place(s, what, x, y, face = 0) {
   const b = BUILDINGS[what], d = DECOR[what];
   const need = costOf(s, what);
   if (!open(s, what)) return no(`Opens as a ${STAGES[need.stage].name.toLowerCase()}`);
@@ -463,7 +485,7 @@ export function place(s, what, x, y) {
   if (b?.char && s.character !== b.char) return no(`Only in a ${CHARACTERS[b.char].name.toLowerCase()}`);
   if (b?.one && s.buildings.some((o) => o.type === what)) return no('One is enough for a village');
   if (b?.project && s.villages.some((v) => v.buildings.some((o) => o.type === what))) return no('There is one in the valley already');
-  const can = fits(s, what, x, y);
+  const can = fits(s, what, x, y, { face });
   if (!can.ok) return can;
   if (s.coins < need.coins) return no('Not enough coins');
   if (s.wood < (need.wood ?? 0)) return no(`Needs ${need.wood} wood. Mark trees with Clear, or hire a woodcutter`);
@@ -471,13 +493,10 @@ export function place(s, what, x, y) {
   book(s, 'Building', -need.coins); s.wood -= need.wood ?? 0; s.planks -= need.planks ?? 0;
   const i = cell(x, y);
   if (b) {
-    for (let dy = 0; dy < b.h; dy++) for (let dx = 0; dx < b.w; dx++) { const k = cell(x + dx, y + dy); if (!TREES.includes(s.plants[k])) delete s.plants[k]; if (s.ground[k] === TRAIL) s.ground[k] = GRASS; }
-    s.buildings.push({ id: s.next++, type: what, x, y, built: 0, level: 0, order: s.order++, ...(what === 'farm' ? { title: farmName(s) } : {}), ...(what === 'pantry' || what === 'shop' || (b.output && what !== 'barn') ? { store: {} } : {}), ...(what === 'dock' ? { store: {}, landed: {}, gate: gangway(s, x, y) } : {}), ...(b.project ? { part: 0, given: {} } : {}), ...(what === 'greatbridge' ? { gate: [x - 1, y + 1] } : {}) });
+    s.buildings.push({ id: s.next++, type: what, x, y, ...(face ? { face } : {}), built: 0, level: 0, order: s.order++, ...(what === 'farm' ? { title: farmName(s) } : {}), ...(what === 'pantry' || what === 'shop' || (b.output && what !== 'barn') ? { store: {} } : {}), ...(what === 'dock' ? { store: {}, landed: {}, gate: gangway(s, x, y) } : {}), ...(b.project ? { part: 0, given: {} } : {}), ...(what === 'greatbridge' ? { gate: [x - 1, y + 1] } : {}) });
     // The counter of the shop stands on cobbles.
     if (what === 'shop') for (let dx = 0; dx < b.w; dx++) s.ground[cell(x + dx, y + 2)] = ROAD;
-    for (let dy = 0; dy < (b.paves ?? 0); dy++) for (let dx = 0; dx < b.w; dx++) { const k = cell(x + dx, y + b.h + dy); s.ground[k] = ROAD; if (!TREES.includes(s.plants[k])) delete s.plants[k]; }
-    // From now on these trees belong to the site, so nobody else fells them.
-    for (const k of treesOn(s, what, x, y)) { markTree(s, k, false); for (const p of s.people) if (p.task?.type === 'fell' && cell(p.task.x, p.task.y) === k) { p.task = null; p.way = []; } }
+    groundFor(s, what, x, y, face);
   } else if (d) { s.plants[i] = what; if (TREES.includes(what)) s.young[i] = s.hour; } else { s.ground[i] = what === 'road' ? ROAD : TRAIL; delete s.plants[i]; }
   touch(); regroup(s);
   return { ok: true, coins: need.coins };
@@ -515,6 +534,34 @@ function stepOut(s, p) {
 }
 /** Marks a tree for the builders, or takes the mark away again. */
 export function markTree(s, i, on = !s.chop[i]) { const out = outside(s, i % W, Math.floor(i / W)); if (out) return no(out); if (on) s.chop[i] ??= s.order++; else { delete s.chop[i]; for (const p of s.people) if (p.task?.type === 'chop' && cell(p.task.x, p.task.y) === +i) { p.task = null; p.way = []; } } return { ok: true, marked: on }; }
+/** Turns a building that stands already to the next side with room for it. It may shift by a few tiles. Costs nothing. */
+export function turnRound(s, b) {
+  if (!turns(b.type)) return no(`${BUILDINGS[b.type].name} always looks to the front`);
+  const at = s.buildings.indexOf(b), from = doorOf(b), was = sizeOf(b), mx = b.x + was.w / 2, my = b.y + was.h / 2;
+  // Without the building itself, so that it is not in its own way.
+  s.buildings.splice(at, 1); touch();
+  let best = null;
+  for (let n = 1; n < 4 && !best; n++) {
+    const face = ((b.face ?? 0) + n) % 4, { w, h } = shapeOf(b.type, face);
+    for (let y = b.y - 3; y <= b.y + 3; y++) for (let x = b.x - 3; x <= b.x + 4; x++) {
+      const far = Math.hypot(x + w / 2 - mx, y + h / 2 - my);
+      if (far <= 2.6 && (!best || far < best.far) && fits(s, b.type, x, y, { face, trees: b.built < 1 }).ok) best = { x, y, face, far };
+    }
+  }
+  s.buildings.splice(at, 0, b); touch();
+  if (!best) return no('No room to turn it. From the side it needs 3 by 3 free tiles, and free ground at the door');
+  Object.assign(b, { x: best.x, y: best.y, face: best.face });
+  groundFor(s, b.type, b.x, b.y, b.face);
+  touch(); regroup(s);
+  // Whoever was at the old door, or on the way to it, uses the new one.
+  const [x, y] = doorOf(b), old = (a, c) => Math.hypot(a - from[0], c - from[1]) < 0.6;
+  for (const p of s.people) {
+    const goal = p.way.at(-1);
+    if (p.task && old(p.task.x, p.task.y)) { p.task.x = x; p.task.y = y; }
+    if (goal ? old(...goal) : old(p.x, p.y)) { if (goal) { p.way = []; reach(s, p, x, y); } else { p.x = x; p.y = y; } }
+  }
+  return { ok: true, face: b.face };
+}
 export const FIXED = ['yard', 'shop', 'dock'];
 export function demolish(s, b) {
   if ((FIXED.includes(b.type) && !(b.type === 'shop' && b.built < 1)) || (PROJECTS[b.type] && b.built >= 1)) return no(`${BUILDINGS[b.type].name} stays`);
@@ -693,7 +740,7 @@ function choose(s, p) {
     }
     // Nothing to do: back to the yard.
     const [x, y] = doorOf(at);
-    if (Math.hypot(p.x - x, p.y - y) > 2.5) go(s, p, x + (builders(s).indexOf(p) % 3) - 1, y + 1) || reach(s, p, x, y);
+    if (Math.hypot(p.x - x, p.y - y) > 2.5) go(s, p, ...(at.face ? besideDoor(at, builders(s).indexOf(p) % 3) : [x + (builders(s).indexOf(p) % 3) - 1, y + 1])) || reach(s, p, x, y);
     return;
   }
   const farm = at && BUILDINGS[at.type].fields ? at : null;
@@ -794,9 +841,9 @@ function act(s, p, dt) {
   if (t.type === 'build') {
     const b = s.buildings.find((o) => o.id === t.id);
     if (!b || !openSite(b)) { p.task = null; return; }
-    p.dir = 'right';
+    p.dir = b.face === 3 ? 'left' : 'right';
     const pace = step(s.buildings.find((o) => o.id === p.job) ?? b).pace ?? 1;
-    const [tree] = b.built < 1 && b.type !== 'greatbridge' ? treesOn(s, b.type, b.x, b.y) : [];
+    const [tree] = b.built < 1 && b.type !== 'greatbridge' ? treesOn(s, b.type, b.x, b.y, b.face) : [];
     t.fells = tree !== undefined;
     if (tree !== undefined) {
       p.left -= dt * pace;
@@ -885,11 +932,11 @@ function thrownAway(s) {
 /** The food in the barn that goes bad within a day and that nobody needs until then, most of it first. */
 export const goingBad = (s) => Object.keys(s.goods).map((k) => [k, badIn(s, k, s.goods[k])]).filter(([, n]) => n >= 1).sort((a, b) => b[1] - a[1]);
 /** Whether a gardener keeps this plot warm in winter. */
-export const underGlass = (s, p, glass = tended(s, 'greenhouse')) => glass.some((b) => Math.hypot(b.x + BUILDINGS[b.type].w / 2 - p.x - p.w / 2, b.y - p.y - p.h / 2) <= BUILDINGS.greenhouse.near);
+export const underGlass = (s, p, glass = tended(s, 'greenhouse')) => glass.some((b) => Math.hypot(b.x + sizeOf(b).w / 2 - p.x - p.w / 2, b.y - p.y - p.h / 2) <= BUILDINGS.greenhouse.near);
 function fieldsGrow(s, dt) {
   const season = seasonOf(s), pumps = ready(s, 'well'), glass = tended(s, 'greenhouse');
   for (const p of s.plots) {
-    const near = (b, r) => Math.hypot(b.x + BUILDINGS[b.type].w / 2 - p.x - p.w / 2, b.y - p.y - p.h / 2) <= r;
+    const near = (b, r) => Math.hypot(b.x + sizeOf(b).w / 2 - p.x - p.w / 2, b.y - p.y - p.h / 2) <= r;
     const wet = Math.min(1, ...pumps.filter((b) => near(b, step(b).pump)).map((b) => step(b).wet)), warm = underGlass(s, p, glass) ? 1 : 0;
     for (const c of p.cells) {
       c.water = Math.max(0, c.water - season.dries * wet * dt * (during(s, 'dry') ? 2 : 1));

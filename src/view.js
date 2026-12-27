@@ -1,6 +1,6 @@
 // Draws the valley. Knows nothing about rules beyond reading the state.
 import { W, H, cell, chance, WATER, GRASS, TREES, paved, riverAt, armAt, onWater, regionAt, MARKS, ROAD_Y } from './map.js';
-import { BUILDINGS, DRY, changed, grown, reachOf, seasonOf, ways, outputOf, sellers, LODGE_REACH, PANTRY_NEAR, riseOf, seen, treesOn } from './rules.js';
+import { BUILDINGS, DRY, changed, grown, reachOf, seasonOf, ways, outputOf, sellers, LODGE_REACH, PANTRY_NEAR, riseOf, seen, treesOn, shapeOf, sizeOf } from './rules.js';
 import { PROJECTS } from './projects.js';
 import { problem, charm, daysToRise, canMoveUp } from './village.js';
 import { nature } from './nature.js';
@@ -10,17 +10,32 @@ import { block, BLOCK } from './ground.js';
 export const ZOOMS = [32, 64, 96];
 export const camera = { x: 28, y: 24.6, tile: 64, want: 64 };
 let atlas, places, solid;
+// Sides and backs of buildings lie in a second picture, which loads while the game already runs.
+let turned = null, turnedSolid = null;
+const pic = (name) => (places[name].turned ? turned : atlas);
+/** Which pixels are painted, for precise clicks. */
+function painted(image) {
+  const c = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d', { willReadFrequently: true });
+  c.drawImage(image, 0, 0);
+  const d = c.getImageData(0, 0, image.width, image.height).data, out = new Uint8Array(image.width * image.height);
+  for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] > 0 ? 1 : 0;
+  return out;
+}
+async function loadTurned() {
+  const more = await (await fetch('assets/turned.json')).json(), image = new Image();
+  image.src = 'assets/turned.webp';
+  await image.decode();
+  turnedSolid = painted(image); turned = image;
+  for (const [name, at] of Object.entries(more)) places[name] = Object.assign(at, { turned: true });
+}
 export async function loadArt() {
   places = await (await fetch('assets/atlas.json')).json();
   atlas = new Image();
   atlas.src = 'assets/atlas.webp';
   await atlas.decode();
-  // Which pixels are painted, for precise clicks.
-  const c = Object.assign(document.createElement('canvas'), { width: atlas.width, height: atlas.height }).getContext('2d', { willReadFrequently: true });
-  c.drawImage(atlas, 0, 0);
-  const d = c.getImageData(0, 0, atlas.width, atlas.height).data;
-  solid = new Uint8Array(atlas.width * atlas.height);
-  for (let i = 0; i < solid.length; i++) solid[i] = d[i * 4 + 3] > 0 ? 1 : 0;
+  solid = painted(atlas);
+  // Until this is there, turned buildings show their front.
+  loadTurned().catch((e) => console.warn('No turned buildings', e));
 }
 /** A picture of one drawing for buttons and cards. */
 export function icon(name, size) {
@@ -36,7 +51,7 @@ function silhouette(name, [ox, oy, w, h], colour) {
   const key = `${name},${ox},${oy},${colour}`;
   if (!shapes.has(key)) {
     const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h }), c = canvas.getContext('2d');
-    c.drawImage(atlas, places[name][0] + ox, places[name][1] + oy, w, h, 0, 0, w, h);
+    c.drawImage(pic(name), places[name][0] + ox, places[name][1] + oy, w, h, 0, 0, w, h);
     c.globalCompositeOperation = 'source-in'; c.fillStyle = colour; c.fillRect(0, 0, w, h);
     shapes.set(key, canvas);
   }
@@ -47,14 +62,14 @@ function silhouette(name, [ox, oy, w, h], colour) {
 const covers = new Map();
 function snow(name) {
   if (!covers.has(name)) {
-    const [px, py, w, h] = places[name], canvas = Object.assign(document.createElement('canvas'), { width: w, height: h }), c = canvas.getContext('2d'), deep = Math.max(4, Math.min(13, h / 17));
-    for (let x = 0; x < w; x++) for (let y = 0; y < h * 0.8; y++) if (solid[(py + y) * atlas.width + px + x]) {
+    const [px, py, w, h] = places[name], dots = places[name].turned ? turnedSolid : solid, canvas = Object.assign(document.createElement('canvas'), { width: w, height: h }), c = canvas.getContext('2d'), deep = Math.max(4, Math.min(13, h / 17));
+    for (let x = 0; x < w; x++) for (let y = 0; y < h * 0.8; y++) if (dots[(py + y) * pic(name).width + px + x]) {
       const d = Math.round(deep * (0.55 + 0.5 * chance(x >> 2, h, 55) + 0.25 * chance(x >> 4, h, 56)));
       c.fillStyle = '#f4f7f8'; c.fillRect(x, y, 1, d); c.fillStyle = '#c3d2dc'; c.fillRect(x, y + d, 1, 2);
       break;
     }
     // Nothing outside the drawing itself.
-    c.globalCompositeOperation = 'destination-in'; c.drawImage(atlas, px, py, w, h, 0, 0, w, h);
+    c.globalCompositeOperation = 'destination-in'; c.drawImage(pic(name), px, py, w, h, 0, 0, w, h);
     covers.set(name, canvas);
   }
   return covers.get(name);
@@ -85,7 +100,11 @@ const HANDS = { sow: 0.34, water: 0.36, dig: 0.42, hammer0: 0.5, hammer1: 0.36, 
 const GOLD = '#ffe9a0', RED = '#e2452c';
 const BACK = { spring: '#4f6420', summer: '#47621f', autumn: '#6d5c22', winter: '#c9d4da' };
 export const lookOf = (s, forced) => forced ?? seasonOf(s).id;
-const drawn = (b) => (b.type === 'shop' ? ['shop', 'shop2', 'market'][b.level ?? 0] : ['barn', 'well', 'dock', 'farm'].includes(b.type) && b.level ? `${b.type}2` : b.type);
+const front = (b) => (b.type === 'shop' ? ['shop', 'shop2', 'market'][b.level ?? 0] : ['barn', 'well', 'dock', 'farm'].includes(b.type) && b.level ? `${b.type}2` : b.type);
+
+/** The drawing for the side that shows. Left is the right side mirrored. */
+const facing = (name, face) => { const side = face ? `${name}${face === 2 ? '_back' : '_side'}` : name; return places[side] ? side : name; };
+const drawn = (b) => facing(front(b), b.face);
 
 // ---------- wild animals: the rules say how many live here, the screen lets them roam ----------
 const SPEED = { rabbit: 2.4, deer: 1.3, butterfly: 1.2, robin: 5, squirrel: 3, hedgehog: 0.5, fox: 1.7, duck: 0.35 };
@@ -157,7 +176,7 @@ export function view(canvas) {
     const k = (camera.tile / 64) * grow, [sx, sy] = toScreen(x, y);
     const left = Math.round((sx - (flip ? 1 - ax : ax) * w * k) * dpr) / dpr, top = Math.round((sy - h * k - lift * camera.tile) * dpr) / dpr;
     if (left > wide || top > high || left + w * k < 0 || top + h * k < 0) return null;
-    if (hit) hits.push({ ...hit, left, top, k, w, h, flip, at: [px + ox, py + oy] });
+    if (hit) hits.push({ ...hit, left, top, k, w, h, flip, at: [px + ox, py + oy], name });
     c.save();
     c.globalAlpha = alpha;
     if (flip) { c.translate(left + w * k, top); c.scale(-1, 1); } else c.translate(left, top);
@@ -165,7 +184,7 @@ export function view(canvas) {
       const shape = silhouette(name, [ox, oy, w, h], mark), t = Math.max(2, camera.tile / 24);
       for (let i = 0; i < 12; i++) c.drawImage(shape, Math.cos(i * 0.5236) * t, Math.sin(i * 0.5236) * t, w * k, h * k);
     }
-    c.drawImage(atlas, px + ox, py + oy, w, h, 0, 0, w * k, h * k);
+    c.drawImage(pic(name), px + ox, py + oy, w, h, 0, 0, w * k, h * k);
     if (cold && white) c.drawImage(snow(name), 0, 0, w * k, h * k);
     c.restore();
     return [left, top, w * k, h * k];
@@ -177,7 +196,7 @@ export function view(canvas) {
       let u = Math.floor((sx - o.left) / o.k); const v = Math.floor((sy - o.top) / o.k);
       if (u < 0 || v < 0 || u >= o.w || v >= o.h) continue;
       if (o.flip) u = Math.floor(o.w) - 1 - u;
-      if (solid[(o.at[1] + v) * atlas.width + o.at[0] + u]) return o;
+      if ((places[o.name].turned ? turnedSolid : solid)[(o.at[1] + v) * pic(o.name).width + o.at[0] + u]) return o;
     }
     return null;
   }
@@ -235,7 +254,7 @@ export function view(canvas) {
     const areas = near.map((n) => ways(n).area);
 
     // Trees on a building site belong to it until they are felled.
-    const sites = new Map(near.flatMap((n) => n.buildings.filter((b) => b.built < 1 && b.type !== 'greatbridge').flatMap((b) => treesOn(s, b.type, b.x, b.y).map((i) => [i, b.id]))));
+    const sites = new Map(near.flatMap((n) => n.buildings.filter((b) => b.built < 1 && b.type !== 'greatbridge').flatMap((b) => treesOn(s, b.type, b.x, b.y, b.face).map((i) => [i, b.id]))));
     const tree = (k) => (look === 'summer' ? (k === 'blossom' ? 'blossom_summer' : k) : look !== 'spring' && CHANGES.has(k) ? `${k}_${look}` : k);
     for (let y = Math.max(0, Math.floor(y0) - 1); y < Math.min(H, y1 + 4); y++) for (let x = Math.max(0, Math.floor(x0) - 2); x < Math.min(W, x1 + 2); x++) {
       const i = cell(x, y), kind = s.plants[i];
@@ -264,34 +283,36 @@ export function view(canvas) {
     }
     for (const n of near) {
     for (const b of n.buildings) {
-      const { w, h } = BUILDINGS[b.type], mx = b.x + w / 2, base = b.y + h;
+      const { w, h } = sizeOf(b), mx = b.x + w / 2, base = b.y + h;
       put(base - 0.15, () => {
         const small = b.type === 'well', own = { hit: { kind: 'building', ref: b.id }, mark: mark('building', b.id) };
         if (b.type === 'pond') { sprite(b.built >= 1 ? 'pond' : 'stones', mx, base + 0.25, { ...own, grow: b.built >= 1 ? 1 : 1.6 }); if (b.built < 1) bar(...toScreen(mx, b.y), b.built); return; }
         if (b.type !== 'dock' && b.type !== 'greatbridge') shade(mx + 0.1, base - (small ? 0.25 : 0.5), w * 0.52, small ? 0.4 : 0.75);
         const name = b.built >= 1 ? drawn(b) : small ? 'logs' : PROJECTS[b.type] && b.part ? `${b.type}0` : b.built > 0.4 ? 'frame' : 'site';
         if ((b.type === 'shop' && b.built >= 1) || b.type === 'greatbridge') return;
-        const box = sprite(name, mx, base + 0.12, { ...own, cold: true, grow: b.type === 'barn' && b.built < 1 ? 1.2 : 1 });
-        if (b.type === 'mill' && b.built >= 1) sails(n, b, mx, base);
+        // The sails are behind the mill when it looks away from us.
+        if (b.type === 'mill' && b.built >= 1 && b.face === 2) sails(n, b, mx, base);
+        const box = sprite(name, mx, base + 0.12, { ...own, cold: true, flip: b.face === 1, grow: b.built >= 1 || small ? 1 : b.face % 2 ? 0.75 : b.type === 'barn' ? 1.2 : 1 });
+        if (b.type === 'mill' && b.built >= 1 && b.face !== 2) sails(n, b, mx, base);
         if (box && (b.built < 1 || b.work)) bar(box[0] + box[2] / 2, box[1] - 10, b.work ?? b.built);
       });
     }
     for (const b of n.buildings) if (b.type === 'shop' && b.built >= 1) shop(n, b, put, { hit: { kind: 'building', ref: b.id }, mark: mark('building', b.id) }, mark);
     // Goods, logs and free carts stand beside the barn.
     for (const barn of n.buildings.filter((b) => b.type === 'barn' && b.built >= 1)) {
-      const out = n.people.filter((p) => p.trip?.base === barn.id).length, y = barn.y + 2;
+      const out = n.people.filter((p) => p.trip?.base === barn.id).length, { w, h } = sizeOf(barn), y = barn.y + h;
       CRATES.filter((k) => n.goods[k].n > 8).sort((a, b) => n.goods[b].n - n.goods[a].n).slice(0, 2).forEach((k, m) => put(y + 0.5, () => sprite(`crate_${k}`, barn.x + 0.4 + m * 0.75, y + 0.75)));
       if (n.planks >= 6) put(y + 0.2, () => sprite('stack', barn.x - 0.75, y + 0.2, { grow: 0.85 }));
       if (n.bricks >= 8) put(y + 0.9, () => sprite('crate_bricks', barn.x - 0.9, y + 1.1));
-      if (n.wood >= 8) put(y + 0.5, () => sprite('logs', barn.x + 4.4, y + 0.7, { grow: 0.9 }));
-      if (!out) put(y + 0.9, () => { shade(barn.x + 3.9, y + 1.3, 0.55, 0.12); sprite('cart_side_empty', barn.x + 3.9, y + 1.4); });
+      if (n.wood >= 8) put(y + 0.5, () => sprite('logs', barn.x + w - 0.6, y + 0.7, { grow: 0.9 }));
+      if (!out) put(y + 0.9, () => { shade(barn.x + w - 1.1, y + 1.3, 0.55, 0.12); sprite('cart_side_empty', barn.x + w - 1.1, y + 1.4); });
     }
     // What a workshop has finished waits beside it.
     for (const b of n.buildings) {
       // What went bad today stands next to the barn.
-      if (b.type === 'barn' && b.built >= 1 && Object.values(n.spoiled ?? {}).reduce((m, k) => m + k, 0) >= 5) put(b.y + 2.4, () => sprite('crate_rot', b.x + 5.7, b.y + 2.6));
+      if (b.type === 'barn' && b.built >= 1 && Object.values(n.spoiled ?? {}).reduce((m, k) => m + k, 0) >= 5) put(b.y + sizeOf(b).h + 0.4, () => sprite('crate_rot', b.x + sizeOf(b).w + 0.7, b.y + sizeOf(b).h + 0.6));
       const to = outputOf(b), pile = PILE[to];
-      if (pile && b.built >= 1 && (b.store?.[to]?.n ?? 0) >= 3) put(b.y + 2.4, () => sprite(pile[0], b.x + BUILDINGS[b.type].w - 0.6, b.y + 2.62, { grow: pile[1] }));
+      if (pile && b.built >= 1 && (b.store?.[to]?.n ?? 0) >= 3) put(b.y + sizeOf(b).h + 0.4, () => sprite(pile[0], b.x + sizeOf(b).w - 0.6, b.y + sizeOf(b).h + 0.62, { grow: pile[1] }));
     }
     for (const p of n.people) if (!away(p) && !p.counter) put(p.y + (['chop', 'fell'].includes(p.task?.type) && !p.way.length ? 1.2 : 0.8), () => body(dressed(n, p), { hit: { kind: 'person', ref: p }, mark: mark('person', p) }));
     }
@@ -312,9 +333,9 @@ export function view(canvas) {
     for (const [, paint] of things) paint();
     // Smoke from every chimney with someone living below.
     for (const n of near) for (const b of n.buildings) {
-      const name = drawn(b), at = CHIMNEY[name];
+      const name = drawn(b), share = places[name].turned ? (b.face === 1 ? 1 - places[name][4] : places[name][4]) : null, at = CHIMNEY[front(b)] && (share === null ? CHIMNEY[name] : [share, 0.02]);
       if (!at || b.built < 1 || !lived(b) || (['bakery', 'marketinn', 'orchard', 'picklehouse', 'brickworks', 'oven', 'inn'].includes(b.type) && !n.people.some((p) => p.job === b.id && p.task?.type === 'make'))) continue;
-      const [, , w, h] = places[name], { w: bw } = BUILDINGS[b.type], bh = b.type === 'shop' ? 2 : BUILDINGS[b.type].h;
+      const [, , w, h] = places[name], { w: bw, h: tall } = sizeOf(b), bh = b.type === 'shop' ? 2 : tall;
       for (let i = 0; i < 7; i++) {
         const t = (time * 0.16 + i / 7 + b.id * 0.13) % 1, [sx, sy] = toScreen(b.x + bw / 2 + ((at[0] - 0.5) * w) / 64 + t * 0.7 + Math.sin(t * 7 + i) * 0.08, b.y + bh + 0.12 - ((1 - at[1]) * h) / 64 - t * 1.7);
         c.fillStyle = `rgba(250,244,226,${0.55 * (1 - t)})`; c.beginPath(); c.arc(sx, sy, (0.09 + t * 0.2) * camera.tile, 0, 7); c.fill();
@@ -398,7 +419,7 @@ export function view(canvas) {
       return;
     }
     for (const b of s.buildings) if (BUILDINGS[b.type].tier && b.built >= 1) {
-      const d = BUILDINGS[b.type], nice = charm(s, b), share = layer === 'mood' ? (b.family ? b.mood / 100 : null) : (nice + 8) / 20;
+      const d = sizeOf(b), nice = charm(s, b), share = layer === 'mood' ? (b.family ? b.mood / 100 : null) : (nice + 8) / 20;
       if (share === null) continue;
       const [sx, sy] = toScreen(b.x - 0.3, b.y - 0.6); c.fillStyle = heat(share); c.fillRect(sx, sy, (d.w + 0.6) * t, (d.h + 0.8) * t);
       const [tx, ty] = toScreen(b.x + d.w / 2, b.y + d.h / 2); tag(layer === 'mood' ? (b.mood >= 65 ? 'icon_happy' : b.mood >= 40 ? 'icon_ok' : 'icon_sad') : nice > 5 ? 'icon_flower' : nice > -4 ? 'icon_ok' : 'icon_hammer', tx, ty, Math.max(14, t * 0.34));
@@ -446,9 +467,9 @@ export function view(canvas) {
     if (ghost?.reach) for (const b of s.buildings) if (BUILDINGS[b.type].fields && b.built >= 1) ring(b, ghost.farm === b.id);
     // Pantries and lodges have a circle of their own.
     const wide2 = { pantry: PANTRY_NEAR, lodge: LODGE_REACH, farm: works('farm').steps[0].reach, well: works('well').steps[0].pump }, round = (x, y, r) => { const [sx, sy] = toScreen(x, y); c.beginPath(); c.arc(sx, sy, r * camera.tile, 0, 7); c.fillStyle = 'rgba(190,226,255,.16)'; c.fill(); c.strokeStyle = 'rgba(220,240,255,.9)'; c.lineWidth = 3; c.setLineDash([10, 8]); c.stroke(); c.setLineDash([]); };
-    if (wide2[ghost?.what] && ghost.tiles[0]) { const d = BUILDINGS[ghost.what]; round(ghost.tiles[0].x + d.w / 2, ghost.tiles[0].y + 1, wide2[ghost.what]); }
+    if (wide2[ghost?.what] && ghost.tiles[0]) { const d = shapeOf(ghost.what, ghost.face); round(ghost.tiles[0].x + d.w / 2, ghost.tiles[0].y + 1, wide2[ghost.what]); }
     const chosen = select?.kind === 'building' ? s.buildings.find((b) => b.id === select.ref) : null;
-    if (chosen && chosen.type !== 'farm' && wide2[chosen.type]) round(chosen.x + BUILDINGS[chosen.type].w / 2, chosen.y + 1, chosen.type === 'well' ? works('well').steps[chosen.level ?? 0].pump : wide2[chosen.type]);
+    if (chosen && chosen.type !== 'farm' && wide2[chosen.type]) round(chosen.x + sizeOf(chosen).w / 2, chosen.y + 1, chosen.type === 'well' ? works('well').steps[chosen.level ?? 0].pump : wide2[chosen.type]);
     const owner = select?.kind === 'building' ? s.buildings.find((b) => b.id === select.ref) : select?.kind === 'plot' ? s.buildings.find((b) => b.id === s.plots.find((p) => p.id === select.ref)?.farm) : null;
     if (!ghost?.reach && owner && BUILDINGS[owner.type].fields && owner.built >= 1) ring(owner, true);
   }
@@ -460,14 +481,16 @@ export function view(canvas) {
     was.pace += ((busy ? 0.9 : 0) - was.pace) * 0.02; was.at += was.pace * Math.min(0.05, time - (was.seen ?? time)); was.seen = time;
     turned.set(b.id, was);
     const [px, py, w, h] = places.sails, [, , , mh] = places.mill, k = camera.tile / 64, [sx, sy] = toScreen(mx, base + 0.12);
-    c.save(); c.translate(sx, sy - 0.56 * mh * k); c.rotate(was.at); c.drawImage(atlas, px, py, w, h, (-w * k) / 2, (-h * k) / 2, w * k, h * k); c.restore();
+    // From the side they are narrow and stand out from the wall.
+    const side = b.face % 2 ? (b.face === 1 ? -1 : 1) : 0;
+    c.save(); c.translate(sx + side * 1.05 * camera.tile, sy - 0.56 * mh * k); if (side) c.scale(0.22, 1); c.rotate(was.at); c.drawImage(atlas, px, py, w, h, (-w * k) / 2, (-h * k) / 2, w * k, h * k); c.restore();
   }
   /** Small signs above buildings that lack something, or homes that can be improved. */
   function signs(s) {
     for (const b of s.buildings) {
       const up = riseOf(b.type), rise = up && s.stage >= up.stage && !b.work && (BUILDINGS[b.type].home ? b.good >= daysToRise(s, up) : canMoveUp(s, b).ok), name = rise ? 'eq_up' : problem(s, b)?.icon;
       if (!name) continue;
-      const [, , , h] = places[drawn(b)], [sx, sy] = toScreen(b.x + BUILDINGS[b.type].w / 2, b.y + 2.1 - (h / 64) * 1.02 - 0.3 + Math.sin(time * 2.4 + b.id) * 0.06);
+      const [, , , h] = places[drawn(b)], [sx, sy] = toScreen(b.x + sizeOf(b).w / 2, b.y + (b.face % 2 ? 3.1 : 2.1) - (h / 64) * 1.02 - 0.3 + Math.sin(time * 2.4 + b.id) * 0.06);
       tag(name, sx, sy, Math.max(13, camera.tile * 0.24));
     }
   }
@@ -541,7 +564,7 @@ export function view(canvas) {
     if (v.sad) { c.strokeStyle = RED; c.lineWidth = 4; c.beginPath(); c.moveTo(sx - r * 0.75, sy + r * 0.75); c.lineTo(sx + r * 0.75, sy - r * 0.75); c.stroke(); }
   }
 
-  function ghosts({ tiles = [], what, ok, sprite: name, box, trees, doors }) {
+  function ghosts({ tiles = [], what, face = 0, ok, sprite: name, box, trees, doors }) {
     // Doors that carts go to: gold with a street to the barn, pale without.
     for (const { x, y, on } of doors ?? []) { const [sx, sy] = toScreen(x, y), k = camera.tile; c.fillStyle = on ? 'rgba(255,205,70,.75)' : 'rgba(255,255,255,.3)'; c.fillRect(sx + 3, sy + 3, k - 6, k - 6); c.strokeStyle = on ? GOLD : '#fff6d8'; c.lineWidth = 3; c.strokeRect(sx + 3, sy + 3, k - 6, k - 6); }
     if (box) {
@@ -555,8 +578,10 @@ export function view(canvas) {
     }
     for (const { x, y, ok: fine } of tiles) { const [sx, sy] = toScreen(x, y); c.fillStyle = fine ? 'rgba(255,246,196,.42)' : 'rgba(196,52,32,.42)'; c.fillRect(sx + 1, sy + 1, camera.tile - 2, camera.tile - 2); }
     for (const [x, y, kind] of trees ?? []) sprite(kind, x + 0.5, y + 0.98, { alpha: 0.7, grow: 0.7 });
-    const d = BUILDINGS[what], t = tiles[0];
-    if (d) sprite(what, t.x + d.w / 2, t.y + d.h + 0.12, { alpha: ok ? 0.8 : 0.5 });
+    const d = BUILDINGS[what] && shapeOf(what, face), t = tiles[0];
+    // The step in front of the door, which can't be seen from behind.
+    if (d && !['well', 'pond', 'dock', 'greatbridge'].includes(what)) { const [sx, sy] = toScreen(t.x + d.door[0], t.y + d.door[1]), k = camera.tile; c.fillStyle = ok ? 'rgba(255,205,70,.6)' : 'rgba(196,52,32,.42)'; c.fillRect(sx + 3, sy + 3, k - 6, k - 6); c.strokeStyle = ok ? GOLD : RED; c.lineWidth = 3; c.strokeRect(sx + 3, sy + 3, k - 6, k - 6); c.lineWidth = 1; }
+    if (d) sprite(facing(what, face), t.x + d.w / 2, t.y + d.h + 0.12, { alpha: ok ? 0.8 : 0.5, flip: face === 1 });
     else if (name) for (const { x, y } of tiles) sprite(name, x + 0.5, y + 0.95, { alpha: 0.75 });
   }
   function light(s, near) {
@@ -566,8 +591,8 @@ export function view(canvas) {
     c.globalCompositeOperation = 'lighter';
     const lamp = (x, y, r, a) => { const [sx, sy] = toScreen(x, y); if (sx < -r * camera.tile || sy < -r * camera.tile || sx > wide + r * camera.tile || sy > high + r * camera.tile) return; const g = c.createRadialGradient(sx, sy, 0, sx, sy, r * camera.tile); g.addColorStop(0, `rgba(255,190,90,${a})`); g.addColorStop(0.25, `rgba(240,150,60,${a * 0.42})`); g.addColorStop(1, 'rgba(200,100,30,0)'); c.fillStyle = g; c.fillRect(sx - r * camera.tile, sy - r * camera.tile, r * 2 * camera.tile, r * 2 * camera.tile); };
     for (const b of near.flatMap((n) => n.buildings)) if (LIGHTS[drawn(b)] && b.built >= 1 && lived(b)) {
-      const name = drawn(b), [, , w, hh] = places[name], d = BUILDINGS[b.type], deep = b.type === 'shop' ? 2 : d.h;
-      for (const [lx, ly] of LIGHTS[name]) lamp(b.x + d.w / 2 + ((lx - 0.5) * w) / 64, b.y + deep + 0.12 - ((1 - ly) * hh) / 64, 0.85, 0.75 * glow);
+      const name = drawn(b), [, , w, hh] = places[name], d = sizeOf(b), deep = b.type === 'shop' ? 2 : d.h;
+      for (const [lx, ly] of LIGHTS[name] ?? (b.face === 2 ? [[0.3, 0.72], [0.7, 0.72]] : [[0.27, 0.74], [0.74, 0.68]])) lamp(b.x + d.w / 2 + ((b.face === 1 ? 0.5 - lx : lx - 0.5) * w) / 64, b.y + deep + 0.12 - ((1 - ly) * hh) / 64, 0.85, 0.75 * glow);
       lamp(b.x + d.w / 2, b.y + d.h + 0.4, 2.8, 0.22 * glow);
     }
     for (const [k, kind] of Object.entries(s.plants)) if (kind === 'lantern') { const x = k % W, y = Math.floor(k / W); lamp(x + 0.34, y, 0.7, 0.9 * glow); lamp(x + 0.4, y + 0.7, 3, 0.4 * glow); }

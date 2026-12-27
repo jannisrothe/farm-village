@@ -114,11 +114,16 @@ function list(o) {
   }));
   return [top, grid];
 }
+// Where the door of the next building looks.
+const SIDES = ['front', 'left', 'back', 'right'];
+let looks = 0;
+function turn() { if (g.turns(tool)) { looks = (looks + 1) % 4; refill(); } }
 /** One line while something is being placed, so that the map stays free. */
 function chosenItem(o) {
   const d = { ...info(tool), id: tool }, row = el('div', '', { className: 'now' }), text = el('span');
   text.append(el('b', d.name), costs(d)); if (d.note) text.append(el('small', d.note, { className: 'note' }));
-  row.append(icon(d.art, 46), text, el('button', 'Choose another', { onclick: () => choose(null, o.id) }), el('button', 'Done', { onclick: () => choose(null, null) }));
+  if (g.turns(tool)) text.append(el('small', `Door to the ${SIDES[looks]}`));
+  row.append(icon(d.art, 46), text, ...(g.turns(tool) ? [el('button', 'Turn', { title: 'Key R', onclick: turn })] : []), el('button', 'Choose another', { onclick: () => choose(null, o.id) }), el('button', 'Done', { onclick: () => choose(null, null) }));
   return row;
 }
 
@@ -142,8 +147,9 @@ function tilesOf(a, b) {
   for (let y = Math.min(a[1], b[1]); y <= Math.max(a[1], b[1]); y++) for (let x = Math.min(a[0], b[0]); x <= Math.max(a[0], b[0]); x++) out.push([x, y]);
   return out.slice(0, 600);
 }
+const faceNow = () => (g.turns(tool) ? looks : 0);
 /** The great bridge always lies straight across the river. */
-const centre = ([x, y]) => (tool === 'greatbridge' ? [Math.abs(g.bridgeX(y - 1) + 4 - x) < 9 ? g.bridgeX(y - 1) : x - 4, y - 1] : g.BUILDINGS[tool] ? [x - Math.floor(g.BUILDINGS[tool].w / 2), y - g.BUILDINGS[tool].h + 1] : [x, y]);
+const centre = ([x, y]) => (tool === 'greatbridge' ? [Math.abs(g.bridgeX(y - 1) + 4 - x) < 9 ? g.bridgeX(y - 1) : x - 4, y - 1] : g.BUILDINGS[tool] ? [x - Math.floor(g.shapeOf(tool, faceNow()).w / 2), y - g.shapeOf(tool, faceNow()).h + 1] : [x, y]);
 /** Everything a drawn area would clear. Buildings only go with a single click on them. */
 const clearable = (tiles) => tiles.filter(([x, y]) => { const i = cell(x, y), c = g.spotAt(s, x, y); return (s.plants[i] && s.chop[i] === undefined) || c?.crop || c?.plan || paved(s.ground[i]); });
 /** How carts get to a building, in words. */
@@ -176,10 +182,10 @@ function quote() {
   }
   const b = g.BUILDINGS[tool] ? g.costOf(s, tool) : null, price = g.costOf(s, tool).coins;
   if (b) {
-    const [x, y] = tiles[0], can = g.fits(s, tool, x, y), why = !can.ok ? can.why : s.coins < b.coins ? 'Not enough coins' : s.wood < (b.wood ?? 0) ? `Needs ${b.wood} wood` : s.planks < (b.planks ?? 0) ? `Needs ${b.planks} planks` : null;
-    const list = []; for (let dy = 0; dy < b.h; dy++) for (let dx = 0; dx < b.w; dx++) list.push({ x: x + dx, y: y + dy, ok: !why });
-    const trees = why ? 0 : g.treesOn(s, tool, x, y).length, fells = trees ? `, ${count(trees, 'tree')} felled first` : '';
-    return { tiles: list, what: tool, ok: !why, bad: !!why, doors: g.carted(tool) ? doors(null, true) : null, text: why ?? (b.home && !g.wellNear(s, x, y) ? 'No well nearby' : g.carted(tool) ? `${priceOf(b)}, ${{ 2: 'on a street to the barn', 1.5: 'on a trail to the barn' }[g.loadAt(s, [x + b.door, y + b.h])] ?? 'no street or trail to the barn yet'}` : b.project ? `${b.name}, first part needs ${g.PROJECTS[tool].parts[0].needs.coins} coins and goods` : priceOf(b)) + (why ? '' : fells) };
+    const [x, y] = tiles[0], can = g.fits(s, tool, x, y, { face: faceNow() }), { w, h, door } = g.shapeOf(tool, faceNow()), why = !can.ok ? can.why : s.coins < b.coins ? 'Not enough coins' : s.wood < (b.wood ?? 0) ? `Needs ${b.wood} wood` : s.planks < (b.planks ?? 0) ? `Needs ${b.planks} planks` : null;
+    const list = []; for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) list.push({ x: x + dx, y: y + dy, ok: !why });
+    const trees = why ? 0 : g.treesOn(s, tool, x, y, faceNow()).length, fells = trees ? `, ${count(trees, 'tree')} felled first` : '';
+    return { tiles: list, what: tool, face: faceNow(), ok: !why, bad: !!why, doors: g.carted(tool) ? doors(null, true) : null, text: why ?? (b.home && !g.wellNear(s, x, y) ? 'No well nearby' : g.carted(tool) ? `${priceOf(b)}, ${{ 2: 'on a street to the barn', 1.5: 'on a trail to the barn' }[g.loadAt(s, [x + door[0], y + door[1]])] ?? 'no street or trail to the barn yet'}` : b.project ? `${b.name}, first part needs ${g.PROJECTS[tool].parts[0].needs.coins} coins and goods` : priceOf(b)) + (why ? '' : fells) };
   }
   let n = 0, why = '';
   const list = tiles.map(([x, y]) => { const can = g.fits(s, tool, x, y), ok = can.ok && (n + 1) * price <= s.coins; if (ok) n++; else why = can.ok ? 'Not enough coins' : can.why; return { x, y, ok }; });
@@ -216,7 +222,7 @@ function use() {
     }
   } else {
     let spent = 0, why = null;
-    for (const [x, y] of tiles) { const r = g.place(s, tool, x, y); if (r.ok) spent += r.coins; else why = r.why; }
+    for (const [x, y] of tiles) { const r = g.place(s, tool, x, y, faceNow()); if (r.ok) spent += r.coins; else why = r.why; }
     if (spent) spend(spent, tiles[0]); else say(why);
     if (spent && g.BUILDINGS[tool]) { const id = s.buildings.at(-1).id; choose(null, null); picked = { kind: 'building', ref: id }; card(); }
   }
@@ -313,6 +319,7 @@ document.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (MOVES[k]) { keys.add(k); e.preventDefault(); }
   if (k === 'escape') { $('#menu').hidden = true; drag = null; book = null; choose(null, null); }
+  if (k === 'r') turn();
   if (k === 'h') home();
   if (k === '+' || k === '=') zoom(1);
   if (k === '-') zoom(-1);
@@ -441,7 +448,7 @@ function card() {
     out.push(el('h2', b.family ? `The ${b.family} family` : b.title ?? d.name));
     const wrong = vil.problem(s, b);
     if (wrong && !d.tier) out.push(el('p', `${wrong.text}.`, { className: 'bad' }));
-    if (d.project) project(b, out, note, meter, waiting); else if (b.built < 1) { const trees = g.treesOn(s, b.type, b.x, b.y).length; if (trees) note(`${count(trees, 'tree')} to fell first. You keep the wood.`); meter(b.built); waiting(b); if (d.home) note(d.note); } else {
+    if (d.project) project(b, out, note, meter, waiting); else if (b.built < 1) { const trees = g.treesOn(s, b.type, b.x, b.y, b.face).length; if (trees) note(`${count(trees, 'tree')} to fell first. You keep the wood.`); meter(b.built); waiting(b); if (d.home) note(d.note); } else {
       if (b.work) { note(b.turn ? `Becoming a ${g.BUILDINGS[b.turn].name.toLowerCase()}` : 'Being improved'); meter(b.work); waiting(b); }
       if (g.carted(b.type)) rows.push(['Way to the barn', wayTo(s, b)]);
       if (b.type === 'barn') {
@@ -514,6 +521,7 @@ function card() {
       if (d.fields) actions.push(['New plot', () => choose('plot', 'plot')]);
       if (actions.length) pair(...actions);
     }
+    if (g.turns(b.type)) pair(['Turn it', () => { const r = g.turnRound(s, b); say(r.ok ? `The door looks to the ${SIDES[r.face]} now.` : `${r.why}.`); if (r.ok) save(); }]);
   } else if (picked.kind === 'plot') {
     const p = chosen();
     if (!p) return done();
