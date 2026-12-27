@@ -1,6 +1,6 @@
 // The painted map of the whole valley, one small square for every tile.
 import { W, H, cell, chance, WATER, BRIDGE, FIELD, TREES, MARKS, paved, regionAt, heightAt } from './map.js';
-import { BUILDINGS, LANDS, explorers, seen, sizeOf } from './rules.js';
+import { BUILDINGS, LANDS, NEIGHBOURS, explorers, seen, sizeOf } from './rules.js';
 import { icon } from './view.js';
 import { terrace } from './ground.js';
 
@@ -8,12 +8,18 @@ const Q = 6;
 const GRASS = { spring: '#94a83c', summer: '#86a03a', autumn: '#b49c46', winter: '#e2e8ea' };
 const LAND = { hills: 'rgba(214,160,70,.22)', forest: 'rgba(30,70,40,.26)', delta: 'rgba(90,170,90,.18)', south: 'rgba(40,80,40,.18)', lake: 'rgba(0,0,0,0)', shore: 'rgba(120,130,150,.18)', home: 'rgba(0,0,0,0)' };
 const NAMES = { home: [40, 40], ...Object.fromEntries(Object.entries(LANDS).map(([k, l]) => [k, l.at])) };
+/** Where the trader is right now. */
+const away = (s) => s.villages[0].people.find((p) => p.trek?.trade)?.trek.trade;
 /** Which land lies at this place of the map, given as shares of its width and height. */
 export function landAt(u, v) { const x = Math.floor(u * W), y = Math.floor(v * H); return { id: regionAt(x, y), x, y }; }
 
+// Signs at the edge of the map, where the roads to other villages begin.
+const SIGNS = { salt: [0, 24], hill: [78, 4], harbour: [W, 25] };
+/** The sign of another village at this place of the map, or null. */
+export function neighbourAt(u, v) { return Object.entries(SIGNS).find(([id, [x, y]]) => { const half = NEIGHBOURS[id].name.length * 1.35 + 2, mid = Math.max(half, Math.min(W - half, x)); return Math.abs(u * W - mid) < half && Math.abs(v * H - y) < 4; })?.[0] ?? null; }
 let made = null, madeOf = '';
 export function valleyMap(s, look, camera, chosen) {
-  const boats = s.boats.map((b) => `${Math.round(b.x)} ${Math.round(b.y)}`).join(), now = [look, Object.keys(s.seen), chosen, Math.round(camera.x), Math.round(camera.y), boats, s.villages.map((n) => `${n.buildings.length} ${n.plots.length}`), explorers(s).map((p) => p.trek.land)].join('|');
+  const boats = s.boats.map((b) => `${Math.round(b.x)} ${Math.round(b.y)}`).join(), now = [look, Object.keys(s.seen), chosen, Math.round(camera.x), Math.round(camera.y), boats, s.villages.map((n) => `${n.buildings.length} ${n.plots.length}`), explorers(s).map((p) => p.trek.land), away(s)].join('|');
   if (made && madeOf === now) return made;
   madeOf = now;
   const canvas = Object.assign(document.createElement('canvas'), { width: W * Q, height: H * Q, className: 'map' }), c = canvas.getContext('2d');
@@ -38,12 +44,13 @@ export function valleyMap(s, look, camera, chosen) {
   }
   for (const b of s.boats) { c.fillStyle = '#4a2916'; c.fillRect(b.x * Q - 6, b.y * Q - 2, 16, 8); c.fillStyle = '#fdf6e6'; c.fillRect(b.x * Q - 4, b.y * Q, 12, 4); }
   c.textAlign = 'center'; c.textBaseline = 'middle';
-  const label = (text, x, y, big) => { c.font = `700 ${big ? 26 : 21}px Sora, sans-serif`; const half = c.measureText(text).width / 2 + 12; x = Math.max(half + 6, Math.min(W * Q - half - 6, x * Q)); y *= Q; c.fillStyle = '#4a2916'; c.fillRect(x - half - 3, y - 20, half * 2 + 6, 40); c.fillStyle = big ? '#e8b24d' : '#fdf6e6'; c.fillRect(x - half, y - 17, half * 2, 34); c.fillStyle = '#3b2314'; c.fillText(text, x, y + 1); };
+  const label = (text, x, y, big, colour) => { c.font = `700 ${big ? 26 : 21}px Sora, sans-serif`; const half = c.measureText(text).width / 2 + 12; x = Math.max(half + 6, Math.min(W * Q - half - 6, x * Q)); y *= Q; c.fillStyle = '#4a2916'; c.fillRect(x - half - 3, y - 20, half * 2 + 6, 40); c.fillStyle = colour ?? (big ? '#e8b24d' : '#fdf6e6'); c.fillRect(x - half, y - 17, half * 2, 34); c.fillStyle = '#3b2314'; c.fillText(text, x, y + 1); };
   for (const [id, [x, y]] of Object.entries(NAMES)) {
     const n = s.villages.find((o) => o.place === id);
     label(n?.title ?? LANDS[id].name, x, y, !!n);
     if (explorers(s).some((p) => p.trek.land === id)) c.drawImage(icon('icon_boots', 40), x * Q - 40, y * Q + 22, 80, 80);
   }
+  for (const [id, [x, y]] of Object.entries(SIGNS)) { label(NEIGHBOURS[id].name, x, y, false, '#bfe0d6'); if (away(s) === id) c.drawImage(icon('icon_boots', 40), Math.max(20, Math.min(W * Q - 100, x * Q - 40)), y * Q + 22, 80, 80); }
   c.strokeStyle = '#fff6d8'; c.lineWidth = 4; const vw = innerWidth / camera.tile, vh = innerHeight / camera.tile; c.strokeRect((camera.x - vw / 2) * Q, (camera.y - vh / 2) * Q, vw * Q, vh * Q);
   return (made = canvas);
 }

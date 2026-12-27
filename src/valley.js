@@ -1,7 +1,7 @@
 // Beyond the first village: exploring, founding villages, boats between them, and what each village is known for.
 import { W, H, cell, WATER, BRIDGE, GATE, regionAt, placeAt } from './map.js';
 import { lay, ageOf } from './fresh.js';
-import { DAY, BUILDINGS, CHARACTERS, GOODS, OUTSIDE, homes, ready, stored, room, sum, doorOf, familyOf, buildingAt, plotAt, fits, touch, tell, news, book, emptyGoods, blend, all, capital, moveIn, hired, farmName, reachOf, plotFits, gangway } from './rules.js';
+import { DAY, ABROAD, BUILDINGS, CHARACTERS, GOODS, OUTSIDE, homes, ready, stored, room, sum, doorOf, familyOf, buildingAt, plotAt, fits, touch, tell, news, book, emptyGoods, blend, all, capital, moveIn, hired, farmName, reachOf, plotFits, gangway } from './rules.js';
 import { spare, reserveOf, sellable } from './village.js';
 import { step } from './upgrades.js';
 import { firstTime, spareFood } from './town.js';
@@ -21,9 +21,9 @@ export const LANDS = {
   shore: { name: 'Eastern shore', days: 1.5, food: 15, after: ['lake'], at: [146, 72], text: 'A ruined library stands above the water. Some of the books are still dry.', gives: '6 knowledge points', run: (s) => { s.points += 6; } },
 };
 export const seen = (s, x, y) => { const r = regionAt(x, y); return r === 'home' || !!s.seen[r]; };
-export const explorers = (s) => s.villages.flatMap((v) => v.people.filter((p) => p.trek));
+export const explorers = (s) => s.villages.flatMap((v) => v.people.filter((p) => p.trek?.land));
 /** Someone who can leave for a while: nobody who has work. */
-const scout = (s) => s.people.filter((p) => !hired(p) && !p.job && !p.trek && !p.trip && !p.bag && !p.basket)[0];
+const scout = (s) => s.people.filter((p) => !hired(p) && !p.job && !p.trek && !p.haul && !p.trip && !p.bag && !p.basket)[0];
 export function canExplore(s, id) {
   const l = LANDS[id], home = capital(s);
   if (s.seen[id]) return no('Explored');
@@ -125,7 +125,7 @@ export function found(s, id) {
   for (const b of huts) moveIn(v, b, dx, dy);
   [barn, yard, dock, farm].forEach((b, n) => { v.people[n].job = b.id; });
   // Everything the shop sells goes home, materials and bread come here. All of this can be changed.
-  v.route = { out: Object.fromEntries(Object.keys(GOODS).filter((k) => (GOODS[k].sell || k === 'wheat') && !['bread', 'jars'].includes(k)).map((k) => [k, true])), in: { bread: true, jars: true, planks: true, bricks: true, wood: true } };
+  v.route = { out: Object.fromEntries(Object.keys(GOODS).filter((k) => (GOODS[k].sell || k === 'wheat') && !GOODS[k].far && !['bread', 'jars'].includes(k)).map((k) => [k, true])), in: { ...Object.fromEntries(ABROAD.map((k) => [k, true])), bread: true, jars: true, planks: true, bricks: true, wood: true } };
   s.boats.push({ id: s.next++, village: v.id, at: 'home', x: 0, y: 0, dir: 'down', way: [], load: [], waited: 0, dock: false });
   touch();
   tell(dx, dy, `${v.title} is founded. Two families came along on the boat`, 'done');
@@ -145,7 +145,7 @@ function wanted(s, to, good) {
   const there = (OUTSIDE.includes(good) ? to[good] : to.goods[good].n) + (dock?.landed[good]?.n ?? 0) + afloat;
   return Math.max(0, target(to, good) - there);
 }
-const target = (to, good) => (to.place === 'home' ? 160 : OUTSIDE.includes(good) ? 80 : 40);
+const target = (to, good) => (GOODS[good].far ? 24 : to.place === 'home' ? 160 : OUTSIDE.includes(good) ? 80 : 40);
 /** Whatever the other side has least of goes first, the more valuable good if both are short. */
 const rank = (s, to, good) => wanted(s, to, good) / target(to, good) + (GOODS[good]?.price ?? 0) / 100;
 /** The other end of every boat route from this village, with the goods that go there. */

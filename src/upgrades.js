@@ -14,11 +14,17 @@ export const TOOLS = {
     { name: 'By hand', icon: 'icon_hand', does: 'Picks every plant by hand' },
     { name: 'Sickle', icon: 'eq_sickle', coins: 45, does: 'Harvests 40% faster', speed: 0.6 },
     { name: 'Scythe', icon: 'eq_scythe', coins: 160, does: 'Harvests three times as fast', speed: 0.33 }] },
-  cart: { name: 'Carrying', steps: [
-    { name: 'Small cart', icon: 'eq_basket', does: 'Carries 16', load: 16 },
-    { name: 'Hand cart', icon: 'eq_cart', coins: 60, wood: 4, does: 'Carries 30', load: 30 },
-    { name: 'Big cart', icon: 'eq_cart', coins: 200, wood: 12, does: 'Carries 50, a little faster', load: 50, pace: 1.2 }] },
+  // What a farmer carries from the field to the farm.
+  cart: { name: 'Baskets', steps: [
+    { name: 'Basket', icon: 'eq_basket', does: 'Carries 20 from the field to the farm', load: 20 },
+    { name: 'Back basket', icon: 'eq_basket', coins: 40, wood: 2, does: 'Carries 40', load: 40 },
+    { name: 'Large back basket', icon: 'eq_basket', coins: 120, wood: 6, does: 'Carries 80', load: 80 }] },
 };
+/** Carts of a whole village: carriers of the barn and people from the workshops use them. */
+export const CARTS = [
+  { name: 'Small cart', does: 'Carries 16', load: 16 },
+  { name: 'Hand cart', coins: 60, wood: 4, does: 'Carries 30', load: 30 },
+  { name: 'Big cart', coins: 200, wood: 12, does: 'Carries 50, a little faster', load: 50, pace: 1.2 }];
 // level 0 is how it is built. hours: work for one builder.
 // One person runs a workplace. What gets better is what that person can do. speed: share of the usual time.
 const shop = (coins, planks) => [{ does: 'Works at normal speed', speed: 0.5 }, { coins, planks, hours: 6, does: 'Twice as fast', speed: 0.25 }];
@@ -41,8 +47,9 @@ export const WORKS = {
   joiner: { name: 'Joiner\'s workshop', icon: 'joiner', steps: shop(250, 26) },
   drying: { name: 'Drying house', icon: 'drying', steps: shop(200, 22) },
   dock: { name: 'Landing stage', icon: 'dock', steps: [{ does: 'Boats for 40 goods', shelf: 90, load: 34, boat: 40 }, { coins: 420, planks: 50, hours: 10, does: 'Loading crane: boats for 100 goods, twice as much on every cart', shelf: 220, load: 80, boat: 100 }] },
-  farm: { name: 'Farm', icon: 'eq_plot', steps: [{ does: 'Farmers work 2 tiles at a time, plots within 10 tiles', reach: 10, hands: 2 }, { coins: 80, wood: 10, hours: 4, does: 'Farmers work 4 tiles at a time, plots within 13 tiles', reach: 13, hands: 4 }, { coins: 200, wood: 18, hours: 6, does: 'Farmers work 6 tiles at a time, plots within 16 tiles', reach: 16, hands: 6 }] },
-  barn: { name: 'Barn', icon: 'barn', steps: [{ does: 'Room for 120', room: 120, load: 50, pace: 1.3 }, { coins: 110, wood: 18, hours: 7, does: 'Room for 300, bigger and faster carts', room: 300, load: 80, pace: 1.5 }, { coins: 240, planks: 30, hours: 9, does: 'Room for 600, bigger and faster carts', room: 600, load: 120, pace: 1.7 }, { coins: 480, planks: 40, bricks: 24, hours: 12, does: 'Room for 1,000, bigger and faster carts', room: 1000, load: 160, pace: 1.9 }] },
+  tradepost: { name: 'Merchant house', icon: 'tradepost', steps: [{ does: 'Cart for 40 goods', load: 40 }, { coins: 280, planks: 30, hours: 7, does: 'Covered wagon for 90 goods', load: 90 }] },
+  farm: { name: 'Farm', icon: 'eq_plot', steps: [{ does: 'Farmers work 3 tiles at a time, plots within 10 tiles. Room for 100 goods', reach: 10, hands: 3, tiles: 40, more: 6, keep: 100 }, { coins: 80, wood: 10, hours: 4, does: 'Farmers work 6 tiles at a time, plots within 13 tiles. Room for 180 goods', reach: 13, hands: 6, tiles: 50, more: 7.5, keep: 180 }, { coins: 200, wood: 18, hours: 6, does: 'Farmers work 10 tiles at a time, plots within 16 tiles. Room for 300 goods', reach: 16, hands: 10, tiles: 65, more: 9, keep: 300 }] },
+  barn: { name: 'Barn', icon: 'barn', steps: [{ does: 'Room for 180', room: 180, load: 50, pace: 1.3 }, { coins: 110, wood: 18, hours: 7, does: 'Room for 450, bigger and faster carts', room: 450, load: 80, pace: 1.5 }, { coins: 240, planks: 30, hours: 9, does: 'Room for 900, bigger and faster carts', room: 900, load: 120, pace: 1.7 }, { coins: 480, planks: 40, bricks: 24, hours: 12, does: 'Room for 1,500, bigger and faster carts', room: 1500, load: 160, pace: 1.9 }] },
   shop: { name: 'Farm shop', icon: 'shop', steps: [{ does: 'Room for 80 goods', shelf: 80, serves: 1 }, { coins: 160, wood: 16, hours: 6, does: 'Room for 180 goods, 2 customers served at once, more customers', shelf: 180, serves: 2 }, { coins: 480, planks: 40, hours: 10, does: 'Market hall: room for 360 goods, 3 customers served at once, many more customers', serves: 3, shelf: 360 }] },
   well: { name: 'Well', icon: 'well', steps: [{ does: 'Water for homes nearby. Fields within 7 tiles dry out a third more slowly', pump: 7, wet: 2 / 3 }, { coins: 130, wood: 8, hours: 5, does: 'Pump: fields within 12 tiles dry out half as fast', pump: 12, wet: 0.5 }] },
   yard: { name: 'Builders\' yard', icon: 'yard', steps: [{ does: 'Builds at normal speed', pace: 1 }, { coins: 120, wood: 6, hours: 3, does: 'Builds twice as fast', pace: 2 }, { coins: 280, wood: 14, hours: 5, does: 'Builds three times as fast', pace: 3 }] },
@@ -50,5 +57,8 @@ export const WORKS = {
 export const SEEDS = [{ does: 'Normal harvest', more: 1 }, { coins: 110, does: 'A quarter more', more: 1.25 }, { coins: 320, does: 'Half as much again', more: 1.5 }];
 
 export const tool = (b, key) => TOOLS[key].steps[b?.tools?.[key] ?? 0];
+/** How many tiles one farmer of this farm manages without anything left waiting. Measured in play, better tools help a lot. */
+export const manages = (b) => { const { tiles, more } = step(b), t = b.tools ?? {}; return Math.round((tiles + more * ((t.spade ?? 0) + (t.can ?? 0) + (t.sickle ?? 0))) / 5) * 5; };
+export const cartOf = (barn) => CARTS[barn?.tools?.cart ?? 0];
 export const works = (type) => WORKS[type] ?? (BUILDINGS[type]?.fields ? WORKS.farm : null);
 export const step = (b) => works(b.type)?.steps[b.level ?? 0] ?? {};

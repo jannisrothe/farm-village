@@ -74,7 +74,11 @@ function serve(s, v) {
   if (v.merchant) {
     const store = shopOf(s).store, good = sellable.filter((k) => !s.hold[k] && store[k]?.n >= 8).sort((a, b) => store[b].n - store[a].n)[0];
     if (good && !sell(s, v, good, 30 + 25 * (shopOf(s).level ?? 0))) v.cart = { good, n: v.bought[0][1] };
-  } else for (const o of v.list) { const why = sell(s, v, o.good, o.n); if (why && !v.why) { v.why = why; v.want = o.good; } }
+  } else for (const o of v.list) { let why = sell(s, v, o.good, o.n);
+    // What they came for is gone: most people look at what else is on the counter.
+    if (why === 'none') { const store = shopOf(s).store, else_ = sellable.filter((k) => !s.hold[k] && !GOODS[k].meal && store[k]?.n >= 1 && !v.list.some((q) => q.good === k)).sort((a, b) => store[b].n - store[a].n)[0]; if (else_ && !sell(s, v, else_, Math.max(1, Math.round((o.n * GOODS[o.good].price) / GOODS[else_].price)))) why = null; }
+    if (why && !v.why) { v.why = why; v.want = o.good; }
+  }
   if (v.pays) { earn(s, at, v.pays, 'Shop'); s.served++; } else if (!v.merchant) { s.missed++; v.sad = true; (s.why ??= {})[v.why] = (s.why[v.why] ?? 0) + 1; s.name = Math.max(10, s.name - (v.why === 'dear' ? 0.3 : 0.5)); }
 }
 /** Guests of the inn: they eat at the tables, pay and leave. */

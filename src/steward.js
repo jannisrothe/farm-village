@@ -11,7 +11,7 @@ export const PURSE = 100;
 export const stewardOf = (s) => s.people.find((p) => p.steward) ?? null;
 /** Who could become steward: people from townhouses and manors anywhere in the valley, those without other work first. */
 export function applicants(s) {
-  return s.villages.flatMap((v) => v.people.filter((p) => { const b = v.buildings.find((o) => o.id === p.home); return !hired(p) && !p.trek && !p.trip && !p.basket && !p.bag && b && BUILDINGS[b.type].tier >= 3 && familyOf(v, b).length > 1; }).map((p) => ({ p, from: v }))).sort((a, b) => !!a.p.job - !!b.p.job || (b.from === s) - (a.from === s));
+  return s.villages.flatMap((v) => v.people.filter((p) => { const b = v.buildings.find((o) => o.id === p.home); return !hired(p) && !p.trek && !p.haul && !p.trip && !p.basket && !p.bag && b && BUILDINGS[b.type].tier >= 3 && familyOf(v, b).length > 1; }).map((p) => ({ p, from: v }))).sort((a, b) => !!a.p.job - !!b.p.job || (b.from === s) - (a.from === s));
 }
 /** The steward moves into the office. */
 export function appoint(s) {

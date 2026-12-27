@@ -36,7 +36,7 @@ export function canLearn(s, id) {
 }
 export function learn(s, id) { const can = canLearn(s, id); if (can.ok) { s.points -= KNOWLEDGE[id].cost; (s.learned ??= {})[id] = true; } return can; }
 /** Things done for the first time bring knowledge too. */
-export const FIRSTS = { excellent: 'your first excellent harvest', hundred: '100 customers', order: 'your first order', town: 'your first content townhouse', boat: 'your first boat with goods', manor: 'your first content manor' };
+export const FIRSTS = { excellent: 'your first excellent harvest', hundred: '100 customers', order: 'your first order', town: 'your first content townhouse', boat: 'your first boat with goods', manor: 'your first content manor', trade: 'your first trade with another village' };
 export function firstTime(s, id) {
   if ((s.firsts ??= {})[id]) return;
   s.firsts[id] = true; s.points += 2;
@@ -54,7 +54,7 @@ export function newOrders(s) {
     return false;
   });
   if (s.stage < 3 || s.orders.filter((o) => !o.taken).length >= 3) return;
-  const day = Math.round(s.hour / DAY), can = sellable.filter((k) => (CROPS[k] ? open(s, k) : s.made[k]) && !s.orders.some((o) => o.good === k));
+  const day = Math.round(s.hour / DAY), can = sellable.filter((k) => !GOODS[k].far && (CROPS[k] ? open(s, k) : s.made[k]) && !s.orders.some((o) => o.good === k));
   if (!can.length) return;
   const r = (n) => chance(day, s.next, n), good = can[Math.floor(r(90) * can.length)], price = GOODS[good].price;
   const n = Math.max(4, Math.round(((130 + 2.4 * s.trust) * (0.7 + r(91) * 0.8)) / price)), fine = r(92) > 0.6, days = 3 + Math.floor(r(93) * 3);
