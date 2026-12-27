@@ -223,9 +223,16 @@ function use() {
 // ---------- moving and resizing a plot ----------
 const chosen = () => (picked?.kind === 'plot' ? s.plots.find((p) => p.id === picked.ref) : null);
 /** Which part of the selected plot this point is on: a corner or the inside. */
+/** The place in the fence closest to the pointer while a gate is being set. */
+function gateHere(e) {
+  const p = picked?.gate && !tool ? chosen() : null;
+  if (!p) return null;
+  const [x, y] = v.toTile(e.clientX, e.clientY), far = ([a, b, dx, dy]) => Math.hypot(a + 0.5 + dx / 2 - x, b + 0.5 + dy / 2 - y), edge = g.edgesOf(p).sort((a, b) => far(a) - far(b))[0];
+  return far(edge) < 1.6 ? { p, edge, can: g.gateFits(s, p, edge) } : null;
+}
 function grip(e) {
   const p = chosen();
-  if (!p || tool) return null;
+  if (!p || tool || picked.gate) return null;
   for (const [cx, cy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const [sx, sy] = v.toScreen(p.x + cx * p.w, p.y + cy * p.h); if (Math.hypot(sx - e.clientX, sy - e.clientY) < (e.pointerType === 'touch' ? 26 : 16)) return { p, corner: [cx, cy] }; }
   const [x, y] = v.toTile(e.clientX, e.clientY);
   return x >= p.x && y >= p.y && x < p.x + p.w && y < p.y + p.h ? { p, corner: null } : null;
@@ -277,7 +284,11 @@ const end = (e) => {
     if (d.grip) {
       if (edit) { const r = g.changePlot(s, d.grip.p, edit.box); if (!r.ok) say(r.why); else if (r.coins) float(edit.box.x + edit.box.w / 2, edit.box.y, `−${r.coins}`, 'coin'); picked.tile = null; save(); } else pick(e);
     } else if (!d.pan) { if (tool === 'clear') over = under(e); use(); }
-    else if (d.far < 6 && !tool) { if (group) choose(null, null); pick(e); }
+    else if (d.far < 6 && picked?.gate) {
+      const at = gateHere(e);
+      if (!at) picked.gate = false; else if (!at.can.ok) say(at.can.why); else { g.setGate(s, at.p, at.edge); picked.gate = false; say('This is the way in now.'); }
+      holding = false; card(); save();
+    } else if (d.far < 6 && !tool) { if (group) choose(null, null); pick(e); }
   }
   edit = null;
   if (!fingers.size) { drag = null; canvas.style.cursor = tool ? 'crosshair' : 'grab'; if (e.pointerType === 'touch') hover = null; }
@@ -504,6 +515,9 @@ function card() {
     const farm = g.farmOf(s, p), n = (test) => p.cells.filter(test).length;
     out.push(el('h2', `Plot, ${p.w} × ${p.h}`));
     note(`Worked by ${g.nameOf(s, farm)}${g.farmersOf(s, farm).length ? '' : ', which has no farmer'}. Drag it to move it, drag a corner to change its size.`);
+    if (picked.gate) note('Click the place in the fence where people should walk in and out.');
+    pair([picked.gate ? 'Leave it as it is' : 'Move the gate', () => { picked.gate = !picked.gate; }], ...(p.gate && !picked.gate ? [['Find the best place for it', () => g.setGate(s, p)]] : []));
+    if (p.gate && !g.gateFree(s, p)) note('Something stands in front of the gate you chose, so people use another one for now.');
     const grows = n((c) => c.crop && !c.ripe), ripe = n((c) => c.ripe > 0), plan = n((c) => c.plan), bare = n((c) => !c.crop && !c.plan);
     if (plan) rows.push(['To be sown', plan]); if (grows) rows.push(['Growing', grows]); if (ripe) rows.push(['Ripe', ripe]); if (bare) rows.push(['Free for seeds', bare]);
     table();
@@ -639,24 +653,38 @@ function shopPage(out, s) {
     hire.append(icon('icon_hire', 26), here.length ? 'Hire a second seller' : 'Hire a seller'); out.push(hire);
     if (!can.ok) out.push(el('p', `${can.why}.`));
   }
+  /** A list of price rules. k: for this good, or for everything. */
+  const asking = (k, value, price) => {
+    const pick = el('select', '', { ariaLabel: k ? `Price rule for ${small(k)}` : 'Price rule for everything' }), group = (label, list) => { const box = el('optgroup', '', { label }); box.append(...list); return box; }, option = (text, v) => { const o = el('option', text, { value: v }); if (v === value) o.setAttribute('selected', ''); return o; };
+    if (!k) pick.append(option('Set a rule for everything', ''));
+    pick.append(option('Usual price', 'usual')); if (k) pick.append(option('Fixed price', 'fixed'));
+    pick.append(group('Always so many buy', g.ASKS.filter((o) => o.of10).map((o) => option(`${o.of10} of 10 buy`, `of${o.of10}`))), group('Next to the usual price', g.ASKS.filter((o) => o.pct).map((o) => option(`${Math.abs(o.pct)}% ${o.pct < 0 ? 'below' : 'above'} usual`, `pct${o.pct}`))));
+    pick.onchange = again(() => { const v = pick.value; if (v === 'usual') g.askUsual(s, k); else if (v === 'fixed') g.setPrice(s, k, price); else if (v) g.askBy(s, k, v.startsWith('of') ? { of10: +v.slice(2) } : { pct: +v.slice(3) }); });
+    return pick;
+  };
+  out.push(el('p', 'Usual prices move with the season, the quality and how much you sold lately. A rule moves your price along with them. A fixed price stays until you change it.'));
+  const every = el('div', '', { className: 'tabs' }); every.append(asking(null, '')); out.push(every);
   const goods = vil.sellable.filter((k) => !g.GOODS[k].meal), meals = vil.MEALS.filter((k) => s.made[k]);
   for (const k of [...goods, ...meals]) {
     if (k === meals[0]) out.push(el('h3', 'Meals at the inn'), el('p', g.inns(s).length ? 'Guests eat at the tables and pay there. A meal at a table costs more than the food alone.' : 'Build a village inn, and guests will come to eat.'));
     const meal = g.GOODS[k].meal, here = meal ? g.served(s, k) : b.store[k]?.n ?? 0, barn = s.goods[k].n;
     if (here < 1 && barn < 1 && !(g.CROPS[k] ? g.open(s, k) && s.known?.[k] : s.made[k])) continue;
-    const kept = Math.min(barn, vil.reserveOf(s, k)), price = g.priceOf(s, k), of10 = g.buyers(s, k), own = s.prices[k] !== undefined;
+    const kept = Math.min(barn, vil.reserveOf(s, k)), price = g.priceOf(s, k), of10 = g.buyers(s, k), rule = s.asks?.[k], fixed = s.prices[k] !== undefined;
     const row = el('div', '', { className: `row price${s.hold[k] ? ' none' : ''}` }), text = el('div'), set = el('div', '', { className: 'set' });
     text.append(el('strong', g.GOODS[k].name), el('p', `${Math.floor(here)} ${meal ? 'ready at the inn' : 'on the counter'}, ${Math.floor(barn)} in the barn${kept >= 1 ? `, ${Math.ceil(kept)} of them for your families` : ''}`));
     const verdict = el('p'); verdict.append(el('b', s.hold[k] ? 'Not for sale' : of10 >= 10 ? 'Cheap: everyone buys, and takes more' : of10 >= 6 ? `Fair: ${of10} of 10 buy` : of10 >= 1 ? `Dear: ${of10} of 10 buy` : 'Too dear: nobody buys'), ` Usual price ${coins(g.usual(s, k))}`); text.append(verdict);
-    set.append(el('button', '−', { ariaLabel: `Lower the price of ${small(k)}`, onclick: again(() => g.setPrice(s, k, price - g.priceStep(price - 0.01))) }), el('span', coins(price)), el('button', '+', { ariaLabel: `Raise the price of ${small(k)}`, onclick: again(() => g.setPrice(s, k, price + g.priceStep(price))) }));
+    // With a rule the buttons change the rule, otherwise they set a price that stays.
+    const list = rule ? g.ASKS.filter((o) => !!o.of10 === !!rule.of10) : [], now = list.findIndex((o) => o.of10 === rule?.of10 && o.pct === rule?.pct);
+    const turn = (by) => again(() => { if (!rule) g.setPrice(s, k, by < 0 ? price - g.priceStep(price - 0.01) : price + g.priceStep(price)); else if (list[now + by]) g.askBy(s, k, list[now + by]); });
+    set.append(el('button', '−', { ariaLabel: `Lower the price of ${small(k)}`, disabled: !!rule && !list[now - 1], onclick: turn(-1) }), el('span', coins(price)), el('button', '+', { ariaLabel: `Raise the price of ${small(k)}`, disabled: !!rule && !list[now + 1], onclick: turn(1) }));
     const more = el('div', '', { className: 'more' });
-    if (own) more.append(el('button', 'Usual price', { onclick: again(() => g.askUsual(s, k)) }));
+    more.append(asking(k, fixed ? 'fixed' : rule ? (rule.of10 ? `of${rule.of10}` : `pct${rule.pct}`) : 'usual', price));
     more.append(el('button', s.hold[k] ? 'Sell it' : 'Keep it', { onclick: again(() => { s.hold[k] = !s.hold[k]; }) }));
     const side = el('div'); side.append(set, more);
     row.append(icon(`icon_${k}`, 44), text, side); out.push(row);
   }
   const foot = el('div', '', { className: 'tabs foot' });
-  foot.append(el('button', 'Usual price for everything', { onclick: again(() => g.askUsual(s)) }), el('button', 'Improve the shop', { onclick: () => { book = { page: 'upgrades', tab: 'Buildings' }; holding = false; pages(); } }));
+  foot.append(el('button', 'Improve the shop', { onclick: () => { book = { page: 'upgrades', tab: 'Buildings' }; holding = false; pages(); } }));
   out.push(foot);
 }
 /** Orders from other towns. */
@@ -983,7 +1011,8 @@ function frame(now) {
     const kind = s.plants[over.ref], b = over.kind === 'building' ? s.buildings.find((o) => o.id === over.ref) : null;
     over = MARKS[kind] || over.kind === 'boat' ? null : over.kind === 'plant' ? { ...over, colour: '#ff6a4d', text: TREES.includes(kind) ? (s.chop[over.ref] !== undefined ? 'Leave this tree standing' : 'Fell this tree') : `Remove: ${plantName(kind).toLowerCase()}` } : b ? { ...over, colour: '#ff6a4d', text: g.FIXED.includes(b.type) ? `${g.BUILDINGS[b.type].name} stays` : `Remove: ${g.BUILDINGS[b.type].name.toLowerCase()}` } : null;
   }
-  const q = edit ? { tiles: [], text: edit.text, bad: !edit.ok } : drag?.pan || drag?.pinch || drag?.grip ? null : quote();
+  const gate = still && mouse ? gateHere(at) : null;
+  const q = edit ? { tiles: [], text: edit.text, bad: !edit.ok } : drag?.pan || drag?.pinch || drag?.grip ? null : gate ? { tiles: [{ x: gate.edge[0] + gate.edge[2], y: gate.edge[1] + gate.edge[3], ok: gate.can.ok }], text: gate.can.ok ? 'Gate here' : gate.can.why, bad: !gate.can.ok } : quote();
   if (!tool && !drag) canvas.style.cursor = over ? 'pointer' : mouse && grip(at) ? 'move' : 'grab';
   sound.around(s, camera, speed, lookOf(s), dt);
   v.draw(s, dt, lookOf(s), { ghost: q, select: picked, hover: over, edit, layer });

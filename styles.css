@@ -106,7 +106,7 @@ dialog::backdrop { background: rgba(40, 24, 8, .5); }
   #side { top: 112px; right: 10px; gap: 9px; } #side button { min-height: 44px; padding: 6px; justify-content: center; } #side b, #side [data-do=in], #side [data-do=out] { display: none; }
   #menu { right: 66px; top: 112px; } #menu > div { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; } #menu > div button { min-width: 0; justify-content: center; font-size: 18px; }
   #card { top: 112px; left: 10px; width: 226px; max-height: calc(100vh - 340px); }
-  #book { top: 100px; max-height: calc(100vh - 200px); z-index: 2; } #book .row { grid-template-columns: 48px 1fr auto; gap: 8px; } #book .row button { min-width: 84px; }
+  #book { top: 100px; max-height: calc(100vh - 200px); z-index: 2; } #book .row { grid-template-columns: 48px 1fr auto; gap: 8px; } #book .row button { min-width: 84px; } #book .row.price { grid-template-columns: 48px 1fr; } #book .row.price > div:last-child { grid-column: 1 / -1; }
   #goal { bottom: 106px; left: 10px; width: calc(100vw - 236px); padding: 8px 10px; font-size: 13px; } #goal strong { line-height: 1.25; } .open #goal { display: none; } #tip { bottom: 180px; font-size: 14px; width: max-content; }
   .open #tip { bottom: calc(166px + var(--up)); }
   nav { padding: 0 8px; } #groups { gap: 2px; } #groups button { padding: 6px 2px; min-width: 0; width: calc((100vw - 28px) / 6); max-width: 84px; font-size: 11.5px; }

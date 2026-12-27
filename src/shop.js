@@ -29,13 +29,18 @@ export const usual = (s, good, q = (onOffer(s, good)?.n >= 1 ? onOffer(s, good) 
 const LOWEST = 0.1;
 /** How much one click changes a price. Cheap things move in small steps. */
 export const priceStep = (coins) => (coins < 3 ? 0.1 : coins < 8 ? 0.2 : 0.5);
-/** What you ask. Without a price of your own the seller asks the usual one. */
-export const priceOf = (s, good) => s.prices[good] ?? Math.max(LOWEST, Math.floor(usual(s, good) * 10 + 1e-6) / 10);
-/** Back to the usual price, for one good or for all of them. */
-export function askUsual(s, good) { if (good) delete s.prices[good]; else s.prices = {}; }
-export function setPrice(s, good, coins) { s.prices[good] = Math.max(LOWEST, Math.min(GOODS[good].price * 4, Math.round(coins * 10) / 10)); s.priced = true; }
 // The dearest price a customer accepts lies between these shares of the usual one.
 const LEAST = 0.8, MOST = 1.6;
+/** Rules a price can follow: so many of ten customers buy, or a share of the usual price. Cheapest first. */
+export const ASKS = [10, 9, 8, 7, 6, 5, 4, 3].map((of10) => ({ of10, share: MOST - ((of10 - 0.5) / 10) * (MOST - LEAST) })).concat([-30, -20, -10, -5, 5, 10, 20, 30].map((pct) => ({ pct, share: 1 + pct / 100 })));
+const askOf = (o) => o && ASKS.find((a) => a.of10 === o.of10 && a.pct === o.pct);
+/** What you ask: a fixed price of your own, or one that follows the usual price by your rule. Without either the seller asks the usual price. */
+export const priceOf = (s, good) => s.prices[good] ?? Math.max(LOWEST, Math.min(GOODS[good].price * 4, Math.floor(usual(s, good) * (askOf(s.asks?.[good])?.share ?? 1) * 10 + 1e-6) / 10));
+/** Lets the price of one good follow a rule from ASKS, or of everything on sale. */
+export function askBy(s, good, { of10, pct }) { s.asks ??= {}; for (const k of good ? [good] : sellable) { delete s.prices[k]; s.asks[k] = of10 ? { of10 } : { pct }; } s.priced = true; }
+/** Back to the usual price, for one good or for all of them. */
+export function askUsual(s, good) { if (good) { delete s.prices[good]; delete s.asks?.[good]; } else { s.prices = {}; s.asks = {}; } }
+export function setPrice(s, good, coins) { delete s.asks?.[good]; s.prices[good] = Math.max(LOWEST, Math.min(GOODS[good].price * 4, Math.round(coins * 10) / 10)); s.priced = true; }
 /** How many of ten customers would pay your price. */
 export const buyers = (s, good) => Math.round(10 * Math.max(0, Math.min(1, (MOST - priceOf(s, good) / usual(s, good)) / (MOST - LEAST))));
 

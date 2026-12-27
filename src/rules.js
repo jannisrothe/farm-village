@@ -114,6 +114,34 @@ export const touch = () => { changes++; forget(); };
 const navs = new WeakMap();
 // Nobody walks out of the smaller villages, so ways are only looked for in here: left, top, right, bottom.
 const BOX = { delta: [44, 74, 99, H - 1], hills: [94, 0, W - 1, 66], forest: [97, 80, W - 1, H - 1] };
+/** Every place in the fence of a plot where a gate could be: the tile inside and the way out. */
+export function edgesOf(p) {
+  const list = [];
+  for (let x = p.x; x < p.x + p.w; x++) list.push([x, p.y, 0, -1], [x, p.y + p.h - 1, 0, 1]);
+  for (let y = p.y; y < p.y + p.h; y++) list.push([p.x, y, -1, 0], [p.x + p.w - 1, y, 1, 0]);
+  return list;
+}
+// A chosen gate is kept by its side and how far along it is, so it moves with the plot and survives a new size.
+const gateAt = (p, { dx, dy, at }) => (dx ? [dx < 0 ? p.x : p.x + p.w - 1, p.y + Math.min(at, p.h - 1), dx, dy] : [p.x + Math.min(at, p.w - 1), dy < 0 ? p.y : p.y + p.h - 1, dx, dy]);
+/** Whether the gate is where the player wanted it. */
+export const gateFree = (s, p) => { const now = ways(s).gate.get(p.id), [x, y, dx, dy] = gateAt(p, p.gate); return !!now && now.x === x && now.y === y && now.dx === dx && now.dy === dy; };
+/** Whether people could use a gate here. */
+export function gateFits(s, p, [x, y, dx, dy]) {
+  const nav = ways(s), out = cell(x + dx, y + dy), farm = farmOf(s, p);
+  if (out < 0 || s.ground[out] === WATER || nav.walls.has(out) || nav.area.has(out)) return no('Something stands in front of it');
+  if (farm && regions(s, nav)[out] !== regions(s, nav)[cell(...doorOf(farm))]) return no('Nobody can get there');
+  return yes;
+}
+/** Puts the gate of a plot here. Without a place the village looks for the best one again. */
+export function setGate(s, p, edge = null) {
+  if (edge) {
+    const can = gateFits(s, p, edge), [x, y, dx, dy] = edge;
+    if (!can.ok) return can;
+    p.gate = { dx, dy, at: dx ? y - p.y : x - p.x };
+  } else delete p.gate;
+  touch(); regroup(s);
+  return yes;
+}
 /** What stands in the way: walls, fenced plots and their gates. */
 export function ways(s) {
   let nav = navs.get(s);
@@ -134,8 +162,9 @@ export function ways(s) {
       const far = Math.hypot(x + dx - hx, y + dy - hy) + (dx ? 0.5 : 0);
       if (!best || far < best.far) best = { x, y, dx, dy, far, out };
     };
-    for (let x = p.x; x < p.x + p.w; x++) { look(x, p.y, 0, -1); look(x, p.y + p.h - 1, 0, 1); }
-    for (let y = p.y; y < p.y + p.h; y++) { look(p.x, y, -1, 0); look(p.x + p.w - 1, y, 1, 0); }
+    // The place the player chose, as long as it is free.
+    if (p.gate) look(...gateAt(p, p.gate));
+    if (!best) for (const edge of edgesOf(p)) look(...edge);
     if (best) { const i = cell(best.x, best.y); nav.gate.set(p.id, best); nav.gates.add(`${i}>${best.out}`); nav.gates.add(`${best.out}>${i}`); }
   }
   return nav;
