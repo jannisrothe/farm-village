@@ -6,9 +6,10 @@ import { TOOLS, SEEDS, CARTS, tool, cartOf, manages, works, step } from './upgra
 import { guests, sellerWork, shopOf, sellers } from './shop.js';
 import { is, sailing, gateOf, seen, tended, comeBack, freeSpot } from './valley.js';
 import { stewardWork } from './steward.js';
+import { ANIMALS, wild, closeTo, LIVELY, POLLEN } from './nature.js';
 import { knows, during, firstTime, dayInTown } from './town.js';
 import { supplied, advance, bridgeFits, PROJECTS } from './projects.js';
-import { SEASON_DAYS, SEASONS, STAGES, CROPS, GOODS, OUTSIDE, BUILDINGS, DECOR, PATHS, WELL_NEAR, FAMILIES, IMPORTS, HOME_MORE, ROOMS, RIVER_NEAR, CHARACTERS, makesOf, outputOf, riseOf, ABROAD } from './data.js';
+import { SEASON_DAYS, SEASONS, STAGES, CROPS, GOODS, OUTSIDE, BUILDINGS, DECOR, PATHS, WELL_NEAR, FAMILIES, IMPORTS, HOME_MORE, ROOMS, RIVER_NEAR, CHARACTERS, makesOf, outputOf, riseOf, ABROAD, FRUIT } from './data.js';
 import { hauling, away, unpack, trading, marketDay } from './trade.js';
 import { lay, badIn, perish, ageOf } from './fresh.js';
 import { jobWork, finishTrip, tripWay, shopping, finishShopping, newDay, wants, planOrders, orderOf, foremanOf, canLead, lead, tenths, canMoveUp, problems, placesOf, workersOf, candidates, canWork, assign, emptyInto, growsOn, stays, barnTakes, enough } from './village.js';
@@ -896,8 +897,10 @@ function finish(s, p) {
   }
   if (t.type === 'harvest' && c?.ripe > 0) {
     p.bag ??= { good: c.crop, n: 0, q: 0 };
+    // Butterflies from flowers close by make fruit trees and bushes bear more.
+    const pollen = pollenOf(s, plotAt(s, t.x, t.y), c.crop);
     for (const o of along(hands, (o) => o.ripe > 0 && o.crop === c.crop).reverse()) {
-      blend(p.bag, yieldOf(s, o.crop) * seasonOf(s).yields * bounty(o.q), Math.min(100, o.q + (knows(s, 'quality') ? 12 : 0) + (s.wonders?.garden ? 8 : 0)));
+      blend(p.bag, yieldOf(s, o.crop) * pollen * seasonOf(s).yields * bounty(o.q), Math.min(100, o.q + (knows(s, 'quality') ? 12 : 0) + (s.wonders?.garden ? 8 : 0)));
       if (o.q >= 82) firstTime(s, 'excellent');
       o.soil = Math.max(10, o.soil + CROPS[o.crop].soil);
       o.own ??= o.crop;
@@ -1023,7 +1026,8 @@ export function tick(s, dt) {
   if (Math.floor(s.hour / DAY + 1e-9) > before) {
     for (const v of s.villages) { fade(v); newDay(v); thrownAway(v); for (const b of ready(v, 'well')) { b.usedBefore = b.used ?? {}; b.used = {}; } }
     s.yesterday = s.today; s.today = {}; s.soldYesterday = s.soldToday ?? {}; s.soldToday = {}; s.why = {};
-    dayInTown(home); marketDay(home);
+    for (const v of s.villages) pests(v);
+    wildNews(home); dayInTown(home); marketDay(home);
   }
   // Never stuck: a neighbour helps out when the first buildings can't be paid, or with nothing left and nothing growing.
   const lacks = FIRSTS.find((k) => home.buildings.filter((b) => b.type === k || (k === 'hut' && BUILDINGS[b.type].home)).length < (k === 'hut' ? 2 : 1)), short = lacks ? costOf(home, lacks).coins - s.coins : 0;
@@ -1043,6 +1047,34 @@ export function tick(s, dt) {
     }
     for (const p of v.people) if (!p.trek) act(v, p, dt);
   }
+}
+/** How much butterflies near a plot add to its fruit. */
+export const pollenOf = (s, plot, crop) => (FRUIT[crop] && closeTo(s, plot, ['butterfly']).length ? POLLEN : 1);
+/** Who keeps pests off a plot. */
+export const guardsOf = (s, plot) => closeTo(s, plot, ['robin', 'hedgehog']);
+/** The chance a day that pests come to a plot nobody guards. Each kind of guard keeps most of them away. */
+const PESTS = 0.07, GUARD = 0.25;
+/** At most one plot a day in each village. A third of its plants lose quality, so the harvest gets smaller. Not in winter, and not before there is a village. */
+function pests(s) {
+  if (s.stage < 2 || seasonOf(s).id === 'winter') return;
+  const day = Math.round(s.hour / DAY);
+  for (const p of s.plots) {
+    const grow = p.cells.filter((c) => c.crop && !c.ripe);
+    if (grow.length < 6 || underGlass(s, p) || chance(p.id, day, 101) >= PESTS * GUARD ** guardsOf(s, p).length) continue;
+    grow.forEach((c, i) => { if (i % 3 === 0) c.q = Math.max(15, c.q - 35); });
+    p.pests = s.hour;
+    tell(p.x + p.w / 2, p.y, `Pests are eating the ${CROPS[grow[0].crop].name.toLowerCase()} of ${nameOf(s, farmOf(s, p))}. ${guardsOf(s, p).length ? 'Without the animals nearby it would happen more often' : 'A nest box or a log den with bushes close to the field helps'}`, 'done');
+    return;
+  }
+}
+/** Tells once a day which animals came or left, and keeps the score of the day before. */
+function wildNews(s) {
+  const { list, score } = wild(s), here = Object.keys(list).filter((k) => list[k].n > 0), [x, y] = gateOf(s);
+  if (s.beasts) {
+    for (const k of here) if (!s.beasts.includes(k)) tell(x, y, `${ANIMALS[k].name} live in the valley now`, 'done');
+    for (const k of s.beasts) if (!here.includes(k)) tell(x, y, `${ANIMALS[k].name} have left the valley. They like: ${ANIMALS[k].likes.toLowerCase()}`, 'done');
+  }
+  s.beasts = here; s.scores = [...(s.scores ?? []), score].slice(-2);
 }
 /** Tells once a day what went bad. */
 function thrownAway(s) {
@@ -1078,7 +1110,8 @@ function fieldsGrow(s, dt) {
 /** A free home with a well nearby brings a family, as long as there is food for one more. */
 function settlers(s) {
   for (const b of homes(s)) {
-    if (b.family || s.hour - (b.since ?? 0) < 1.5 || !wellNear(s, b.x, b.y) || !foodFor(s)) continue;
+    // Where a lot of animals live, people come half a day sooner.
+    if (b.family || s.hour - (b.since ?? 0) < (wild(s).score >= LIVELY ? 1.5 - DAY / 2 : 1.5) || !wellNear(s, b.x, b.y) || !foodFor(s)) continue;
     const [x, y] = gateOf(s), family = moveIn(s, b, x, y);
     tell(x, y, `The ${family} family arrives${s.villages.length > 1 ? ` in ${s.title}` : ''}. ${familyOf(s, b).length} people are looking for work`, 'done');
   }

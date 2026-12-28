@@ -4,6 +4,7 @@ import { cartOf, step } from './upgrades.js';
 import { CROPS, STAGES, GOODS, OUTSIDE, BUILDINGS, NEEDS, EXTRAS, PRETTY, LODGE_REACH, ABROAD, PINCH, FINER, makesOf, mixOf, outputsOf, partsOf, addsOf, riseOf } from './data.js';
 import { knows } from './town.js';
 import { is, shipments } from './valley.js';
+import { wild, closeTo, BARE } from './nature.js';
 import { lay as pile, ageOf } from './fresh.js';
 import { toSell, traderWork, cartRoom } from './trade.js';
 import { DAY, WORK, book, seasonOf, ready, room, stored, sum, homes, familyOf, cartsOf, nameOf, wellNear, doorOf, besideDoor, plotTiles, ways, grown, hired, go, reach, send, barnFor, tell, slow, sow, livedIn, foodFor, open, takes, underGlass, linkOf, treesOn, freeTiles, troubleOf } from './rules.js';
@@ -497,6 +498,8 @@ export function charm(s, b) {
 export const UNMET = { well: 'water from a well nearby', food: 'food', bread: 'bread', veg: 'two kinds of vegetables', warm: 'firewood', treat: 'soup or jam', clothes: 'clothes', nice: 'prettier surroundings', feast: 'cake or wine', furniture: 'furniture', abroad: 'two goods from other villages' };
 /** What is missing around a home right now, no matter what is in the pantry. */
 export const placeLacks = (s, b) => [(!wellNear(s, b.x, b.y) || b.thirst >= 6) && 'well', BUILDINGS[b.type].tier >= 3 && charm(s, b) < PRETTY && 'nice'].filter(Boolean);
+/** What the animals around a home do for the mood: every kind close by helps a little, and a valley without life saddens everyone. */
+export const wildMood = (s, b) => Math.min(9, 3 * closeTo(s, { x: b.x, y: b.y, ...BUILDINGS[b.type] }).length) - (wild(s).score < BARE ? 10 : 0);
 /** Once a day in every village: families eat and moods change. */
 export function newDay(s) {
   let left = false;
@@ -511,7 +514,7 @@ export function newDay(s) {
     }
     b.unmet = unmet;
     if (!unmet.length || s.hour > (b.grace ?? 0)) {
-      b.mood += (Math.max(0, Math.min(100, 70 + charm(s, b) + (is(s, 'spa') ? 12 : 0) + cheer - unmet.reduce((n, k) => n + (k === 'food' ? 70 : ['treat', 'clothes', 'nice', 'feast', 'furniture', 'abroad'].includes(k) ? 18 : 30), 0))) - b.mood) * 0.4;
+      b.mood += (Math.max(0, Math.min(100, 70 + charm(s, b) + wildMood(s, b) + (is(s, 'spa') ? 12 : 0) + cheer - unmet.reduce((n, k) => n + (k === 'food' ? 70 : ['treat', 'clothes', 'nice', 'feast', 'furniture', 'abroad'].includes(k) ? 18 : 30), 0))) - b.mood) * 0.4;
       b.good = unmet.length ? 0 : b.good + 1;
     }
     b.sad = b.mood < 24 ? b.sad + 1 : 0;
@@ -534,8 +537,8 @@ export function canMoveUp(s, b) {
   if (b.work) return no(b.turn ? 'Being built' : 'The builders are at work here');
   if (home && b.good < daysToRise(s, rise)) return no(`Needs ${daysToRise(s, rise)} good days in a row, now ${b.good}`);
   if (s.coins < rise.coins) return no('Not enough coins');
-  if (s.planks < rise.planks) return no(`Needs ${rise.planks} planks`);
-  if (s.bricks < (rise.bricks ?? 0)) return no(`Needs ${rise.bricks} bricks from a brickworks`);
+  if (s.planks < rise.planks) return no(`Needs ${rise.planks} planks, you have ${Math.floor(s.planks)}`);
+  if (s.bricks < (rise.bricks ?? 0)) return no(`Needs ${rise.bricks} bricks from a brickworks, you have ${Math.floor(s.bricks)}`);
   if (s.goods.glass.n < (rise.glass ?? 0)) return no(`Needs ${rise.glass} glass. A trader buys it in the salt village`);
   return { ok: true };
 }

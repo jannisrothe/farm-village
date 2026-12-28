@@ -2,7 +2,7 @@
 import { W, H, cell, chance, WATER, GRASS, TREES, paved, riverAt, armAt, onWater, regionAt, MARKS, ROAD_Y } from './map.js';
 import { BUILDINGS, DRY, changed, grown, reachOf, seasonOf, ways, outputsOf, sellers, LODGE_REACH, riseOf, seen, treesOn, shapeOf, sizeOf, troubleOf, wellsOf, farmsAt } from './rules.js';
 import { PROJECTS } from './projects.js';
-import { problem, charm, daysToRise, canMoveUp } from './village.js';
+import { problem, charm, canMoveUp } from './village.js';
 import { nature } from './nature.js';
 import { works } from './upgrades.js';
 import { block, BLOCK } from './ground.js';
@@ -556,7 +556,7 @@ export function view(canvas) {
   function signs(s) {
     for (const p of s.plots) { const what = troubleOf(p); if (what) { const [sx, sy] = toScreen(p.x + p.w / 2, p.y + p.h / 2 + Math.sin(time * 2.4 + p.id) * 0.06); tag(what === 'dry' ? 'icon_can' : 'eq_spade', sx, sy, Math.max(13, camera.tile * 0.24)); } }
     for (const b of s.buildings) {
-      const up = riseOf(b.type), rise = up && s.stage >= up.stage && !b.work && (BUILDINGS[b.type].home ? b.good >= daysToRise(s, up) : canMoveUp(s, b).ok), name = rise ? 'eq_up' : problem(s, b)?.icon;
+      const up = riseOf(b.type), rise = up && s.stage >= up.stage && !b.work && canMoveUp(s, b).ok, name = rise ? 'eq_up' : problem(s, b)?.icon;
       if (!name) continue;
       const [, , , h] = places[drawn(b)], [sx, sy] = toScreen(b.x + sizeOf(b).w / 2, b.y + (b.face % 2 ? 3.1 : 2.1) - (h / 64) * 1.02 - 0.3 + Math.sin(time * 2.4 + b.id) * 0.06);
       tag(name, sx, sy, Math.max(13, camera.tile * 0.24));

@@ -97,7 +97,7 @@ export const OUTSIDE = ['wood', 'planks', 'clay', 'bricks'];
 const HUT = 'A family of two moves in. Both can work anywhere';
 const STEWS = [...['Potato', 'Bean', 'Radish'].map((name) => ({ name: `${name} stew`, from: name.toLowerCase(), n: 3, to: 'stew', gives: 4, hours: 0.6 })), { name: 'Stew with pickles', from: 'pickles', n: 2, to: 'stew', gives: 5, hours: 0.6 }];
 const PICKLES = ['Cucumber', 'Cabbage', 'Bean', 'Radish'].map((name) => ({ name: `Pickled ${{ Cucumber: 'cucumbers', Cabbage: 'cabbage', Bean: 'beans', Radish: 'radishes' }[name]}`, from: name.toLowerCase(), n: 3, and: ['jars', 2], to: 'pickles', gives: 2, hours: 0.6 }));
-const FRUIT = { strawberry: 'Strawberry', cherry: 'Cherry', blueberry: 'Blueberry', plum: 'Plum', apple: 'Apple', pear: 'Pear', grape: 'Grape' };
+export const FRUIT = { strawberry: 'Strawberry', cherry: 'Cherry', blueberry: 'Blueberry', plum: 'Plum', apple: 'Apple', pear: 'Pear', grape: 'Grape' };
 const JUICES = Object.entries(FRUIT).map(([from, name]) => ({ name: `${name} juice`, from, n: 3, and: ['jars', 3], to: 'juice', gives: 3, hours: 0.6 }));
 const LEMONADE = { name: 'Lemonade', from: 'lemon', n: 2, and: ['jars', 3], to: 'juice', gives: 3, hours: 0.6 }, GLASS_JARS = { name: 'Glass jars', from: 'glass', n: 1, to: 'jars', gives: 6, hours: 0.5 };
 export const BUILDINGS = {
@@ -201,9 +201,9 @@ export const DECOR = {
   blossom: { name: 'Blossoming tree', coins: 5, nature: true, note: 'Only for show, it bears no fruit. Fruit grows on plots' },
   bush: { name: 'Bush', coins: 3, nature: true },
   berry: { name: 'Berry bush', coins: 6, nature: true, note: 'Rabbits like it' },
-  nestbox: { name: 'Nest box', coins: 10, nature: true, note: 'A robin moves in' },
+  nestbox: { name: 'Nest box', coins: 10, nature: true, note: 'A robin moves in and keeps pests off fields nearby' },
   rack: { name: 'Hay rack', coins: 20, nature: true, note: 'Brings deer if there are enough trees' },
-  den: { name: 'Log den', coins: 14, nature: true, note: 'For hedgehogs, and foxes in pine woods' },
+  den: { name: 'Log den', coins: 14, nature: true, note: 'For hedgehogs, which keep pests off fields nearby, and foxes in pine woods' },
 };
 // Ground people walk on. pace is in path.js.
 export const PATHS = { trail: { name: 'Trail', coins: 1, stage: 0, note: 'Faster than grass. On a trail to the barn, carts carry half more. Where people walk a lot, one appears by itself' }, road: { name: 'Cobbled street', coins: 3, stage: 1, note: 'Carriers bring twice as much to a shop, an inn or a workshop on a street to the barn' } };

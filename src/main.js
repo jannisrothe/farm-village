@@ -4,7 +4,7 @@ import * as vil from './village.js';
 import { goalNow } from './goals.js';
 import { W, cell, paved, TREES, MARKS, placeAt, regionAt } from './map.js';
 import { valleyMap, landAt, neighbourAt } from './atlas.js';
-import { ANIMALS, nature } from './nature.js';
+import { ANIMALS, nature, scoreOf, closeTo, loversOf, LOVERS, LIVELY, BARE } from './nature.js';
 import { works, step } from './upgrades.js';
 import * as sound from './sound.js';
 import { loadArt, icon, view, camera, ZOOMS, lookOf } from './view.js';
@@ -372,6 +372,8 @@ const small = (good) => g.GOODS[good].name.toLowerCase();
 const face = (b) => (b.mood >= 65 ? 'icon_happy' : b.mood >= 40 ? 'icon_ok' : 'icon_sad');
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
 const jobName = (c) => { if (c.type === 'chop') return `Fell a ${PLANT[s.plants[cell(c.x, c.y)]]?.toLowerCase() ?? 'tree'}`; const b = s.buildings.find((o) => o.id === c.id); return b.built < 1 ? g.BUILDINGS[b.type].name : `${b.turn ? `${g.BUILDINGS[b.turn].name} for` : 'Improve:'} ${b.turn ? (b.family ? `the ${b.family} family` : `the ${g.BUILDINGS[b.type].name.toLowerCase()}`) : g.BUILDINGS[b.type].fields ? g.nameOf(s, b) : g.BUILDINGS[b.type].name.toLowerCase()}`; };
+/** Words in a row: a, b and c. */
+const listed = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0]);
 /** How the next one at a workplace is called, by how many are there. */
 const NEXT = ['first', 'second', 'third', 'fourth'];
 /** The limit of a workshop that goes on as long as the barn has room. */
@@ -438,13 +440,15 @@ function card() {
     for (const o of vil.extrasOf(b)) rows.push([o.name, b.had?.includes(o.id) ? 'yes' : 'would be nice']);
     if (g.BUILDINGS[b.type].tier === 4 && s.hour < (s.farFrom ?? 0)) note(`In ${Math.ceil((s.farFrom - s.hour) / 24)} days manors begin to want two different goods from other villages. A merchant house brings them.`);
     const nice = vil.charm(s, b);
+    const beasts = closeTo(s, { x: b.x, y: b.y, ...g.BUILDINGS[b.type] });
+    rows.push(['Animals close by', beasts.length ? listed(beasts.slice(0, 3).map((k) => ANIMALS[k].name.toLowerCase())) : 'none']);
     rows.push(['Surroundings', nice > 9 ? 'lovely' : nice > 1 ? 'pleasant' : nice > -4 ? 'plain' : 'noisy']);
     for (const p of all) { const at = s.buildings.find((o) => o.id === p.job); rows.push([p.name, at ? `${tradeOf(p, at)}${p.trek ? ', away' : ''}` : p.haul ? 'On the way back' : p.trek ? 'Exploring' : 'No work yet']); }
     table();
     const rise = g.RISE[g.BUILDINGS[b.type].tier];
     if (!rise || b.turn || s.stage < rise.stage) return;
     const can = vil.canMoveUp(s, b), name = rise.name.toLowerCase();
-    if (can.ok) pair([`Make it a ${name}: ${priceOf(rise)}`, () => { g.moveUp(s, b); say(`Ordered. The builders take care of it. A ${name} wants ${rise.wants}.`); }]); else note(`${rise.name}: ${can.why[0].toLowerCase()}${can.why.slice(1)}. It will want ${rise.wants}.`);
+    if (can.ok) pair([`Make it a ${name}: ${priceOf(rise)}`, () => { g.moveUp(s, b); say(`Ordered. The builders take care of it. A ${name} wants ${rise.wants}.`); }]); else { out.push(el('button', `Make it a ${name}: ${priceOf(rise)}`, { disabled: true })); note(`Not yet: ${can.why[0].toLowerCase()}${can.why.slice(1)}. A ${name} will want ${rise.wants}.`); }
     note(`A ${name} houses ${g.ROOMS[g.BUILDINGS[b.type].tier + 1]} people, one more than now.`);
   };
   const waiting = (b) => { const q = g.queue(s), i = q.findIndex((c) => c.id === b.id), me = q[i]; if (!me) return; if (me.by) note(`${me.by} is working on it.`); else if (!g.builders(s).length) note('Nobody builds. Hire someone at the builders\' yard.'); else { const ahead = q.slice(0, i).length; note(ahead ? `Waiting: ${count(ahead, 'job')} before this one, ${count(g.builders(s).length, 'builder')}.` : 'A builder is on the way.'); if (ahead) pair(['Do this next', () => g.first(s, b)]); } };
@@ -461,7 +465,8 @@ function card() {
   } else if (picked.kind === 'visitor') {
     const p = picked.ref;
     if (!s.visitors.includes(p)) return done();
-    out.push(el('h2', GUEST[p.who]));
+    out.push(el('h2', p.nature ? 'A nature lover' : GUEST[p.who]));
+    if (p.nature) note('Came to see the wild animals, and pays a quarter more than your price.');
     const things = (list) => list.map(([k, n]) => `${n} ${small(k)}`).join(' and ');
     if (p.order) note(`Fetches the order for ${p.order.town} and pays at your shop.`);
     else if (p.inn && p.phase === 'eat') note(`Eats ${things(p.bought)} at the inn.`);
@@ -593,6 +598,10 @@ function card() {
     const held = [...new Set(p.cells.filter((c) => c.ripe > 0 && vil.stays(s, c.crop, farm)).map((c) => c.crop))], waits = Math.floor(Math.max(0, ...p.cells.map((c) => (c.due === undefined ? 0 : s.hour - c.due))));
     if (held.length) note(held.some((k) => vil.barnTakes(s, k)) ? `${g.nameOf(s, farm)} is full, so ${held.map(small).join(' and ')} wait in the field until carriers of the barn have fetched some.` : `Barn and farm have enough ${held.map(small).join(' and ')}, so they wait in the field. You can raise the limit under Stock, Limits for each crop.`);
     if (waits >= 24) out.push(el('p', `Work here has been waiting for ${waits} hours. ${g.nameOf(s, farm)} needs ${g.farmersOf(s, farm).length ? 'more hands, better tools or fewer fields' : 'a farmer'}.`, { className: 'bad' }));
+    const guards = g.guardsOf(s, p);
+    rows.push(['Keep pests away', guards.length ? listed(guards.map((k) => ANIMALS[k].name.toLowerCase())) : 'nobody']);
+    if (p.cells.some((c) => g.pollenOf(s, p, c.crop) > 1)) rows.push(['Butterflies close by', '20% more fruit']);
+    if (s.hour - (p.pests ?? -99) < 48) { table(); out.push(el('p', `Pests were here. A third of the plants lost quality. ${guards.length < 2 ? 'Robins from a nest box and hedgehogs from a log den with bushes keep most of them away.' : ''}`, { className: 'bad' })); }
     // Farmers find their work themselves. These buttons put this plot first.
     const todo = g.workOn(s, p), sent = g.sentTo(s, p), WORKS = { harvest: 'Harvest', water: 'Water', sow: 'Sow' }, kinds = Object.keys(WORKS).filter((k) => todo[k]);
     if (g.farmersOf(s, farm).length && (kinds.length || sent.length)) {
@@ -703,15 +712,19 @@ function pages() {
       for (const u of g.upgrades(s).filter((o) => o.group === 'Seeds')) out.push(upgrade(u, 48, () => pages()));
     }
   } else {
-    out.push(el('p', 'Nobody owns these animals. They come when they find a place they like, and leave when it is gone. The more kinds live here, the more customers visit.'));
-    const now = nature(s);
+    out.push(el('p', 'Nobody owns these animals. They come when they find a place they like, and leave when it is gone. Felled woods and flowers you build over lower the score, new ones raise it once they have grown.'));
+    const now = nature(s), score = scoreOf(now), was = s.scores?.at(-1), facts = el('dl'), plots = s.plots.length, safe = s.plots.filter((p) => g.guardsOf(s, p).length).length, more = LOVERS.findLast(([from]) => score < from);
+    const m = el('div', '', { className: 'meter' }), i = el('i'); i.style.width = `${score}%`; m.append(i);
+    out.push(el('h3', `Wildlife score: ${score} of 100`), m);
+    for (const [k, v] of [['Since yesterday', was === undefined || was === score ? 'no change' : `${score > was ? '+' : '−'}${Math.abs(score - was)}`], ['Nature lovers, who pay a quarter more', loversOf(score) ? `${loversOf(score)} a day` : 'none'], ['More customers of every kind', `+${Math.round(score * 0.4)}%`], ['New families', score >= LIVELY ? 'come half a day sooner' : `sooner from ${LIVELY} points`], [`Fields in ${s.title} safe from most pests`, `${safe} of ${plots}`]]) facts.append(el('dt', k), el('dd', v));
+    out.push(facts, el('p', `${more ? `From ${more[0]} points ${more[1]} nature lovers come every day. ` : ''}Families are happier with animals close to their home.${score < BARE ? ' So little lives here now that everybody is a little sad.' : ''} Robins and hedgehogs keep pests off fields close by, and butterflies bring 20% more fruit.`));
     for (const [k, a] of Object.entries(ANIMALS)) {
       const n = now[k].n, row = el('div', '', { className: `row${n ? '' : ' none'}` }), text = el('div');
       text.append(el('strong', a.name), el('p', `Like: ${a.likes.toLowerCase()}`));
-      row.append(icon(BEAST[k], 44), text, el('span', n, { className: 'count' }));
+      row.append(icon(BEAST[k], 44), text, el('span', `${n} of ${a.max}`, { className: 'count' }));
       out.push(row);
     }
-    out.push(el('button', 'Plant something', { onclick: () => choose('grove', 'decor') }));
+    out.push(el('button', 'Plant something', { onclick: () => choose('grove', 'decor') }), el('button', 'Something for animals', { onclick: () => { tabs.decor = 'For animals'; choose(null, 'decor'); } }));
   }
   fill(box, out);
 }

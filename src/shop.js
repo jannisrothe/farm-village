@@ -1,7 +1,7 @@
 // Where coins come in: the farm shop, and the inn for hot meals. Sellers, customers and the prices you set.
 import { W, HOME_W, chance, roadAt } from './map.js';
 import { step } from './upgrades.js';
-import { species } from './nature.js';
+import { wild, loversOf } from './nature.js';
 import { GOODS, BUILDINGS } from './data.js';
 import { DAY, seasonOf, worth, sum, stored, room, doorOf, go, reach, walk, earn, contentHomes, capital, all } from './rules.js';
 import { sellable, workersOf, MEALS } from './village.js';
@@ -45,7 +45,7 @@ export function setPrice(s, good, coins) { delete s.asks?.[good]; s.prices[good]
 export const buyers = (s, good) => Math.round(10 * Math.max(0, Math.min(1, (MOST - priceOf(s, good) / usual(s, good)) / (MOST - LEAST))));
 
 /** Hours between two customers. A good name, a bigger shop and a lively valley bring more. */
-export const between = (s) => (1.55 - s.name / 140) / ((1 + 0.45 * (shopOf(s).level ?? 0) + 0.04 * species(s) + 0.12 * s.stage + 0.12 * wonders(s) + (s.wonders?.greatbridge ? 0.12 : 0) + 0.03 * all(s, (v) => contentHomes(v, 2)) + 0.05 * all(s, (v) => contentHomes(v, 3)) + 0.08 * all(s, (v) => contentHomes(v, 4))) * seasonOf(s).come * (knows(s, 'fame') ? 1.25 : 1) * (during(s, 'crowd') ? 2 : 1) * (s.villages.some((v) => tended(v, 'bath').length) ? 1.25 : 1));
+export const between = (s) => (1.55 - s.name / 140) / ((1 + 0.45 * (shopOf(s).level ?? 0) + 0.004 * wild(s).score + 0.12 * s.stage + 0.12 * wonders(s) + (s.wonders?.greatbridge ? 0.12 : 0) + 0.03 * all(s, (v) => contentHomes(v, 2)) + 0.05 * all(s, (v) => contentHomes(v, 3)) + 0.08 * all(s, (v) => contentHomes(v, 4))) * seasonOf(s).come * (knows(s, 'fame') ? 1.25 : 1) * (during(s, 'crowd') ? 2 : 1) * (s.villages.some((v) => tended(v, 'bath').length) ? 1.25 : 1));
 
 /** Someone comes to the shop or an inn. They stand side by side. */
 export function visit(s, who, more, to = shopOf(s)) {
@@ -62,7 +62,7 @@ function sell(s, v, good, most, pile = shopOf(s).store[good]) {
   if (price > fair * v.limit) return 'dear';
   const n = Math.min(Math.max(1, Math.round(most * (price < fair ? 1.25 : 1))), Math.floor(pile.n));
   pile.n -= n; v.got ??= good; (v.bought ??= []).push([good, n]);
-  v.pays = (v.pays ?? 0) + n * price;
+  v.pays = (v.pays ?? 0) + n * price * (v.nature ? TIP : 1);
   s.name = Math.min(100, s.name + (pile.q - 50) / 60);
   (s.soldToday ??= {})[good] = (s.soldToday[good] ?? 0) + n;
   sold(s, good, n);
@@ -108,6 +108,20 @@ function hungry(s, dt, day) {
   const { b, good } = list[Math.floor(chance(s.guest, day, 85) * list.length)];
   visit(s, chance(s.guest, day, 86) < 0.5 ? 'visitor1' : 'visitor2', { inn: b.id, list: [{ good, n: 1 + Math.floor(chance(s.guest, day, 87) * 3) }], limit: LEAST + chance(s.guest, day, 88) * (MOST - LEAST) }, b);
 }
+/** People who come for the animals pay a quarter more. */
+const TIP = 1.25;
+function natureLovers(s, dt, day, known) {
+  const n = loversOf(wild(s).score);
+  if (!n) return;
+  s.loverWait = (s.loverWait ?? 6) - dt;
+  if (s.loverWait > 0) return;
+  s.loverWait = (DAY / n) * (0.7 + chance(s.guest, day, 90) * 0.6);
+  const who = chance(s.guest, day, 91) < 0.5 ? 'visitor1' : 'visitor2', store = shopOf(s).store;
+  const meals = inns(s).filter((b) => workersOf(capital(s), b).length).flatMap((b) => MEALS.filter((k) => !s.hold[k] && (b.table?.[k]?.n ?? 0) >= 6).map((good) => ({ b, good })));
+  if (meals.length && chance(s.guest, day, 92) < 0.5) { const { b, good } = meals[s.guest % meals.length]; visit(s, who, { nature: true, inn: b.id, list: [{ good, n: 3 }], limit: MOST }, b); return; }
+  const list = known.filter((k) => store[k]?.n >= 1).sort((a, b) => store[b].n - store[a].n).slice(0, 2).map((good) => ({ good, n: Math.max(1, Math.min(16, Math.round((20 * (1 + 0.4 * s.stage)) / GOODS[good].price))) }));
+  if (list.length) visit(s, who, { nature: true, list, limit: MOST });
+}
 export function guests(s, dt) {
   const shop = shopOf(s), day = Math.floor(s.hour / DAY + 1e-9);
   // Word gets around: people come for what they have seen on the counter before.
@@ -126,6 +140,7 @@ export function guests(s, dt) {
   }
   if (known.length && s.hour % DAY >= 12 && s.lastMerchant !== day) { s.lastMerchant = day; visit(s, 'merchant', { merchant: true, limit: 1.05, cart: { n: 0 } }); }
   hungry(s, dt, day);
+  natureLovers(s, dt, day, known);
   const free = sellers(s).filter((p) => p.counter).length * (step(shop).serves ?? 1);
   let busy = 0;
   for (const v of s.visitors) {

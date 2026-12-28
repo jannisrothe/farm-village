@@ -17,11 +17,32 @@ export const ANIMALS = {
 };
 const KINDS = [...TREES, 'daisies', 'pink', 'blue', 'bush', 'fern', 'berry', 'nestbox', 'rack', 'den', 'pond'];
 
+/** From 0 to 1. More places than animals need still count a little, so that a felled wood always shows in the score. */
+const plenty = (full) => (full <= 1 ? 0.8 * full : 0.8 + 0.2 * Math.min(1, (full - 1) / 1.5));
 /** For every kind of animal: how many live here and where they like to be. */
 export function nature(s) {
   const n = Object.fromEntries(KINDS.map((k) => [k, 0])), spots = {};
   for (const [i, kind] of Object.entries(s.plants)) if (kind in n && !s.young[i] && seen(s, i % W, Math.floor(i / W))) { n[kind]++; (spots[kind] ??= []).push([i % W, Math.floor(i / W)]); }
   for (const v of s.villages) for (const b of v.buildings) if (b.type === 'pond' && b.built >= 1) { n.pond++; (spots.pond ??= []).push([b.x + 0.5, b.y + 0.6]); }
-  return Object.fromEntries(Object.entries(ANIMALS).map(([k, a]) => [k, { n: Math.min(a.max, Math.floor(a.count(n))), spots: a.at.flatMap((t) => spots[t] ?? []) }]));
+  return Object.fromEntries(Object.entries(ANIMALS).map(([k, a]) => [k, { n: Math.min(a.max, Math.floor(a.count(n))), share: plenty(a.count(n) / a.max), spots: a.at.flatMap((t) => spots[t] ?? []) }]));
 }
-export const species = (s) => Object.values(nature(s)).filter((a) => a.n > 0).length;
+/** The wildlife score, 0 to 100: half for how many kinds live here, half for how many animals there is room for. Every felled tree counts. */
+export function scoreOf(list) { const all = Object.values(list); return Math.round((50 * all.filter((a) => a.n > 0).length) / all.length + (50 * all.reduce((n, a) => n + a.share, 0)) / all.length); }
+let last = {};
+/** The same for the rules, counted anew four times an hour. */
+export function wild(s) {
+  const at = Math.floor(s.hour * 4);
+  if (last.plants !== s.plants || last.at !== at) { const list = nature(s); last = { plants: s.plants, at, list, score: scoreOf(list) }; }
+  return last;
+}
+/** How far animals go from the place they like, in tiles. */
+export const ROAM = 7;
+/** The kinds of animals that live close to a home or a plot. */
+export const closeTo = (s, { x, y, w, h }, kinds = Object.keys(ANIMALS)) => { const { list } = wild(s); return kinds.filter((k) => list[k].n > 0 && list[k].spots.some(([a, b]) => Math.hypot(Math.max(x - a, 0, a - x - w + 1), Math.max(y - b, 0, b - y - h + 1)) <= ROAM)); };
+/** Nature lovers who come in a day, by the score. */
+export const LOVERS = [[75, 4], [50, 2], [25, 1]];
+export const loversOf = (score) => LOVERS.find(([from]) => score >= from)?.[1] ?? 0;
+/** From this score on new families come sooner, and below the other one nobody likes it here. */
+export const LIVELY = 50, BARE = 25;
+/** What butterflies add to a fruit harvest. */
+export const POLLEN = 1.2;
