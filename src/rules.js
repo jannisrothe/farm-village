@@ -338,7 +338,10 @@ export function cutsOff(s, { x, y, w, h }, own = null, door = null) {
   if (free.filter((o, n) => o && !free[(n + 1) % free.length]).length < 2) return null;
   const closed = open.slice();
   for (let b = y; b < y + h; b++) for (let a = x; a < x + w; a++) if (cell(a, b) >= 0) closed[cell(a, b)] = 0;
-  // Doors that hung together before have to do so after. The side with the most of them stays the village, the rest is cut off.
+  return splits(spots, before, closed);
+}
+/** Doors that hung together before have to do so after. The side with the most of them stays the village, the rest is cut off. */
+function splits(spots, before, closed) {
   const after = parts(closed, spots), groups = new Map();
   for (const spot of spots) {
     if (after[spot.i] < 0) continue;
@@ -349,6 +352,18 @@ export function cutsOff(s, { x, y, w, h }, own = null, door = null) {
   }
   for (const sides of groups.values()) if (sides.size > 1) return [...sides.values()].sort((p, q) => p.length - q.length)[0][0];
   return null;
+}
+/** Of many tiles for something solid, those that together leave every door and gate within reach. */
+function harmless(s, tiles) {
+  const nav = ways(s), open = openGround(s, nav, null), spots = [...s.buildings.map((b) => cell(...doorOf(b))), ...s.plots.filter((p) => nav.gate.has(p.id)).map((p) => nav.gate.get(p.id).out)].filter((i) => i >= 0 && open[i]).map((i) => ({ i })), before = parts(open, spots), closed = open.slice(), out = [];
+  const add = (list) => {
+    const old = list.map(([x, y]) => closed[cell(x, y)]); for (const [x, y] of list) closed[cell(x, y)] = 0;
+    if (!spots.some(({ i }) => !closed[i]) && !splits(spots, before, closed)) return out.push(...list);
+    list.forEach(([x, y], n) => { closed[cell(x, y)] = old[n]; });
+    if (list.length > 1) { const half = list.length >> 1; add(list.slice(0, half)); add(list.slice(half)); }
+  };
+  if (tiles.length) add(tiles);
+  return out;
 }
 const blocks = (s, box, own, door) => { const cut = cutsOff(s, box, own, door); return cut && no(cut.lost ? 'Nobody can get there' : cut.b ? `That blocks the way to the ${BUILDINGS[cut.b.type].name.toLowerCase()}` : 'That blocks the way to a plot'); };
 
@@ -578,11 +593,14 @@ export function farmName(s) { const used = s.villages.flatMap((v) => v.buildings
 export function grove(s, tiles) {
   return tiles.filter(([x, y]) => (x + y * 2) % 3 === 0 && fits(s, 'oak', x, y).ok).map(([x, y]) => [x, y, ['oak', 'beech', 'pine', 'birch', 'beech', 'pine'][Math.floor(chance(x, y, 60) * 6)]]);
 }
-export function plantGrove(s, tiles) {
-  let n = 0;
-  for (const [x, y, kind] of grove(s, tiles)) { if (s.coins < GROVE_COST) break; book(s, 'Building', -GROVE_COST); s.plants[cell(x, y)] = kind; s.young[cell(x, y)] = s.hour; n++; }
-  if (n) { touch(); regroup(s); }
-  return { n, coins: n * GROVE_COST };
+export const plantGrove = (s, tiles) => plantMany(s, grove(s, tiles), GROVE_COST);
+/** Plants the same thing on many tiles at once, wherever it fits. */
+export const plantArea = (s, what, tiles) => (open(s, what) ? plantMany(s, tiles.filter(([x, y]) => fits(s, what, x, y).ok).map(([x, y]) => [x, y, what]), DECOR[what].coins) : { n: 0, coins: 0 });
+function plantMany(s, list, price) {
+  const able = list.slice(0, Math.floor(s.coins / price)), done = able.length && flat(able[0][2]) ? able : harmless(s, able), n = done.length;
+  for (const [x, y, kind] of done) { s.plants[cell(x, y)] = kind; if (TREES.includes(kind)) s.young[cell(x, y)] = s.hour; }
+  if (n) { book(s, 'Building', -n * price); touch(); regroup(s); }
+  return { n, coins: n * price };
 }
 /** How grown a tree is, from 0 to 1. */
 export const grown = (s, i) => (s.young[i] === undefined ? 1 : Math.min(1, (s.hour - s.young[i]) / GROWN));

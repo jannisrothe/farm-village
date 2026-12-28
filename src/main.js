@@ -141,9 +141,12 @@ function tilesOf(a, b) {
     if (flat) { across(); down(); } else { down(); across(); }
     return [...out, b];
   }
-  if (g.DECOR[tool]) return [b];
+  const area = g.DECOR[tool]?.area;
+  if (g.DECOR[tool] && !area) return [b];
   const out = [];
-  for (let y = Math.min(a[1], b[1]); y <= Math.max(a[1], b[1]); y++) for (let x = Math.min(a[0], b[0]); x <= Math.max(a[0], b[0]); x++) out.push([x, y]);
+  // Bushes and trees keep some room between them, so that people get through. The pattern starts where the drag did.
+  const here = (x, y) => (area === 2 ? !(x % 2) && !(y % 2) : area === 3 ? (x + 2 * y) % 3 === 0 : true);
+  for (let y = Math.min(a[1], b[1]); y <= Math.max(a[1], b[1]); y++) for (let x = Math.min(a[0], b[0]); x <= Math.max(a[0], b[0]); x++) if (here(x - a[0], y - a[1])) out.push([x, y]);
   return out.slice(0, 600);
 }
 /** The great bridge always lies straight across the river. */
@@ -187,7 +190,7 @@ function quote() {
   }
   let n = 0, why = '';
   const list = tiles.map(([x, y]) => { const can = g.fits(s, tool, x, y), ok = can.ok && (n + 1) * price <= s.coins; if (ok) n++; else why = can.ok ? 'Not enough coins' : can.why; return { x, y, ok }; });
-  return { tiles: list, what: tool, sprite: g.PATHS[tool] ? null : tool, bad: !n, doors: g.PATHS[tool] ? doors(new Set(list.filter((t) => t.ok).map((t) => cell(t.x, t.y))), tool === 'trail') : null, text: n ? `${n * price} coins` : why };
+  return { tiles: list, what: tool, sprite: g.PATHS[tool] ? null : tool, bad: !n, doors: g.PATHS[tool] ? doors(new Set(list.filter((t) => t.ok).map((t) => cell(t.x, t.y))), tool === 'trail') : null, text: !n ? why : !g.DECOR[tool]?.area ? `${n * price} coins` : tiles.length > 1 ? `${n} of them, ${n * price} coins` : `${price} coins${drag ? '' : '. Drag to plant a whole area'}` };
 }
 /** Who fells the trees you mark. */
 const fellers = () => (g.hasLodge(s) ? s.people.filter((p) => s.buildings.find((b) => b.id === p.job)?.type === 'lodge') : g.builders(s));
@@ -221,6 +224,9 @@ function use() {
       for (const [x, y] of list) g.clear(s, x, y);
       say(trees ? `${count(trees, 'tree')} marked. ${fellers().length ? `${crew()} will fell them one by one.` : noCrew().replace(' it ', ' them ')}` : list.length ? 'Cleared.' : 'Nothing to clear there.');
     }
+  } else if (g.DECOR[tool]?.area && tiles.length > 1) {
+    const { n, coins } = g.plantArea(s, tool, tiles);
+    if (n) { spend(coins, tiles[Math.floor(tiles.length / 2)]); say(`${n} planted.`); } else say(quote()?.text);
   } else {
     let spent = 0, why = null;
     for (const [x, y] of tiles) { const r = g.place(s, tool, x, y); if (r.ok) spent += r.coins; else why = r.why; }

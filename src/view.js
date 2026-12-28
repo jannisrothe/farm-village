@@ -59,7 +59,7 @@ function silhouette(name, [ox, oy, w, h], colour) {
   return shapes.get(key);
 }
 
-// The posts of a gate: the post of the fence, twice as long. One of them carries a small wooden sign on its outer side.
+// The posts of a gate: the post of the fence, twice as long. One of them carries a small wooden sign, drawn by itself.
 const GATE = { w: 78, h: 104, post: 60 }, posts = new Map();
 function gatePost(sign, snowy) {
   const key = `${sign},${snowy}`;
@@ -74,6 +74,7 @@ function gatePost(sign, snowy) {
       box('#4f7d2f', 20, top + 11, 2, 10); box('#6ea53d', 15, top + 7, 5, 4); box('#6ea53d', 22, top + 5, 5, 4); box('#4f7d2f', 17, top + 10, 3, 2); box('#4f7d2f', 22, top + 8, 3, 2);
       for (const [x, y, n] of [[32, 8, 9], [43, 8, 11], [32, 16, 13], [47, 16, 5]]) box('#6b3a17', x, top + y, n, 3);
       if (snowy) { box('#f4f7f8', 16, top - 3, 44, 4); box('#c3d2dc', 16, top + 1, 44, 1); }
+      posts.set(key, canvas); return canvas;
     }
     // Top and foot as they are, the wood between them repeated, every other time upside down so that no seam shows.
     for (let y = 17, turn = false; y < GATE.h - 5; y += 31, turn = !turn) {
@@ -460,15 +461,17 @@ export function view(canvas) {
   }
 
   // ---------- plots ----------
-  /** The way into a plot: a gap between two long posts, one with a sign. point: an arrow as well. */
+  /** The way into a plot: a gap between two long posts, one with a sign that points inwards. point: an arrow as well. */
   function wayIn(gate, put, point) {
     const { x, y, dx, dy } = gate, t = camera.tile, ex = x + (dx > 0 ? 1 : 0), ey = y + (dy > 0 ? 1 : 0), ends = dx ? [[ex, y], [ex, y + 1]] : [[x, ey], [x + 1, ey]];
-    ends.forEach(([px, py], n) => put(py + 0.12, () => {
-      // The sign hangs on the left post, or on the front one when the opening is at a side, and always stands off to the outside.
-      const sign = n === (dx ? 1 : 0), k = (t / 64) * 0.85, [sx, sy] = toScreen(px, py + 0.1);
-      c.save(); c.translate(Math.round(sx * dpr) / dpr, Math.round((sy - GATE.h * k) * dpr) / dpr); if (dx > 0) c.scale(-1, 1);
+    // The sign hangs on the left post and reaches into the gap, or on the front one into the plot when the opening is at a side. Plants in the rows in front don't hide it.
+    const part = (sign, [px, py], front) => put(py + front, () => {
+      const k = (t / 64) * 0.85, [sx, sy] = toScreen(px, py + 0.1);
+      c.save(); c.translate(Math.round(sx * dpr) / dpr, Math.round((sy - GATE.h * k) * dpr) / dpr); if (sign && dx <= 0) c.scale(-1, 1);
       c.drawImage(gatePost(sign, !!white), -(GATE.post + 9) * k, 0, GATE.w * k, GATE.h * k); c.restore();
-    }));
+    });
+    for (const end of ends) part(false, end, 0.12);
+    part(true, ends[dx ? 1 : 0], 2.1);
     if (!point) return;
     put(H * 2, () => {
       const far = 0.75 + Math.sin(time * 4) * 0.1, [sx, sy] = dx ? toScreen(ex + dx * far, y + 0.5) : toScreen(x + 0.5, ey + dy * far), k = 0.3 * t;
