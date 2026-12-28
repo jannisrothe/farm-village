@@ -6,7 +6,7 @@ import { knows } from './town.js';
 import { is, shipments } from './valley.js';
 import { lay as pile, ageOf } from './fresh.js';
 import { toSell, traderWork, cartRoom } from './trade.js';
-import { DAY, WORK, seasonOf, ready, room, stored, sum, homes, familyOf, cartsOf, nameOf, wellNear, doorOf, besideDoor, plotTiles, ways, grown, hired, go, reach, send, barnFor, tell, slow, sow, livedIn, foodFor, open, takes, underGlass, linkOf, treesOn, freeTiles, troubleOf } from './rules.js';
+import { DAY, WORK, book, seasonOf, ready, room, stored, sum, homes, familyOf, cartsOf, nameOf, wellNear, doorOf, besideDoor, plotTiles, ways, grown, hired, go, reach, send, barnFor, tell, slow, sow, livedIn, foodFor, open, takes, underGlass, linkOf, treesOn, freeTiles, troubleOf } from './rules.js';
 
 export const sellable = Object.keys(GOODS).filter((k) => GOODS[k].sell);
 /** Meals are served at the inn, everything else is sold at the farm shop. */
@@ -118,7 +118,7 @@ export function candidates(s, b) {
 export function assign(s, p, b) {
   if (b && workersOf(s, b).length >= placesOf(s, b)) return no('Every place is taken');
   if (b && !canWork(s, p, b)) return no('Only people from cottages can do this');
-  p.job = b?.id ?? null; p.idle = null; delete p.lead; delete p.can; p.pause = 0; p.counter = false;
+  p.job = b?.id ?? null; p.idle = null; delete p.lead; delete p.sent; delete p.last; delete p.can; p.pause = 0; p.counter = false;
   if (b) { p.inside = false; p.rest = 0; }
   if (p.task && !p.trip && !p.haul && !p.basket && !p.bag && p.task.type !== 'sleep') { p.task = null; p.way = []; }
   return { ok: true };
@@ -144,16 +144,20 @@ export function hire(s, b) {
 }
 /** A farm can have a foreman besides its farmers. Anyone can do that. */
 export const foremanOf = (s, farm) => s.people.find((p) => p.lead && p.job === farm);
-export function canLead(s, b) {
+export function canLead(s, b, free = false) {
   if (s.stage < LEAD) return no('Foremen come with the village stage');
   if (foremanOf(s, b.id)) return no('This farm has a foreman');
   const [p] = s.people.filter((q) => !hired(q) && !q.job && !q.trek && !q.haul).map((q) => ({ q, home: byId(s, q.home) })).sort((x, y) => BUILDINGS[x.home.type].tier - BUILDINGS[y.home.type].tier || Math.hypot(x.home.x - b.x, x.home.y - b.y) - Math.hypot(y.home.x - b.x, y.home.y - b.y)).map(({ q }) => q);
-  return p ? { ok: true, p } : no('Nobody is free. Build another home, improve one, or let someone go elsewhere');
+  if (!p) return no('Nobody is free. Build another home, improve one, or let someone go elsewhere');
+  return !free && s.coins < LEAD_COINS ? no(`A foreman costs ${LEAD_COINS} coins`) : { ok: true, p };
 }
-/** Hires a foreman for a farm. */
-export function lead(s, b) {
-  const can = canLead(s, b);
+/** What a foreman costs, once. */
+export const LEAD_COINS = 120;
+/** Hires a foreman for a farm. free: one who was at work in an older game. */
+export function lead(s, b, free = false) {
+  const can = canLead(s, b, free);
   if (!can.ok) return can;
+  if (!free) book(s, 'Foremen', -LEAD_COINS);
   assign(s, can.p, null);
   Object.assign(can.p, { job: b.id, lead: true, inside: false, rest: 0 });
   return can;
@@ -540,13 +544,18 @@ export function cook(s, b, n) {
   if ((b.recipe ?? 0) === n) return;
   emptyInto(s, b); b.recipe = n; delete b.mix; delete b.did;
 }
-/** More or less of one product. by: 1 or -1. The last one always stays. */
-export const MOST = 5;
+/** Shares in tenths, all together 10. Everything that is made gets at least one. */
+export function tenths(mix) {
+  const list = Object.entries(mix).filter(([, k]) => k > 0), all = list.reduce((n, [, k]) => n + k, 0), out = Object.fromEntries(list.map(([n, k]) => [n, Math.max(1, Math.round((10 * k) / all))]));
+  for (let left = 10 - Object.values(out).reduce((n, k) => n + k, 0); left; left -= Math.sign(left)) out[Object.keys(out).sort((x, y) => out[y] - out[x])[0]] += Math.sign(left);
+  return out;
+}
+/** A tenth more or less of one product. by: 1 or -1. The largest of the others gives or takes it, and the last product always stays. */
 export function mixIn(s, b, n, by) {
-  const mix = { ...(b.mix ?? { [b.recipe ?? 0]: 1 }) }, now = mix[n] ?? 0;
-  if (now + by < 0 || now + by > MOST || (now + by === 0 && Object.keys(mix).length < 2)) return;
-  mix[n] = now + by;
-  if (!mix[n]) { delete mix[n]; emptyInto(s, b); }
+  const mix = tenths(b.mix ?? { [b.recipe ?? 0]: 1 }), other = Object.keys(mix).filter((k) => +k !== +n).sort((x, y) => mix[y] - mix[x])[0], now = mix[n] ?? 0;
+  if (other === undefined || now + by < 0 || now + by > 10) return;
+  mix[n] = now + by; mix[other] -= by;
+  for (const k of [n, other]) if (!mix[k]) { delete mix[k]; emptyInto(s, b); }
   const list = Object.entries(mix);
   b.recipe = +list.sort((x, y) => y[1] - x[1])[0][0];
   if (list.length > 1) b.mix = mix; else delete b.mix;

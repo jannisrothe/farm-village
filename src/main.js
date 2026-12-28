@@ -107,11 +107,11 @@ function list(o) {
   const all = tabsOf(o), now = all.find(([name]) => name === tabs[o.id]) ?? all[0], top = el('div', '', { className: 'top' }), grid = el('div', '', { className: o.id === 'homes' ? 'grid big' : 'grid' });
   if (now) { const row = el('div', '', { className: 'tabs' }); for (const [name] of all) { const b = el('button', name, { onclick: () => { tabs[o.id] = name; holding = false; refill(); goals(); } }); b.dataset.tab = name; b.setAttribute('aria-pressed', name === now[0]); row.append(b); } top.append(row); } else top.append(el('strong', 'What do you want to sow?'));
   top.append(cross(() => choose(null, null)));
-  const items = now ? now[1] : o.items.filter(inReach), late = (id) => !g.open(s, id);
+  const items = now ? now[1] : o.items.filter(inReach), bare = (id) => g.BUILDINGS[id]?.jars && !g.hasPottery(s), late = (id) => !g.open(s, id) || bare(id);
   grid.append(...items.sort((a, b) => late(a) - late(b)).map((id) => {
     const d = { ...info(id), id }, b = el('button', '', { title: d.note ?? '', disabled: late(id), onclick: () => choose(id) }), text = el('span');
     b.dataset.id = id;
-    text.append(el('b', d.name), late(id) ? el('small', `From ${g.STAGES[d.stage].name.toLowerCase()}, ${g.STAGES[d.stage].homes} homes`) : costs(d));
+    text.append(el('b', d.name), !g.open(s, id) ? el('small', `From ${g.STAGES[d.stage].name.toLowerCase()}, ${g.STAGES[d.stage].homes} homes`) : bare(id) ? el('small', 'Needs a pottery first, for jars') : costs(d));
     if (o.id === 'homes' && d.note) text.append(el('small', d.note, { className: 'note' }));
     b.append(icon(late(id) ? 'icon_lock' : d.art, 46), text);
     return b;
@@ -372,6 +372,10 @@ const small = (good) => g.GOODS[good].name.toLowerCase();
 const face = (b) => (b.mood >= 65 ? 'icon_happy' : b.mood >= 40 ? 'icon_ok' : 'icon_sad');
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
 const jobName = (c) => { if (c.type === 'chop') return `Fell a ${PLANT[s.plants[cell(c.x, c.y)]]?.toLowerCase() ?? 'tree'}`; const b = s.buildings.find((o) => o.id === c.id); return b.built < 1 ? g.BUILDINGS[b.type].name : `${b.turn ? `${g.BUILDINGS[b.turn].name} for` : 'Improve:'} ${b.turn ? (b.family ? `the ${b.family} family` : `the ${g.BUILDINGS[b.type].name.toLowerCase()}`) : g.BUILDINGS[b.type].fields ? g.nameOf(s, b) : g.BUILDINGS[b.type].name.toLowerCase()}`; };
+/** How the next one at a workplace is called, by how many are there. */
+const NEXT = ['first', 'second', 'third', 'fourth'];
+/** The limit of a workshop that goes on as long as the barn has room. */
+const NEVER = 1e6;
 /** What someone works as. */
 const tradeOf = (p, at) => (p.lead ? 'Foreman' : g.BUILDINGS[at.type].trade);
 function card() {
@@ -392,7 +396,7 @@ function card() {
     const NUM = ['', 'one', 'two', 'three', 'four'];
     if (here.length >= places) note(places === 1 ? 'The only place is taken.' : `${cap(NUM[places])} people work here. That is the most${places < Math.max(...(works(b.type)?.steps ?? []).map((o) => o.jobs ?? 0)) ? ' for now, an upgrade makes room for more' : ''}.`); else {
     const can = vil.canHire(s, b), free = g.unhired(s).length, hire = el('button', '', { className: 'hire', disabled: !can.ok, onclick: () => { const r = vil.hire(s, b); sound.play(r.ok ? 'hire' : 'no'); say(!r.ok ? r.why : `${r.p.name} works as a ${trade.toLowerCase()} now.`); holding = false; card(); panels(); save(); } });
-    hire.append(icon('icon_hire', 26), here.length ? `Hire a ${['', 'second', 'third', 'fourth'][here.length]} person` : 'Hire someone'); if (can.ok) out.push(hire);
+    hire.append(icon('icon_hire', 26), here.length ? `Hire a ${NEXT[here.length]} person` : 'Hire someone'); if (can.ok) out.push(hire);
     note(!can.ok ? here.length ? `One person is enough. ${can.why}.` : `${can.why}.` : `${here.length ? `${here.length} of ${places} people work here. ${g.BUILDINGS[b.type].skill > 1 && g.makesOf(b) ? 'Anyone can help, and gets more done.' : 'Another one gets more done.'}` : places === 1 ? 'It takes one person.' : 'One person is enough to run it.'} ${count(free, 'person', 'people')} without work.`);
     }
     for (const p of here) { const row = el('div', '', { className: 'job' }); const who = el('span', `${p.name} ${s.buildings.find((o) => o.id === p.home)?.family ?? ''}`); who.append(el('small', p.trek ? 'In another village' : DOING[p.task?.type] ?? IDLE[p.idle] ?? (p.way.length ? 'On the way' : 'Free right now'))); row.append(who, el('button', 'Let go', { onclick: () => { vil.assign(s, p, null); holding = false; card(); save(); } })); out.push(row); }
@@ -406,8 +410,8 @@ function card() {
       const row = el('div', '', { className: 'job' }), who = el('span', `${p.name} ${s.buildings.find((o) => o.id === p.home)?.family ?? ''}`); who.append(el('small', DOING[p.task?.type] ?? 'Keeps an eye on the farm'));
       row.append(who, el('button', 'Let go', { onclick: () => { vil.assign(s, p, null); holding = false; card(); save(); } })); out.push(row); return;
     }
-    if (can.ok) { const hire = el('button', '', { className: 'hire', onclick: () => { const r = vil.lead(s, b); sound.play(r.ok ? 'hire' : 'no'); say(r.ok ? `${r.p.name} is the foreman of ${g.nameOf(s, b)} now.` : `${r.why}.`); holding = false; card(); panels(); save(); } }); hire.append(icon('icon_hire', 26), 'Hire a foreman'); out.push(hire); }
-    note(`A foreman has the fields of this farm sown again as soon as they are harvested, as long as you have ${vil.SEED_MONEY} coins. It works without one, then you sow yourself.${can.ok ? '' : ` ${can.why}.`}`);
+    if (can.ok) { const hire = el('button', '', { className: 'hire', onclick: () => { const r = vil.lead(s, b); sound.play(r.ok ? 'hire' : 'no'); say(r.ok ? `${r.p.name} is the foreman of ${g.nameOf(s, b)} now.` : `${r.why}.`); holding = false; card(); panels(); save(); } }); hire.append(icon('icon_hire', 26), `Hire a foreman, ${vil.LEAD_COINS} coins`); out.push(hire); }
+    note(`A foreman has the fields of this farm sown again as soon as they are harvested, as long as you have ${vil.SEED_MONEY} coins. It takes a free person and ${vil.LEAD_COINS} coins, once. It works without one, then you sow yourself.${can.ok ? '' : ` ${can.why}.`}`);
   };
   /** Which crop the foreman orders again. */
   const again = (text, now, can, set) => {
@@ -518,7 +522,7 @@ function card() {
           for (const [o, n] of list) {
             const part = mix.find((q) => q.n === n)?.share ?? 0, row = el('div', '', { className: `job${part ? '' : ' off'}` }), who = el('span', o.name), side = el('div'), turn = (by) => () => { vil.mixIn(s, b, n, by); holding = false; card(); save(); };
             who.append(el('small', takes(o)));
-            if (list.length > 1) side.append(el('button', '−', { ariaLabel: `Less ${o.name}`, disabled: !part || mix.length === 1, onclick: turn(-1) }), el('b', `${Math.round(part * 100)}%`), el('button', '+', { ariaLabel: `More ${o.name}`, disabled: part === 1 || (b.mix?.[n] ?? 0) >= vil.MOST, onclick: turn(1) }));
+            if (list.length > 1) side.append(el('button', '−', { ariaLabel: `Less ${o.name}`, disabled: !part || mix.length === 1, onclick: turn(-1) }), el('b', `${Math.round(part * 100)}%`), el('button', '+', { ariaLabel: `More ${o.name}`, disabled: part === 1, onclick: turn(1) }));
             row.append(who, side); out.push(row);
           }
           if (d.inn) note(`The inn only cooks. Pickles for its stew come from a pickling shed.${host ? ' Meals stay here for guests. The barn only gets what the families need.' : ''}`);
@@ -529,8 +533,8 @@ function card() {
         if (d.adds) rows.push([`${g.GOODS[d.adds].name} here`, b.plain ? 'not used' : Math.round((b.store[d.adds]?.n ?? 0) * 10) / 10]);
         for (const k of outs) rows.push([`${g.GOODS[k].name} in the barn`, g.OUTSIDE.includes(k) ? s[k] : Math.floor(s.goods[k].n)]);
         table();
-        const row = el('div', '', { className: 'job' }), more = (n) => () => { const list = [20, 40, 60, 90, 120, 200, 400]; b.limit = list[Math.max(0, Math.min(list.length - 1, list.findIndex((o) => o >= b.limit) + n))]; holding = false; card(); save(); };
-        row.append(host ? `Keep ${b.limit} ${outs.length > 1 ? 'of each meal' : small(outs[0])} ready for guests` : `Stop when the barn has ${b.limit}${outs.length > 1 ? ' of each' : ''}`, el('button', 'Less', { onclick: more(-1) }), el('button', 'More', { onclick: more(1) })); out.push(row);
+        const row = el('div', '', { className: 'job' }), more = (n) => () => { const list = [20, 40, 60, 90, 120, 200, 400, ...(host ? [] : [700, 1000, 1500, 2500, NEVER])]; b.limit = list[Math.max(0, Math.min(list.length - 1, list.findIndex((o) => o >= b.limit) + n))]; holding = false; card(); save(); };
+        row.append(host ? `Keep ${b.limit} ${outs.length > 1 ? 'of each meal' : small(outs[0])} ready for guests` : b.limit >= NEVER ? 'Never stop' : `Stop when the barn has ${b.limit}${outs.length > 1 ? ' of each' : ''}`, el('button', 'Less', { disabled: b.limit <= 20, onclick: more(-1) }), el('button', 'More', { disabled: b.limit >= (host ? 400 : NEVER), onclick: more(1) })); out.push(row);
         if (d.adds && (s.made[d.adds] || s.goods[d.adds].n >= 1)) { const what = small(d.adds); note(b.plain ? `Works without ${what}.` : `With ${what} everything made here is of better quality. One is enough for five loads.`); pair([b.plain ? `Use ${what}` : `Save the ${what}`, () => { b.plain = !b.plain; }]); }
         if (d.inn && s.place === 'home') pair(['Set prices', () => { picked = null; book = { page: 'shop' }; }]);
         staff(b);
@@ -589,6 +593,13 @@ function card() {
     const held = [...new Set(p.cells.filter((c) => c.ripe > 0 && vil.stays(s, c.crop, farm)).map((c) => c.crop))], waits = Math.floor(Math.max(0, ...p.cells.map((c) => (c.due === undefined ? 0 : s.hour - c.due))));
     if (held.length) note(held.some((k) => vil.barnTakes(s, k)) ? `${g.nameOf(s, farm)} is full, so ${held.map(small).join(' and ')} wait in the field until carriers of the barn have fetched some.` : `Barn and farm have enough ${held.map(small).join(' and ')}, so they wait in the field. You can raise the limit under Stock, Limits for each crop.`);
     if (waits >= 24) out.push(el('p', `Work here has been waiting for ${waits} hours. ${g.nameOf(s, farm)} needs ${g.farmersOf(s, farm).length ? 'more hands, better tools or fewer fields' : 'a farmer'}.`, { className: 'bad' }));
+    // Farmers find their work themselves. These buttons put this plot first.
+    const todo = g.workOn(s, p), sent = g.sentTo(s, p), WORKS = { harvest: 'Harvest', water: 'Water', sow: 'Sow' }, kinds = Object.keys(WORKS).filter((k) => todo[k]);
+    if (g.farmersOf(s, farm).length && (kinds.length || sent.length)) {
+      table(); out.push(el('h3', 'Send a farmer now'));
+      for (const q of sent) { const row = el('div', '', { className: 'job' }), who = el('span', q.name); who.append(el('small', `Comes first: ${WORKS[q.sent.type].toLowerCase()}`)); row.append(who, el('button', 'Call off', { onclick: () => { delete q.sent; holding = false; card(); save(); } })); out.push(row); }
+      if (kinds.length && sent.length < g.farmersOf(s, farm).length) pair(...kinds.map((k) => [`${WORKS[k]}, ${count(todo[k], 'tile')}`, () => { const r = g.sendTo(s, p, k); sound.play(r.ok ? 'hire' : 'no'); say(r.ok ? `${r.p.name} goes there now.` : `${r.why}.`); }]));
+    }
     const c = picked.tile && g.spotAt(s, ...picked.tile);
     if (c?.crop) { note(`${g.CROPS[c.crop].name}: ${c.ripe > 14 ? 'ripe for a while, losing quality' : c.ripe > 0 ? 'ripe' : `${Math.round(c.growth * 100)}% grown`}`); meter(c.growth); rows.push(['Quality', g.word(c.q)]); }
     table();
@@ -794,7 +805,7 @@ function shopPage(out, s) {
   if (here.length < places) {
     if (!here.length) out.push(el('p', 'Nobody sells here yet, so customers leave without buying.', { className: 'bad' }));
     const hire = el('button', '', { className: 'hire', disabled: !can.ok, onclick: again(() => { const r = vil.hire(s, b); sound.play(r.ok ? 'hire' : 'no'); say(r.ok ? `${r.p.name} works as a seller now.` : r.why); }) });
-    hire.append(icon('icon_hire', 26), here.length ? 'Hire a second seller' : 'Hire a seller'); if (can.ok) out.push(hire);
+    hire.append(icon('icon_hire', 26), here.length ? `Hire a ${NEXT[here.length]} seller` : 'Hire a seller'); if (can.ok) out.push(hire);
     if (!can.ok) out.push(el('p', `${can.why}.`));
   }
   /** A list of price rules. k: for this good, or for everything. */
