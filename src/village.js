@@ -58,7 +58,8 @@ export function reserveOf(s, good, cooking = false) {
   if (good === 'clothes') return towns;
   if (good === 'cake' || good === 'wine') return manors;
   // Jars and dried mushrooms stay out of the shop as long as a workshop anywhere in the valley uses them.
-  if (FOR_WORK[good]) return s.villages.some((o) => o.buildings.some((b) => mixOf(b).some(({ m }) => partsOf(m).some(([k]) => k === good)))) ? FOR_WORK[good] : 0;
+  if (usedAtWork(s, good)) return FOR_WORK[good];
+  if (FOR_WORK[good] && !ABROAD.includes(good)) return 0;
   if (good === 'furniture') return manors;
   // Two days for every home that likes it. Manors need it.
   if (ABROAD.includes(good)) return Math.ceil((cottages - manors) * 0.5 + manors * 1.5);
@@ -68,7 +69,9 @@ export function reserveOf(s, good, cooking = false) {
 }
 /** Wood that workshops leave alone: for the builders, and for the stoves when it gets cold. */
 const woodKept = (s) => 20 + ({ autumn: 1, winter: 2 }[seasonOf(s).id] ?? 0) * homes(s).length;
-const KEPT = { planks: 30 }, FOR_WORK = { jars: 40, dried: 20 };
+const KEPT = { planks: 30 }, FOR_WORK = { jars: 40, dried: 20, salt: 5 };
+/** Whether a workshop anywhere in the valley needs this good, of those kept for work. */
+const usedAtWork = (s, good) => !!FOR_WORK[good] && s.villages.some((o) => o.buildings.some((b) => mixOf(b).some(({ m }) => partsOf(m).some(([k]) => k === good))));
 /** What the barn can give away to this building. */
 export const spare = (s, good, to) => Math.max(0, Math.floor(good === 'wood' ? s.wood - woodKept(s) : OUTSIDE.includes(good) ? s[good] - (KEPT[good] ?? 0) : s.goods[good].n - (FOR_WORK[good] && makesOf(to) ? 0 : FOR_WORK[good] && to.type === 'dock' ? FOR_WORK[good] / 4 : reserveOf(s, good, mixOf(to).some(({ m }) => GOODS[m.to].cooked && m.from === good)))));
 /** What is on the way to a building already. */
@@ -458,7 +461,7 @@ function basket(s, b, shop) {
     }
   }
   // Something for the small wishes comes along when there is any.
-  for (const o of extrasOf(b)) { const k = o.any.find((g) => have(s, shop, g) >= o.takes); if (k && o.any.reduce((n, g) => n + kept(b, g), 0) < o.takes / 2 + 1e-6) buy[k] = o.takes; }
+  for (const o of extrasOf(b)) { const k = o.any.find((g) => have(s, shop, g) - (g === 'salt' && usedAtWork(s, g) ? FOR_WORK.salt : 0) >= o.takes); if (k && o.any.reduce((n, g) => n + kept(b, g), 0) < o.takes / 2 + 1e-6) buy[k] = o.takes; }
   return Object.values(buy).some((n) => n >= 0.5) ? buy : null;
 }
 /** One member of a family fetches food when the pantry runs low. */

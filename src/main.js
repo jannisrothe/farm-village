@@ -107,11 +107,11 @@ function list(o) {
   const all = tabsOf(o), now = all.find(([name]) => name === tabs[o.id]) ?? all[0], top = el('div', '', { className: 'top' }), grid = el('div', '', { className: o.id === 'homes' ? 'grid big' : 'grid' });
   if (now) { const row = el('div', '', { className: 'tabs' }); for (const [name] of all) { const b = el('button', name, { onclick: () => { tabs[o.id] = name; holding = false; refill(); goals(); } }); b.dataset.tab = name; b.setAttribute('aria-pressed', name === now[0]); row.append(b); } top.append(row); } else top.append(el('strong', 'What do you want to sow?'));
   top.append(cross(() => choose(null, null)));
-  const items = now ? now[1] : o.items.filter(inReach), bare = (id) => g.BUILDINGS[id]?.jars && !g.hasPottery(s), late = (id) => !g.open(s, id) || bare(id);
+  const items = now ? now[1] : o.items.filter(inReach), bare = (id) => (g.BUILDINGS[id]?.jars && !g.hasPottery(s) ? 'Needs a pottery first, for jars' : g.BUILDINGS[id]?.salt && !g.hasTrader(s) ? 'Needs a merchant house first, for salt' : null), late = (id) => !g.open(s, id) || !!bare(id);
   grid.append(...items.sort((a, b) => late(a) - late(b)).map((id) => {
     const d = { ...info(id), id }, b = el('button', '', { title: d.note ?? '', disabled: late(id), onclick: () => choose(id) }), text = el('span');
     b.dataset.id = id;
-    text.append(el('b', d.name), !g.open(s, id) ? el('small', `From ${g.STAGES[d.stage].name.toLowerCase()}, ${g.STAGES[d.stage].homes} homes`) : bare(id) ? el('small', 'Needs a pottery first, for jars') : costs(d));
+    text.append(el('b', d.name), !g.open(s, id) ? el('small', `From ${g.STAGES[d.stage].name.toLowerCase()}, ${g.STAGES[d.stage].homes} homes`) : bare(id) ? el('small', bare(id)) : costs(d));
     if (o.id === 'homes' && d.note) text.append(el('small', d.note, { className: 'note' }));
     b.append(icon(late(id) ? 'icon_lock' : d.art, 46), text);
     return b;
@@ -526,7 +526,7 @@ function card() {
         pair(['Open knowledge', () => { picked = null; book = { page: 'village', tab: 'Knowledge' }; }]);
         staff(b);
       } else if (b.type === 'lodge' || g.makesOf(b)) {
-        const host = d.inn && s.place === 'home', m = g.makesOf(b), mix = g.mixOf(b), outs = g.outputsOf(b), takes = (o) => `${g.partsOf(o).map(([k, n]) => `${n} ${small(k)}`).join(' and ')} become ${o.gives} ${small(o.to)}`;
+        const host = d.inn && s.place === 'home', m = g.makesOf(b), mix = g.mixOf(b), outs = g.outputsOf(b), takes = (o) => `${listed(g.partsOf(o).map(([k, n]) => `${n < 1 ? 'a little' : n} ${small(k)}`))} become ${o.gives} ${small(o.to)}`;
         if (d.recipes) {
           const list = d.recipes.map((o, n) => [o, n]).filter(([o, n]) => mix.some((q) => q.n === n) || (g.CROPS[o.from] ? g.open(s, o.from) : !(['dried', 'pickles'].includes(o.from) || g.GOODS[o.from].far) || s.made[o.from]));
           note(list.length > 1 ? 'What is made here. Press + on several things, and everyone here switches between them.' : 'What is made here.');
@@ -539,13 +539,14 @@ function card() {
           if (d.inn) note(`The inn only cooks. Pickles for its stew come from a pickling shed.${host ? ' Meals stay here for guests. The barn only gets what the families need.' : ''}`);
         } else note(m && !m.from ? `Everyone here digs ${m.gives} ${small(m.to)} at a time. A pottery fires it with a little wood.` : m ? `${takes(m)}.` : `${count(vil.treesNear(s, b).length, 'grown tree')} within reach. A new one is planted for every tree felled. Trees you mark with Clear come first and are not replaced.`);
         if (b.type === 'lodge') { const n = Object.keys(s.chop).length; if (n) rows.push(['Marked trees to fell', n]); }
-        if (m) for (const k of new Set([...mix.flatMap((q) => g.partsOf(q.m).map(([k]) => k)), ...(host ? [] : outs)])) rows.push([`${g.GOODS[k].name} here`, Math.floor(b.store[k]?.n ?? 0)]);
+        if (m) for (const k of new Set([...mix.flatMap((q) => g.partsOf(q.m).map(([k]) => k)), ...(host ? [] : outs)])) rows.push([`${g.GOODS[k].name} here`, k === 'salt' ? b.store[k]?.n ?? 0 : Math.floor(b.store[k]?.n ?? 0)]);
         if (d.inn && s.place === 'home') for (const k of vil.MEALS) if (outs.includes(k) || b.table?.[k]) rows.push([`${g.GOODS[k].name} for guests`, `${Math.floor(b.table?.[k]?.n ?? 0)} of ${vil.tableOf(b)}`]);
-        if (d.adds) rows.push([`${g.GOODS[d.adds].name} here`, b.plain ? 'not used' : Math.round((b.store[d.adds]?.n ?? 0) * 10) / 10]);
+        if (d.adds && (s.made[d.adds] || s.goods[d.adds].n >= 1)) rows.push([`${g.GOODS[d.adds].name}, not needed but nice`, b.plain ? 'not used' : Math.round((b.store[d.adds]?.n ?? 0) * 10) / 10]);
         for (const k of outs) rows.push([`${g.GOODS[k].name} in the barn`, g.OUTSIDE.includes(k) ? s[k] : Math.floor(s.goods[k].n)]);
         table();
         const row = el('div', '', { className: 'job' }), more = (n) => () => { const list = [20, 40, 60, 90, 120, 200, 400, ...(host ? [] : [700, 1000, 1500, 2500, NEVER])]; b.limit = list[Math.max(0, Math.min(list.length - 1, list.findIndex((o) => o >= b.limit) + n))]; holding = false; card(); save(); };
         row.append(host ? `Keep ${b.limit} ${outs.length > 1 ? 'of each meal' : small(outs[0])} ready for guests` : b.limit >= NEVER ? 'Never stop' : `Stop when the barn has ${b.limit}${outs.length > 1 ? ' of each' : ''}`, el('button', 'Less', { disabled: b.limit <= 20, onclick: more(-1) }), el('button', 'More', { disabled: b.limit >= (host ? 400 : NEVER), onclick: more(1) })); out.push(row);
+        if (mix.some((q) => q.m.also)) note(`One salt is enough for four loads. ${s.goods.salt.n >= 1 ? `${Math.floor(s.goods.salt.n)} in the barn.` : 'There is none in the barn: a trader from the merchant house buys it in the salt village, under Valley, Neighbours.'}`);
         if (d.adds && (s.made[d.adds] || s.goods[d.adds].n >= 1)) { const what = small(d.adds); note(b.plain ? `Works without ${what}.` : `With ${what} everything made here is of better quality. One is enough for five loads.`); pair([b.plain ? `Use ${what}` : `Save the ${what}`, () => { b.plain = !b.plain; }]); }
         if (d.inn && s.place === 'home') pair(['Set prices', () => { picked = null; book = { page: 'shop' }; }]);
         staff(b);
@@ -1043,7 +1044,7 @@ function neighboursPage(out, s, again) {
   out.push(foot, el('p', used(plan.buy) ? 'With repeats on, the trader goes again as soon as half of something on the list is used up, and fills up what is missing.' : 'With repeats on, the trader goes again as soon as everything to sell is there.'));
   if (b.last?.to === id) out.push(...report(b.last).map((t) => el('p', t)));
 }
-const USES = { salt: 'For homes, and for finer pickles', glass: 'For jars, manors and the greenhouse', tea: 'For homes, and for guests at the inn', nutcake: 'For homes and the farm shop', lemon: 'For homes, and for lemonade from the fruit press', spice: 'For homes, and for finer stew, soup and cake' };
+const USES = { salt: 'For pickles, and for homes', glass: 'For jars, manors and the greenhouse', tea: 'For homes, and for guests at the inn', nutcake: 'For homes and the farm shop', lemon: 'For homes, and for lemonade from the fruit press', spice: 'For homes, and for finer stew, soup and cake' };
 /** Moves the camera to a building and opens its card. */
 function look(b) { choose(null, null); book = null; camera.x = b.x + 2; camera.y = b.y + 1; v.keep(); picked = { kind: 'building', ref: b.id }; openShop(); holding = false; card(); pages(); }
 // On a phone the first steps show one line until they are tapped.

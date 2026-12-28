@@ -44,7 +44,7 @@ const STORED = Object.keys(GOODS).filter((k) => !OUTSIDE.includes(k));
 export const emptyGoods = () => Object.fromEntries(STORED.map((k) => [k, { n: 0, q: 70 }]));
 export function newGame() {
   const { ground, plants, buildings } = newMap(), s = wake(single({
-    version: 18, hour: 0, coins: 320, wood: 70, planks: 0, clay: 0, bricks: 0, next: 7, order: 1, stage: 0, goal: 0,
+    version: 19, hour: 0, coins: 320, wood: 70, planks: 0, clay: 0, bricks: 0, next: 7, order: 1, stage: 0, goal: 0,
     ground, plants, buildings, plots: [], chop: {}, young: {}, stay: {}, seeds: Object.fromEntries(Object.keys(CROPS).map((k) => [k, 0])),
     goods: emptyGoods(), made: {}, prices: {}, hold: {}, points: 0, learned: {}, orders: [], trust: 30,
     people: [],
@@ -556,8 +556,12 @@ function groundFor(s, what, x, y, face) {
 }
 /** The task about jars came later before version 18. */
 const GOAL_JARS = 24;
+/** The task about pickles stood here before version 19, now it follows the one about trading. */
+const GOAL_PICKLES = 25, GOAL_TRADE = 37;
 /** Whether jars can be made anywhere in the valley. */
 export const hasPottery = (s) => s.villages.some((v) => v.buildings.some((b) => ['pottery', 'brickworks'].includes(b.type) && b.built >= 1));
+/** Whether someone can buy goods in other villages. Salt comes from there. */
+export const hasTrader = (s) => capital(s).buildings.some((b) => b.type === 'tradepost' && b.built >= 1);
 export function place(s, what, x, y, face = 0) {
   const b = BUILDINGS[what], d = DECOR[what];
   const need = costOf(s, what);
@@ -567,6 +571,7 @@ export function place(s, what, x, y, face = 0) {
   if (what === 'tradepost' && s.place !== 'home') return no(`The road to other villages starts in ${capital(s).title}`);
   if (b?.char && s.character !== b.char) return no(`Only in a ${CHARACTERS[b.char].name.toLowerCase()}`);
   if (b?.jars && !hasPottery(s)) return no('Build a pottery first. It makes the jars for this');
+  if (b?.salt && !hasTrader(s)) return no('Build a merchant house first. Its trader buys the salt for this');
   if (b?.one && s.buildings.some((o) => o.type === what)) return no('One is enough for a village');
   if (b?.project && s.villages.some((v) => v.buildings.some((o) => o.type === what))) return no('There is one in the valley already');
   const can = fits(s, what, x, y, { face });
@@ -1418,7 +1423,7 @@ export function load(text) {
   if (s?.version === 2) { enlarge(s, 64, 48); carryOver(s); } else if (s?.version === 3 || s?.version === 4) enlarge(s, HOME_W, HOME_H);
   if (s?.version === 3) openShop(s);
   if (s?.version === 4) s = openValley(s);
-  if (![5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].includes(s?.version)) return null;
+  if (![5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].includes(s?.version)) return null;
   const old = s.version < 6, raw = s.version < 7;
   touch();
   s = wake(s);
@@ -1486,6 +1491,14 @@ export function load(text) {
     if (thirsty.length && !hasPottery(s)) { for (const v of thirsty) blend(v.goods.jars, Math.max(0, 40 - v.goods.jars.n), 70); const [x, y] = doorOf(cartsOf(s) ?? s.buildings[0]); tell(x, y, 'Pickles and juice need jars from now on. Here are 40 to start with, a pottery makes more', 'done'); }
     if (s.goal > GOAL_JARS && s.goal < GOAL_JARS + 5) s.goal++;
     s.version = 18;
+  }
+  if (s.version < 19) {
+    // Pickles need salt from the salt village, so their task comes after the first trade.
+    const sheds = s.villages.filter((v) => v.buildings.some((b) => ['pickler', 'picklehouse'].includes(b.type)));
+    for (const v of sheds) blend(v.goods.salt, Math.max(0, 20 - v.goods.salt.n), 70);
+    if (sheds.length) { const [x, y] = doorOf(cartsOf(s) ?? s.buildings[0]); tell(x, y, 'Pickles need salt from now on. Here are 20 to start with, enough for 80 loads. A trader from a merchant house buys more', 'done'); }
+    if (s.goal > GOAL_PICKLES && s.goal <= GOAL_TRADE) s.goal--;
+    s.version = 19;
   }
   // Grapes and apples once grew on the flat land between the hills too. Orders for them there would never be carried out.
   for (const v of s.villages) for (const p of v.plots) if (CROPS[p.again]?.land === 'hills' && !growsOn(p, p.again)) p.again = 'auto';
