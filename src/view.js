@@ -431,24 +431,10 @@ export function view(canvas) {
   }
 
   // ---------- plots ----------
-  /** The way into a plot: a trodden path through the gap and two tall posts with pennants. point: an arrow as well. */
+  /** The way into a plot: a gap between two posts of the fence, a little taller than the others. point: an arrow as well. */
   function wayIn(gate, put, point) {
     const { x, y, dx, dy } = gate, t = camera.tile, ex = x + (dx > 0 ? 1 : 0), ey = y + (dy > 0 ? 1 : 0), ends = dx ? [[ex, y], [ex, y + 1]] : [[x, ey], [x + 1, ey]];
-    // The path is made of small squares, looser towards its ends.
-    for (let a = 0; a < 14; a++) for (let b = 0; b < 8; b++) {
-      const along = -0.55 + (a / 14) * 1.5, across = b / 8, worn = 1 - Math.abs(along - 0.2) / 0.85 - Math.abs(across - 0.44) * 0.5;
-      if (chance(x * 14 + a, y * 8 + b, 71) > worn + 0.35) continue;
-      const [sx, sy] = dx ? toScreen(ex + dx * along - (dx < 0 ? 0.11 : 0), y + across) : toScreen(x + across, ey + dy * along - (dy < 0 ? 0.11 : 0));
-      c.fillStyle = chance(a, b, x + y) > 0.6 ? '#d9b273' : '#cba163'; c.fillRect(sx, sy, t * 0.135, t * 0.135);
-    }
-    const box = (sx, sy, w, h, colour) => { c.fillStyle = '#4a2916'; c.fillRect(sx - 0.03 * t, sy - 0.03 * t, w + 0.06 * t, h + 0.06 * t); c.fillStyle = colour; c.fillRect(sx, sy, w, h); };
-    ends.forEach(([px, py], n) => put(py + 0.12, () => {
-      const [sx, sy] = toScreen(px, py + 0.12), tall = 1.15 * t, w = 0.14 * t, side = dx ? dx : n ? 1 : -1;
-      box(sx - w / 2, sy - tall, w, tall, '#c98a3c'); c.fillStyle = '#e9bd72'; c.fillRect(sx - w / 2, sy - tall, w * 0.35, tall);
-      box(sx - w * 0.75, sy - tall - 0.06 * t, w * 1.5, 0.08 * t, '#fdf6e6');
-      const wave = Math.sin(time * 3 + px + n) * 0.03 * t, fx = sx + (side * w) / 2, fy = sy - tall + 0.08 * t;
-      for (const [grow, colour] of [[0.04 * t, '#4a2916'], [0, '#d8452f']]) { c.fillStyle = colour; c.beginPath(); c.moveTo(fx, fy - grow); c.lineTo(fx + side * (0.44 * t + grow * 2), fy + 0.14 * t + wave); c.lineTo(fx, fy + 0.28 * t + grow); c.fill(); }
-    }));
+    for (const [px, py] of ends) put(py + 0.12, () => sprite('post', px, py + 0.1, { grow: 0.95 }));
     if (!point) return;
     put(H * 2, () => {
       const far = 0.75 + Math.sin(time * 4) * 0.1, [sx, sy] = dx ? toScreen(ex + dx * far, y + 0.5) : toScreen(x + 0.5, ey + dy * far), k = 0.3 * t;

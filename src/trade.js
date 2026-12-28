@@ -131,7 +131,7 @@ function deal(s, h) {
     let n = 0, coins = 0, why = null;
     while (n < want) {
       const price = askedAt(s, h.to, k);
-      why = m.stock[k] < 1 ? 'sold out' : price > most ? 'too dear' : h.purse < price ? 'not enough coins' : free < 1 ? 'no room on the cart' : null;
+      why = m.stock[k] < 1 ? 'sold out' : price > most ? 'too expensive' : h.purse < price ? 'not enough coins' : free < 1 ? 'no room on the cart' : null;
       if (why) break;
       h.purse -= price; coins += price; m.stock[k]--; free--; n++;
     }

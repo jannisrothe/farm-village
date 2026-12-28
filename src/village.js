@@ -571,7 +571,17 @@ export function problem(s, b) {
 }
 export const problems = (s) => s.buildings.map((b) => ({ b, ...problem(s, b) })).filter((o) => o.text);
 
-/** Everything that lies idle: people without work, workplaces nobody runs or where everybody waits, bare soil, and what farms could still take on. */
+/** How the sown tiles are split: tiles, ripe ones, and tiles whose seeds are ordered but not in the ground yet. Most tiles first. */
+export function sownIn(s) {
+  const all = {};
+  for (const p of s.plots) for (const c of p.cells) {
+    const k = c.crop ?? c.plan; if (!k) continue;
+    const o = all[k] ??= { k, tiles: 0, ripe: 0, waits: 0 };
+    if (c.crop) { o.tiles++; if (c.ripe > 0) o.ripe++; } else o.waits++;
+  }
+  return Object.values(all).sort((a, b) => b.tiles - a.tiles || b.waits - a.waits);
+}
+/** Everything that needs a look or lies idle: people without work, workplaces nobody runs or where everybody waits, bare soil, and what farms could still take on. */
 export function idleIn(s) {
   const work = s.buildings.filter((b) => placesOf(s, b));
   return {
