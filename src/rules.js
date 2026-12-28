@@ -11,7 +11,7 @@ import { supplied, advance, bridgeFits, PROJECTS } from './projects.js';
 import { SEASON_DAYS, SEASONS, STAGES, CROPS, GOODS, OUTSIDE, BUILDINGS, DECOR, PATHS, WELL_NEAR, FAMILIES, IMPORTS, HOME_MORE, ROOMS, RIVER_NEAR, CHARACTERS, makesOf, outputOf, riseOf, ABROAD } from './data.js';
 import { hauling, away, unpack, trading, marketDay } from './trade.js';
 import { lay, badIn, perish, ageOf } from './fresh.js';
-import { jobWork, finishTrip, tripWay, shopping, finishShopping, newDay, wants, planOrders, canMoveUp, problems, placesOf, workersOf, candidates, canWork, assign, emptyInto, growsOn, stays, barnTakes, enough } from './village.js';
+import { jobWork, finishTrip, tripWay, shopping, finishShopping, newDay, wants, planOrders, orderOf, led, canMoveUp, problems, placesOf, workersOf, candidates, canWork, assign, emptyInto, growsOn, stays, barnTakes, enough } from './village.js';
 
 export * from './data.js';
 export * from './shop.js';
@@ -110,6 +110,48 @@ export const busy = (s) => builders(s).filter((p) => p.task && ['build', 'chop']
 export const open = (s, id) => (CROPS[id]?.stage ?? BUILDINGS[id]?.stage ?? PATHS[id]?.stage ?? DECOR[id]?.stage ?? 0) <= s.stage;
 const flat = (kind) => !kind || FLAT.includes(kind);
 export const yieldOf = (s, crop) => CROPS[crop].yields * SEEDS[s.seeds[crop]].more * (knows(s, 'harvest') ? 1.2 : 1) * ((crop === 'grape' && is(s, 'wine')) || (crop === 'mushroom' && is(s, 'forest')) ? 1.25 : 1);
+/** How much of a harvest a plant of this quality gives. Poor soil and thirst lower the quality, so they cost harvest as well. */
+export const bounty = (q) => (q >= 70 ? 1 + (Math.min(100, q) - 70) / 200 : Math.max(0.35, 1 - (70 - q) / 80));
+/** Plants on tired soil grow more slowly. */
+export const POOR = 40, TIRED = 65;
+export const soilPace = (soil) => (soil < POOR ? 0.6 : soil < TIRED ? 0.85 : 1);
+// ---------- water ----------
+/** How much water a well has now. */
+export const waterIn = (b) => Math.min(step(b).hold, b.water ?? step(b).hold);
+/** What runs into a well in a day: less in summer, half as much during a dry wind. */
+export const refillOf = (s, b) => step(b).hold * (seasonOf(s).id === 'summer' ? 0.8 : 1) * (during(s, 'dry') ? 0.5 : 1);
+/** The wells that reach a plot. */
+export const wellsFor = (s, p) => ready(s, 'well').filter((b) => Math.hypot(b.x + sizeOf(b).w / 2 - p.x - p.w / 2, b.y - p.y - p.h / 2) <= step(b).pump);
+const fullest = (list) => list.filter((b) => waterIn(b) >= 1).sort((a, b) => waterIn(b) - waterIn(a))[0] ?? null;
+function draw(b, n, who) { b.water = Math.max(0, waterIn(b) - n); (b.used ??= {})[who] = (b.used[who] ?? 0) + n; }
+/** What one person in a home drinks and washes with in a day. */
+const DRINK = 1;
+/** Every hour water runs into the wells, and homes take theirs first. */
+function wellsFill(s) {
+  const wells = ready(s, 'well');
+  for (const b of wells) b.water = Math.min(step(b).hold, waterIn(b) + refillOf(s, b) / 24);
+  for (const h of homes(s)) if (h.family) {
+    const n = (familyOf(s, h).length * DRINK) / 24, from = wells.filter((b) => Math.hypot(b.x - h.x, b.y - h.y) <= WELL_NEAR && waterIn(b) >= n).sort((a, b) => waterIn(b) - waterIn(a))[0];
+    if (from) draw(from, n, 'homes');
+    h.thirst = from ? Math.max(0, (h.thirst ?? 0) - 2) : (h.thirst ?? 0) + 1;
+    if (!h.thirst) delete h.thirst;
+  }
+  // An empty well counts as empty until it has filled up a little.
+  for (const b of wells) if (waterIn(b) < step(b).hold * 0.05) b.empty = true; else if (waterIn(b) > step(b).hold * 0.25) delete b.empty;
+}
+/** Hours without any water until a plant dies. */
+export const WITHER = 24;
+/** What is wrong with a plot: thirsty plants or worn soil, or null. */
+export function troubleOf(p) {
+  const grow = p.cells.filter((c) => c.crop && !c.ripe), dry = grow.filter((c) => c.water < DRY / 2).length;
+  if (dry && dry * 3 >= grow.length) return 'dry';
+  return soilOf(p) < POOR ? 'poor' : null;
+}
+export const soilOf = (p) => p.cells.reduce((n, c) => n + c.soil, 0) / p.cells.length;
+export const waterOf = (p) => p.cells.reduce((n, c) => n + c.water, 0) / p.cells.length;
+/** The share of a full harvest these plots will bring the way they are now. */
+export const hopeOf = (plots) => { const cells = plots.flatMap((p) => p.cells); return cells.length ? cells.reduce((n, c) => n + bounty(c.crop ? c.q : c.soil), 0) / cells.length : 1; };
+
 /** Whether a crop takes here at all. */
 const nearWater = (x, y) => Math.abs(x - riverAt(y)) <= RIVER_NEAR || (x > riverAt(y) && Math.abs(y - armAt(x)) <= RIVER_NEAR) || Math.hypot((x - LAKE.x) / (LAKE.rx + RIVER_NEAR), (y - LAKE.y) / (LAKE.ry + RIVER_NEAR)) < 1;
 export const takes = (crop, x, y) => { const c = CROPS[crop]; return c.land === 'hills' ? onHill(x, y) : c.land ? regionAt(x, y) === c.land : !c.river || nearWater(x, y); };
@@ -361,7 +403,7 @@ export function addPlot(s, box, farm = null) {
   const coins = box.w * box.h * SOIL_COST;
   if (s.coins < coins) return no('Not enough coins');
   book(s, 'Fields and seeds', -coins);
-  const p = { id: s.next++, x: box.x, y: box.y, w: box.w, h: box.h, farm: can.farm.id, ...(can.farm.again ? { again: can.farm.again } : {}), cells: Array.from({ length: box.w * box.h }, bare) };
+  const p = { id: s.next++, x: box.x, y: box.y, w: box.w, h: box.h, farm: can.farm.id, ...(can.farm.again === undefined ? {} : { again: can.farm.again }), cells: Array.from({ length: box.w * box.h }, bare) };
   s.plots.push(p);
   settle(s, p); touch(); regroup(s);
   return { ok: true, coins, plot: p };
@@ -404,8 +446,8 @@ export function removePlot(s, p) {
 export const otherFarms = (s, p) => farms(s).filter((b) => b.id !== p.farm && plotFits(s, p, { own: p, farm: b.id }).ok);
 export function giveTo(s, p, b) { drop(s, p); p.farm = b.id; touch(); }
 
-/** Order a crop on these tiles of any plots. Seeds are paid at once. */
-export function sow(s, crop, tiles) {
+/** Order a crop on these tiles of any plots. Seeds are paid at once. own: what you sowed here last, for the foreman. */
+export function sow(s, crop, tiles, foreman = false) {
   if (!open(s, crop)) return { n: 0, coins: 0 };
   let n = 0;
   for (const [x, y] of tiles) {
@@ -414,6 +456,7 @@ export function sow(s, crop, tiles) {
     if (!c || c.crop || c.plan || !takes(crop, x, y)) continue;
     book(s, 'Fields and seeds', -CROPS[crop].seed);
     c.plan = crop;
+    if (!foreman) c.own = crop;
     n++;
   }
   return { n, coins: n * CROPS[crop].seed };
@@ -684,8 +727,8 @@ function plotChores(s, farm) {
     const add = (type, worth) => { due = true; c.due ??= s.hour; list.push({ type, x, y, worth: worth + 2 * Math.max(0, s.hour - c.due - PATIENCE), plot: p.id, key: `${type}${cell(x, y)}` }); };
     let due = false;
     if (c.ripe > 0) { if (!(waits[c.crop] ??= stays(s, c.crop, at))) add('harvest', 60); }
-    else if (c.plan) add('sow', 49);
-    else if (c.crop && c.water < DRY) add('water', 53 - c.water / 4);
+    else if (c.plan) add('sow', 61);
+    else if (c.crop && c.water < DRY) add('water', c.water < DRY - 8 ? 66 : 53 - c.water / 4);
     if (!due) delete c.due;
   });
   return list;
@@ -758,12 +801,14 @@ function choose(s, p) {
   const farm = at && BUILDINGS[at.type].fields ? at : null;
   if (!p.bag && p.job && !farm) { jobWork(s, p, at); return; }
   if (farm && !(p.bag?.n >= tool(farm, 'cart').load)) {
-    const open = plotChores(s, farm.id).filter((c) => !taken.has(c.key) && !s.lost.has(c.key) && !(p.bag && (c.type !== 'harvest' || p.bag.good !== spotAt(s, c.x, c.y)?.crop)))
+    const open = plotChores(s, farm.id).filter((c) => !taken.has(c.key) && !s.lost.has(c.key) && !(p.bag && c.type !== 'sow' && (c.type !== 'harvest' || p.bag.good !== spotAt(s, c.x, c.y)?.crop)))
       .sort((a, b) => b.worth - a.worth - (Math.hypot(b.x - p.x, b.y - p.y) - Math.hypot(a.x - p.x, a.y - p.y)));
     for (const c of open.slice(0, 5)) {
       if (!go(s, p, c.x, c.y)) { s.lost.add(c.key); continue; }
       p.task = c;
-      p.left = WORK[c.type] * slow(home) * (c.type === 'harvest' ? tool(farm, 'sickle').speed ?? 1 : c.type === 'water' ? 1 : tool(farm, 'spade').speed ?? 1);
+      // Without water in a well nearby it comes from far away, and there is less of it.
+      if (c.type === 'water' && !fullest(wellsFor(s, plotAt(s, c.x, c.y)))) p.task.far = true;
+      p.left = WORK[c.type] * slow(home) * (c.type === 'harvest' ? tool(farm, 'sickle').speed ?? 1 : c.type === 'water' ? (p.task.far ? 3 : 1) : tool(farm, 'spade').speed ?? 1);
       p.task.time = p.left;
       return;
     }
@@ -792,13 +837,17 @@ function finish(s, p) {
   const along = (n, same) => { const plot = plotAt(s, t.x, t.y), far = (k) => Math.hypot(plot.x + (k % plot.w) - t.x, plot.y + Math.floor(k / plot.w) - t.y); return [c, ...plot.cells.map((o, k) => ({ o, d: far(k) })).filter(({ o, d }) => o !== c && d < 3.5 && same(o)).sort((a, b) => a.d - b.d).slice(0, n - 1).map(({ o }) => o)]; };
   const hands = farm && BUILDINGS[farm.type].fields ? step(farm).hands : 1;
   if (t.type === 'sow' && c?.plan) for (const o of along(hands, (o) => o.plan)) Object.assign(o, { crop: o.plan, plan: null, growth: 0, ripe: 0, q: Math.min(100, o.soil + (CROPS[o.plan].best === seasonOf(s).id ? 12 : 0)) });
-  if (t.type === 'water' && c) for (const o of along(tool(farm, 'can').tiles * hands, (o) => o.crop && !o.ripe && o.water < 75)) o.water = 100;
+  if (t.type === 'water' && c) for (const o of along(tool(farm, 'can').tiles * hands, (o) => o.crop && !o.ripe && o.water < (t.far ? 45 : 75))) {
+    const well = t.far ? null : fullest(wellsFor(s, plotAt(s, t.x, t.y)));
+    if (well) { draw(well, (100 - o.water) / 60, 'fields'); o.water = 100; } else o.water = Math.max(o.water, 55);
+  }
   if (t.type === 'harvest' && c?.ripe > 0) {
     p.bag ??= { good: c.crop, n: 0, q: 0 };
     for (const o of along(hands, (o) => o.ripe > 0 && o.crop === c.crop).reverse()) {
-      blend(p.bag, yieldOf(s, o.crop) * seasonOf(s).yields, Math.min(100, o.q + (knows(s, 'quality') ? 12 : 0) + (s.wonders?.garden ? 8 : 0)));
+      blend(p.bag, yieldOf(s, o.crop) * seasonOf(s).yields * bounty(o.q), Math.min(100, o.q + (knows(s, 'quality') ? 12 : 0) + (s.wonders?.garden ? 8 : 0)));
       if (o.q >= 82) firstTime(s, 'excellent');
       o.soil = Math.max(10, o.soil + CROPS[o.crop].soil);
+      o.own ??= o.crop;
       Object.assign(o, { crop: null, growth: 0, ripe: 0 });
     }
   }
@@ -830,7 +879,7 @@ function finish(s, p) {
   if (t.type === 'make') finishTrip(s, p, 'make', t);
   if (t.type === 'teach') s.points += 3 / DAY;
   if (t.type === 'fetch' || t.type === 'home') finishShopping(s, p, home, t);
-  if (t.type === 'order') planOrders(s, t.orders);
+  if (t.type === 'order') { const at = s.plots.find((o) => o.id === t.orders); for (const o of s.plots) if (o.farm === at?.farm) o.seen = s.hour; }
 }
 
 /** Moves along the way. Returns true while still walking. */
@@ -916,11 +965,11 @@ export function tick(s, dt) {
   s.hour += dt;
   for (const k in s.glut) s.glut[k] *= Math.exp(-0.012 * dt);
   for (const [i, at] of Object.entries(s.young)) if (s.hour - at >= GROWN) delete s.young[i];
-  for (const v of s.villages) { fieldsGrow(v, dt); settlers(v); }
-  if (Math.floor(s.hour) > Math.floor(s.hour - dt)) for (const v of s.villages) { perish(v); wear(v); for (const k of v.lost) if (!k.startsWith('fell')) v.lost.delete(k); } // What one person could not reach is tried again every hour. Woodcutters have other trees.
+  for (const v of s.villages) { fieldsGrow(v, dt); settlers(v); planOrders(v); }
+  if (Math.floor(s.hour) > Math.floor(s.hour - dt)) for (const v of s.villages) { perish(v); wear(v); wellsFill(v); for (const k of v.lost) if (!k.startsWith('fell')) v.lost.delete(k); } // What one person could not reach is tried again every hour. Woodcutters have other trees.
   if (nextStage(s)?.ready) { s.stage++; news.push({ kind: 'stage', stage: s.stage }); }
   if (Math.floor(s.hour / DAY + 1e-9) > before) {
-    for (const v of s.villages) { fade(v); newDay(v); thrownAway(v); }
+    for (const v of s.villages) { fade(v); newDay(v); thrownAway(v); for (const b of ready(v, 'well')) { b.usedBefore = b.used ?? {}; b.used = {}; } }
     s.yesterday = s.today; s.today = {}; s.soldYesterday = s.soldToday ?? {}; s.soldToday = {}; s.why = {};
     dayInTown(home); marketDay(home);
   }
@@ -956,19 +1005,22 @@ export const goingBad = (s) => Object.keys(s.goods).map((k) => [k, badIn(s, k, s
 /** Whether a gardener keeps this plot warm in winter. */
 export const underGlass = (s, p, glass = tended(s, 'greenhouse')) => glass.some((b) => Math.hypot(b.x + sizeOf(b).w / 2 - p.x - p.w / 2, b.y - p.y - p.h / 2) <= BUILDINGS.greenhouse.near);
 function fieldsGrow(s, dt) {
-  const season = seasonOf(s), pumps = ready(s, 'well'), glass = tended(s, 'greenhouse');
+  const season = seasonOf(s), glass = tended(s, 'greenhouse');
   for (const p of s.plots) {
-    const near = (b, r) => Math.hypot(b.x + sizeOf(b).w / 2 - p.x - p.w / 2, b.y - p.y - p.h / 2) <= r;
-    const wet = Math.min(1, ...pumps.filter((b) => near(b, step(b).pump)).map((b) => step(b).wet)), warm = underGlass(s, p, glass) ? 1 : 0;
+    const dead = {};
+    const wet = Math.min(1, ...wellsFor(s, p).filter((b) => waterIn(b) >= 1).map((b) => step(b).wet)), warm = underGlass(s, p, glass) ? 1 : 0;
     for (const c of p.cells) {
       c.water = Math.max(0, c.water - season.dries * wet * dt * (during(s, 'dry') ? 2 : 1));
       if (!c.crop) { c.soil = Math.min(90, c.soil + 0.2 * dt * (knows(s, 'compost') ? 2 : 1)); continue; }
       if (c.ripe > 0) { c.ripe += dt; if (c.ripe > 14) c.q = Math.max(15, c.q - 1.5 * dt); continue; }
       const dry = c.water < DRY / 2;
       if (dry) c.q = Math.max(15, c.q - dt);
-      c.growth += (dt * Math.max(season.grow, warm, CROPS[c.crop].hardy ? season.hardy : 0) * (dry ? 0.4 : 1)) / CROPS[c.crop].hours;
+      c.growth += (dt * Math.max(season.grow, warm, CROPS[c.crop].hardy ? season.hardy : 0) * (dry ? 0.4 : c.water < DRY ? 0.75 : 1) * soilPace(c.soil)) / CROPS[c.crop].hours;
+      // Without any water for a day the plant is lost.
+      if (c.water > 0) delete c.parched; else if ((c.parched = (c.parched ?? 0) + dt) >= WITHER) { dead[c.crop] = (dead[c.crop] ?? 0) + 1; c.own ??= c.crop; Object.assign(c, { crop: null, growth: 0 }); delete c.parched; continue; }
       if (c.growth >= 1) c.ripe = 0.01;
     }
+    for (const [k, n] of Object.entries(dead)) { s.withered = (s.withered ?? 0) + n; tell(p.x + p.w / 2, p.y, `${n} ${n === 1 ? 'tile' : 'tiles'} of ${CROPS[k].name.toLowerCase()} withered without water`, 'done'); }
   }
 }
 /** A free home with a well nearby brings a family, as long as there is food for one more. */
@@ -1014,7 +1066,7 @@ export function nextStage(s) {
 export function advice(s) {
   const say = (text, at = null) => ({ text, at });
   const cells = s.plots.flatMap((p) => p.cells), home = homes(s);
-  const late = cells.filter((c) => c.ripe > 14), farmAt = new Map(s.plots.flatMap((p) => p.cells.map((c) => [c, s.buildings.find((b) => b.id === p.farm)]))), waits = (c) => stays(s, c.crop, farmAt.get(c)), held = late.find(waits), waiting = late.filter((c) => !waits(c)).length, empty = s.plots.filter((p) => !p.again).flatMap((p) => p.cells).filter((c) => !c.crop && !c.plan).length;
+  const late = cells.filter((c) => c.ripe > 14), farmAt = new Map(s.plots.flatMap((p) => p.cells.map((c) => [c, s.buildings.find((b) => b.id === p.farm)]))), waits = (c) => stays(s, c.crop, farmAt.get(c)), held = late.find(waits), waiting = late.filter((c) => !waits(c)).length, empty = s.plots.filter((p) => !(orderOf(p) && led(s))).flatMap((p) => p.cells).filter((c) => !c.crop && !c.plan).length;
   const thirsty = home.find((b) => !b.family && !wellNear(s, b.x, b.y));
   const idle = unhired(s).length, vacant = s.buildings.filter((b) => placesOf(s, b) && !workersOf(s, b).length);
   const jobs = queue(s).length;
@@ -1026,6 +1078,9 @@ export function advice(s) {
   const bare = staffed('farm') && ['barn', 'shop'].filter((type) => !staffed(type)).map((type) => s.buildings.find((b) => b.type === type)).find(Boolean);
   if (idle && bare) return bare.built < 1 ? null : say(`The ${nameOf(s, bare).toLowerCase()} needs someone. Click it and hire someone.`, bare.id);
   if (idle && vacant.some((b) => canWork(s, unhired(s)[0], b))) return say(`Someone is looking for work, and nobody works at the ${nameOf(s, vacant.find((b) => canWork(s, unhired(s)[0], b))).toLowerCase()}. Click it and hire someone.`, vacant.find((b) => canWork(s, unhired(s)[0], b)).id);
+  const hurt = (kind) => { const found = s.plots.filter((p) => troubleOf(p) === kind), list = found.filter((p) => p.farm === found[0].farm); return list.length && { list, at: s.buildings.find((b) => b.id === list[0].farm) }; }, dry = hurt('dry'), poor = hurt('poor');
+  if (dry) return say(`${dry.list.length === 1 ? 'A field' : `${dry.list.length} fields`} of ${nameOf(s, dry.at)} ${dry.list.length === 1 ? 'is' : 'are'} drying out. ${fullest(wellsFor(s, dry.list[0])) ? 'The farmers can\'t keep up: more hands or a better can help.' : wellsFor(s, dry.list[0]).length ? 'The well there is empty. Improve it or build another one.' : 'No well reaches it. Build one close by.'}`, dry.at?.id);
+  if (poor) return say(`The soil of ${poor.list.length === 1 ? 'a field' : `${poor.list.length} fields`} of ${nameOf(s, poor.at)} is worn out, so little grows there. ${s.stage ? 'Sow beans, or let it rest for a few days.' : 'Let it rest for a few days.'}`, poor.at?.id);
   if (idle > 5) return say(`${idle} people have no work. A second person makes any workplace faster, or build another one.`);
   if (s.wood < 10 && !s.buildings.some((b) => b.type === 'lodge')) return say('Wood is running low. A woodcutter\'s lodge near the trees brings more, or mark trees with Clear.');
   // A woodcutter who can't get to one tree takes the next, so that is no news.

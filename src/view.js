@@ -1,6 +1,6 @@
 // Draws the valley. Knows nothing about rules beyond reading the state.
 import { W, H, cell, chance, WATER, GRASS, TREES, paved, riverAt, armAt, onWater, regionAt, MARKS, ROAD_Y } from './map.js';
-import { BUILDINGS, DRY, changed, grown, reachOf, seasonOf, ways, outputsOf, sellers, LODGE_REACH, riseOf, seen, treesOn, shapeOf, sizeOf } from './rules.js';
+import { BUILDINGS, DRY, changed, grown, reachOf, seasonOf, ways, outputsOf, sellers, LODGE_REACH, riseOf, seen, treesOn, shapeOf, sizeOf, troubleOf } from './rules.js';
 import { PROJECTS } from './projects.js';
 import { problem, charm, daysToRise, canMoveUp } from './village.js';
 import { nature } from './nature.js';
@@ -435,6 +435,8 @@ export function view(canvas) {
       const x = p.x + (k % p.w), y = p.y + Math.floor(k / p.w), [sx, sy] = toScreen(x, y);
       if (sx < -t || sy < -t * 1.5 || sx > wide || sy > high + t) return;
       if (o.water >= DRY) { c.fillStyle = `rgba(40,20,8,${((o.water - DRY) / 60) * 0.3})`; c.fillRect(sx, sy, t, t); }
+      // Worn soil is pale.
+      if (o.soil < 65) { c.fillStyle = `rgba(214,188,146,${Math.min(0.5, (65 - o.soil) / 90)})`; c.fillRect(sx, sy, t, t); }
       // Seeds lie in the furrows: bright while waiting, half covered once sown.
       if (o.plan || (o.crop && o.growth < 0.12)) {
         const [a, b] = SEED[o.plan ?? o.crop];
@@ -489,6 +491,7 @@ export function view(canvas) {
   }
   /** Small signs above buildings that lack something, or homes that can be improved. */
   function signs(s) {
+    for (const p of s.plots) { const what = troubleOf(p); if (what) { const [sx, sy] = toScreen(p.x + p.w / 2, p.y + p.h / 2 + Math.sin(time * 2.4 + p.id) * 0.06); tag(what === 'dry' ? 'icon_can' : 'eq_spade', sx, sy, Math.max(13, camera.tile * 0.24)); } }
     for (const b of s.buildings) {
       const up = riseOf(b.type), rise = up && s.stage >= up.stage && !b.work && (BUILDINGS[b.type].home ? b.good >= daysToRise(s, up) : canMoveUp(s, b).ok), name = rise ? 'eq_up' : problem(s, b)?.icon;
       if (!name) continue;

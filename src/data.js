@@ -117,7 +117,7 @@ export const BUILDINGS = {
   manor3: { name: 'Manor', w: 4, h: 2, door: 1, home: true, tier: 4 },
   shop: { name: 'Farm shop', w: 6, h: 3, door: 2, coins: 70, wood: 14, hours: 5, jobs: 2, trade: 'Seller', note: 'Customers buy here, and that is where your coins come from. It needs a seller' },
   barn: { name: 'Barn', w: 5, h: 2, door: 2, coins: 60, wood: 14, hours: 6, jobs: 2, trade: 'Carrier', note: 'Keeps the harvest. Its carriers fetch it from the farms and take goods to the shop and the workshops' },
-  well: { name: 'Well', w: 2, h: 1, door: 0, coins: 30, wood: 2, hours: 3, note: 'Homes need one close by, and fields around it dry out more slowly' },
+  well: { name: 'Well', w: 2, h: 1, door: 0, coins: 30, wood: 2, hours: 3, note: 'Water for homes and fields nearby. Every well holds only so much a day' },
   handmill: { name: 'Small mill', w: 4, h: 2, door: 1, coins: 25, wood: 6, hours: 3, jobs: 2, trade: 'Miller', makes: { from: 'wheat', n: 3, to: 'flour', gives: 2, hours: 0.4 }, output: 'flour', note: 'Grinds wheat into flour by hand. Can grow into a windmill', next: 'mill',
     rise: { name: 'Windmill', coins: 145, planks: 24, hours: 8, stage: 2, does: 'Windmill: more flour from less wheat, twice as fast' } },
   oven: { name: 'Stone oven', w: 5, h: 2, door: 1, coins: 35, wood: 6, hours: 4, jobs: 2, trade: 'Baker', makes: { from: 'flour', n: 2, to: 'flatbread', gives: 4, hours: 0.5 }, output: 'flatbread', note: 'Bakes flour into flatbread. Can grow into a bakery', next: 'bakery',

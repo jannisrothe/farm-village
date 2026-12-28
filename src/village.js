@@ -6,7 +6,7 @@ import { knows } from './town.js';
 import { is, shipments } from './valley.js';
 import { lay as pile, ageOf } from './fresh.js';
 import { toSell, traderWork, cartRoom } from './trade.js';
-import { DAY, WORK, seasonOf, ready, room, stored, sum, homes, familyOf, cartsOf, nameOf, wellNear, doorOf, besideDoor, plotTiles, ways, grown, hired, go, reach, send, barnFor, tell, slow, sow, livedIn, foodFor, open, takes, underGlass, linkOf, treesOn } from './rules.js';
+import { DAY, WORK, seasonOf, ready, room, stored, sum, homes, familyOf, cartsOf, nameOf, wellNear, doorOf, besideDoor, plotTiles, ways, grown, hired, go, reach, send, barnFor, tell, slow, sow, livedIn, foodFor, open, takes, underGlass, linkOf, treesOn, freeTiles, troubleOf } from './rules.js';
 
 export const sellable = Object.keys(GOODS).filter((k) => GOODS[k].sell);
 /** Meals are served at the inn, everything else is sold at the farm shop. */
@@ -213,14 +213,10 @@ export function jobWork(s, p, b) {
     if (reach(s, p, x, y)) { p.task = { type: b.type === 'school' ? 'teach' : 'tend', x, y, at: b.id, key: `teach${p.name}${p.home}` }; p.left = 2; return; }
     p.idle = 'way';
   } else if (b.type === 'foreman') {
-    const asked = new Set(s.people.filter((q) => q.task?.orders).map((q) => s.plots.find((o) => o.id === q.task.orders)?.farm));
-    for (const plot of s.plots) {
-      if (asked.has(plot.farm) || !dueFor(s, plot)) continue;
-      const out = ways(s).gate.get(plot.id)?.out;
-      if (out === undefined || !go(s, p, out % W, Math.floor(out / W))) continue;
-      p.task = { type: 'order', x: out % W, y: Math.floor(out / W), orders: plot.id, key: `order${plot.id}` }; p.left = 0.2;
-      return;
-    }
+    // The seeds are ordered at once, see planOrders. Every few hours the foreman looks at the fields.
+    const plot = s.plots.filter((o) => orderOf(o) && s.hour - (o.seen ?? -99) > 8).sort((x, y) => (x.seen ?? -99) - (y.seen ?? -99))[0], out = plot && ways(s).gate.get(plot.id)?.out;
+    if (plot) for (const o of s.plots) if (o.farm === plot.farm) o.seen = s.hour;
+    if (out !== undefined && go(s, p, out % W, Math.floor(out / W))) { p.task = { type: 'order', x: out % W, y: Math.floor(out / W), orders: plot.id, key: `order${plot.id}` }; p.left = 0.5; return; }
     p.idle = 'quiet';
   }
   // Waits at the workplace.
@@ -348,35 +344,42 @@ export const growsOn = (p, crop) => plotTiles(p).filter(([x, y]) => takes(crop, 
 export const tooCold = (s, p, crop) => !CROPS[crop].hardy && [s.hour, s.hour + CROPS[crop].hours].some((hour) => seasonOf({ hour }).id === 'winter') && !underGlass(s, p);
 /** The crop that helps the village most on this plot: little of it in store or growing, asked for by a workshop, right for the season, and good for tired soil. */
 export function bestCrop(s, p, purse = s.coins, always = false) {
-  const bare = p.cells.filter((c) => !c.crop && !c.plan).length;
   const soil = p.cells.reduce((n, c) => n + c.soil, 0) / p.cells.length, season = seasonOf(s).id, coming = {};
   for (const c of s.plots.flatMap((q) => q.cells)) { const k = c.crop ?? c.plan; if (k) coming[k] = (coming[k] ?? 0) + CROPS[k].yields; }
   // Workshops with someone at work get what they need first.
   const asked = new Set(s.buildings.filter((b) => workersOf(s, b).length).flatMap((b) => mixOf(b).map(({ m }) => m.from)));
-  const worth = (k) => (asked.has(k) && s.goods[k].n < 40 ? 30 : 0) + CROPS[k].price * 4 - s.goods[k].n - (coming[k] ?? 0) + (CROPS[k].best === season ? 25 : 0) + (soil < 50 ? CROPS[k].soil * 8 : 0);
-  return Object.keys(CROPS).filter((k) => open(s, k) && (always || !enough(s, k)) && CROPS[k].seed * bare <= purse && growsOn(p, k) && !tooCold(s, p, k) && (k !== 'flax' || (ready(s, 'weaver').length && s.goods.flax.n < 60)) && (k !== 'wheat' || (ready(s, 'handmill').length + ready(s, 'mill').length && s.goods.wheat.n < 90))).sort((a, b) => worth(b) - worth(a))[0] ?? null;
+  const worth = (k) => (asked.has(k) && s.goods[k].n < 40 ? 30 : 0) + CROPS[k].price * 4 - s.goods[k].n - (coming[k] ?? 0) + (CROPS[k].best === season ? 25 : 0) + (soil < 60 ? CROPS[k].soil * 8 : 0);
+  return Object.keys(CROPS).filter((k) => open(s, k) && (always || !enough(s, k)) && CROPS[k].seed <= purse && growsOn(p, k) && !tooCold(s, p, k) && (k !== 'flax' || (ready(s, 'weaver').length && s.goods.flax.n < 60)) && (k !== 'wheat' || (ready(s, 'handmill').length + ready(s, 'mill').length && s.goods.wheat.n < 90))).sort((a, b) => worth(b) - worth(a))[0] ?? null;
 }
-/** What is sown next on a plot with an order, or null while it has to wait. An order counts even when the barn is full. */
-export function nextCrop(s, p) {
-  if (p.again !== 'auto') return !CROPS[p.again] || !growsOn(p, p.again) || tooCold(s, p, p.again) ? null : p.again;
-  // Bare spots between growing plants get the same crop.
-  const here = p.cells.find((c) => c.crop && !c.ripe)?.crop;
-  return here && growsOn(p, here) && !tooCold(s, p, here) && !enough(s, here) ? here : bestCrop(s, p) ?? bestCrop(s, p, s.coins, true);
+/** The order for a plot: a crop, 'auto', 'same' for what you sowed there last, or null for none. A foreman sows the same again unless told otherwise. */
+export const orderOf = (p) => (p.again === undefined ? 'same' : p.again);
+/** Whether a foreman is at work here. */
+export const led = (s) => ready(s, 'foreman').some((b) => workersOf(s, b).length > 0);
+const isBare = (c) => !c.crop && !c.plan;
+/** What is sown next on this tile of a plot with an order, or null while it has to wait. An order counts even when the barn is full. */
+export function nextCrop(s, p, c = p.cells.find(isBare)) {
+  const order = orderOf(p), fits = (k) => CROPS[k] && growsOn(p, k) && !tooCold(s, p, k);
+  if (!order) return null;
+  if (CROPS[order]) return fits(order) ? order : null;
+  if (order === 'same' && fits(c?.own)) return c.own;
+  // Tiles next to fresh seeds get the same crop.
+  const fresh = p.cells.find((o) => o.plan || (o.crop && !o.ripe && o.growth < 0.5)), here = fresh && (fresh.plan ?? fresh.crop);
+  return fits(here) ? here : bestCrop(s, p) ?? bestCrop(s, p, s.coins, true);
 }
 /** Below this the foreman leaves the coins alone. */
 export const SEED_MONEY = 30;
-/** Whether the foreman should see to a plot now: it is harvested, or at least a third of it lies bare while the rest takes longer. */
-export const dueFor = (s, p) => { const bare = p.cells.filter((c) => !c.crop && !c.plan).length; return !!p.again && bare > 0 && (bare * 3 >= p.cells.length || !p.cells.some((c) => c.ripe > 0 || c.plan)) && s.coins >= SEED_MONEY && !!nextCrop(s, p); };
+/** Whether the foreman orders seeds for a plot now: as soon as a single tile is bare. */
+export const dueFor = (s, p) => !!orderOf(p) && s.coins >= SEED_MONEY && p.cells.some(isBare) && !!nextCrop(s, p);
 /** Why bare soil with an order is not sown, in words, or null. */
 export function whyBare(s, p) {
-  if (!p.again || !p.cells.some((c) => !c.crop && !c.plan)) return null;
+  if (!orderOf(p) || !p.cells.some(isBare)) return null;
   const office = ready(s, 'foreman');
   if (!office.length) return 'There is no foreman\'s office yet.';
   if (!office.some((b) => workersOf(s, b).length)) return 'Nobody works at the foreman\'s office, so nothing is sown again.';
   if (s.coins < SEED_MONEY) return `The foreman waits until you have ${SEED_MONEY} coins for seeds.`;
   if (CROPS[p.again] && !growsOn(p, p.again)) return `${CROPS[p.again].name} don't grow here.`;
   if (!nextCrop(s, p)) return 'Too cold for it now. The foreman waits until it grows again.';
-  return dueFor(s, p) ? 'The foreman is on his way.' : 'The foreman sows the free tiles as soon as a third of the plot is harvested.';
+  return null;
 }
 /** One order for all plots of a farm, and for those drawn later. Returns how many plots can take it. */
 export function orderFarm(s, b, again) {
@@ -385,13 +388,14 @@ export function orderFarm(s, b, again) {
   for (const p of list) p.again = again;
   return list.length;
 }
-/** Seeds for every plot of this farm that is due, so that the foreman walks to each farm only once. */
-export function planOrders(s, id) {
-  const at = s.plots.find((o) => o.id === id);
-  for (const plot of at ? s.plots.filter((o) => o.farm === at.farm) : []) {
-    if (!dueFor(s, plot)) continue;
-    const r = sow(s, nextCrop(s, plot), plotTiles(plot));
-    if (r.n) tell(plot.x + plot.w / 2, plot.y, `−${r.coins}`, 'coin');
+/** With a foreman at work, seeds are ordered the moment a tile is harvested. */
+export function planOrders(s) {
+  if (!led(s)) return;
+  for (const p of s.plots) {
+    if (!dueFor(s, p)) continue;
+    let coins = 0;
+    p.cells.forEach((c, i) => { if (isBare(c)) coins += sow(s, nextCrop(s, p, c), [[p.x + (i % p.w), p.y + Math.floor(i / p.w)]], true).coins; });
+    if (coins) tell(p.x + p.w / 2, p.y, `−${coins}`, 'coin');
   }
 }
 
@@ -455,9 +459,9 @@ export function charm(s, b) {
   const noise = s.buildings.filter((o) => o.built >= 1 && ['sawmill', 'mill', 'bakery', 'marketinn', 'brickworks'].includes(o.type) && Math.hypot(o.x - b.x, o.y - b.y) < 8).length;
   return Math.round(Math.max(-15, Math.min(20, nice) - noise * 9 + (knows(s, 'gardens') ? 7 : 0) + (is(s, 'garden') ? 8 : 0)));
 }
-export const UNMET = { well: 'a well nearby', food: 'food', bread: 'bread', veg: 'two kinds of vegetables', warm: 'firewood', treat: 'soup or jam', clothes: 'clothes', nice: 'prettier surroundings', feast: 'cake or wine', furniture: 'furniture', abroad: 'two goods from other villages' };
+export const UNMET = { well: 'water from a well nearby', food: 'food', bread: 'bread', veg: 'two kinds of vegetables', warm: 'firewood', treat: 'soup or jam', clothes: 'clothes', nice: 'prettier surroundings', feast: 'cake or wine', furniture: 'furniture', abroad: 'two goods from other villages' };
 /** What is missing around a home right now, no matter what is in the pantry. */
-export const placeLacks = (s, b) => [!wellNear(s, b.x, b.y) && 'well', BUILDINGS[b.type].tier >= 3 && charm(s, b) < PRETTY && 'nice'].filter(Boolean);
+export const placeLacks = (s, b) => [(!wellNear(s, b.x, b.y) || b.thirst >= 6) && 'well', BUILDINGS[b.type].tier >= 3 && charm(s, b) < PRETTY && 'nice'].filter(Boolean);
 /** Once a day in every village: families eat and moods change. */
 export function newDay(s) {
   let left = false;
@@ -534,6 +538,7 @@ export function problem(s, b) {
     return null;
   }
   if (b.type === 'steward' && !familyOf(s, b).length) return { icon: 'icon_work', text: 'The office needs a steward' };
+  if (b.type === 'well') return b.empty ? { icon: 'icon_can', text: 'A well has run dry. Homes and fields around it need a better well or another one' } : null;
   if (b.type === 'barn') {
     if (b === cartsOf(s) && (stored(s) >= 1 || s.buildings.some((o) => BUILDINGS[o.type].fields && sum(o.store ?? {}) >= 1)) && !ready(s, 'barn').some((o) => workersOf(s, o).length)) return { icon: 'icon_work', text: `Nobody carries goods from the farms and out of the barn${canHire(s, b).ok ? '' : ', and nobody is free'}` };
     const late = waitsLong(s), open = ready(s, 'barn').find((o) => workersOf(s, o).length < placesOf(s, o));
@@ -547,3 +552,15 @@ export function problem(s, b) {
   return why ? { icon: GOODS[here[0].idle] ? `icon_${here[0].idle}` : here[0].idle === 'trees' ? 'icon_axe' : 'icon_work', text: `${d.name}: ${why[0].toLowerCase()}${why.slice(1)}` } : null;
 }
 export const problems = (s) => s.buildings.map((b) => ({ b, ...problem(s, b) })).filter((o) => o.text);
+
+/** Everything that lies idle: people without work, workplaces nobody runs or where everybody waits, bare soil, and what farms could still take on. */
+export function idleIn(s) {
+  const work = s.buildings.filter((b) => placesOf(s, b));
+  return {
+    people: s.people.filter((p) => !hired(p) && !p.job && !p.trek && !p.haul),
+    empty: work.filter((b) => !workersOf(s, b).length),
+    resting: work.map((b) => ({ b, here: workersOf(s, b) })).filter(({ b, here }) => here.length && !BUILDINGS[b.type].fields && !['foreman', 'shop', 'yard'].includes(b.type) && here.every((p) => p.idle && !p.task && !p.trip && !p.way.length)).map(({ b, here }) => ({ b, why: here[0].idle })),
+    farms: s.buildings.filter((b) => BUILDINGS[b.type].fields && b.built >= 1).map((b) => { const plots = s.plots.filter((p) => p.farm === b.id); return { b, hands: workersOf(s, b).length, bare: plots.reduce((n, p) => n + p.cells.filter(isBare).length, 0), left: freeTiles(s, b), why: plots.map((p) => whyBare(s, p)).find(Boolean) ?? null }; }),
+    bad: s.plots.map((p) => ({ p, what: troubleOf(p) })).filter((o) => o.what),
+  };
+}
