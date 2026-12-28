@@ -329,6 +329,8 @@ export function view(canvas) {
         sprite(`${a.kind}${frame}`, a.x, a.y, { flip: a.left, lift: hop, alpha });
       });
     }
+    // Doors that carts go to: gold with a street to the barn, pale without. On the ground, so that none lies on the roof of the house in front.
+    for (const { x, y, on } of ghost?.doors ?? []) { const [sx, sy] = toScreen(x, y), k = camera.tile; c.fillStyle = on ? 'rgba(255,205,70,.75)' : 'rgba(255,255,255,.3)'; c.fillRect(sx + 3, sy + 3, k - 6, k - 6); c.strokeStyle = on ? GOLD : '#fff6d8'; c.lineWidth = 3; c.strokeRect(sx + 3, sy + 3, k - 6, k - 6); }
     things.sort((a, b) => a[0] - b[0]);
     for (const [, paint] of things) paint();
     // Smoke from every chimney with someone living below.
@@ -564,9 +566,7 @@ export function view(canvas) {
     if (v.sad) { c.strokeStyle = RED; c.lineWidth = 4; c.beginPath(); c.moveTo(sx - r * 0.75, sy + r * 0.75); c.lineTo(sx + r * 0.75, sy - r * 0.75); c.stroke(); }
   }
 
-  function ghosts({ tiles = [], what, face = 0, ok, sprite: name, box, trees, doors }) {
-    // Doors that carts go to: gold with a street to the barn, pale without.
-    for (const { x, y, on } of doors ?? []) { const [sx, sy] = toScreen(x, y), k = camera.tile; c.fillStyle = on ? 'rgba(255,205,70,.75)' : 'rgba(255,255,255,.3)'; c.fillRect(sx + 3, sy + 3, k - 6, k - 6); c.strokeStyle = on ? GOLD : '#fff6d8'; c.lineWidth = 3; c.strokeRect(sx + 3, sy + 3, k - 6, k - 6); }
+  function ghosts({ tiles = [], what, face = 0, ok, sprite: name, box, trees, link = null }) {
     if (box) {
       const [sx, sy] = toScreen(box.x, box.y), w = box.w * camera.tile, h = box.h * camera.tile;
       c.fillStyle = ok ? 'rgba(134,84,42,.5)' : 'rgba(196,52,32,.42)'; c.fillRect(sx, sy, w, h);
@@ -579,8 +579,8 @@ export function view(canvas) {
     for (const { x, y, ok: fine } of tiles) { const [sx, sy] = toScreen(x, y); c.fillStyle = fine ? 'rgba(255,246,196,.42)' : 'rgba(196,52,32,.42)'; c.fillRect(sx + 1, sy + 1, camera.tile - 2, camera.tile - 2); }
     for (const [x, y, kind] of trees ?? []) sprite(kind, x + 0.5, y + 0.98, { alpha: 0.7, grow: 0.7 });
     const d = BUILDINGS[what] && shapeOf(what, face), t = tiles[0];
-    // The step in front of the door, which can't be seen from behind.
-    if (d && !['well', 'pond', 'dock', 'greatbridge'].includes(what)) { const [sx, sy] = toScreen(t.x + d.door[0], t.y + d.door[1]), k = camera.tile; c.fillStyle = ok ? 'rgba(255,205,70,.6)' : 'rgba(196,52,32,.42)'; c.fillRect(sx + 3, sy + 3, k - 6, k - 6); c.strokeStyle = ok ? GOLD : RED; c.lineWidth = 3; c.strokeRect(sx + 3, sy + 3, k - 6, k - 6); c.lineWidth = 1; }
+    // Where a street should end, only for buildings that carts go to. Coloured like the other doors.
+    if (d && link !== null) { const [sx, sy] = toScreen(t.x + d.door[0], t.y + d.door[1]), k = camera.tile; c.fillStyle = !ok ? 'rgba(196,52,32,.42)' : link ? 'rgba(255,205,70,.75)' : 'rgba(255,255,255,.3)'; c.fillRect(sx + 3, sy + 3, k - 6, k - 6); c.strokeStyle = !ok ? RED : link ? GOLD : '#fff6d8'; c.lineWidth = 3; c.strokeRect(sx + 3, sy + 3, k - 6, k - 6); c.lineWidth = 1; }
     if (d) sprite(facing(what, face), t.x + d.w / 2, t.y + d.h + 0.12, { alpha: ok ? 0.8 : 0.5, flip: face === 1 });
     else if (name) for (const { x, y } of tiles) sprite(name, x + 0.5, y + 0.95, { alpha: 0.75 });
   }
