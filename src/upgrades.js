@@ -7,9 +7,9 @@ export const TOOLS = {
     { name: 'Steel spade', icon: 'eq_spade', coins: 45, does: 'Digs and sows 40% faster', speed: 0.6 },
     { name: 'Seed drill', icon: 'eq_drill', coins: 170, wood: 6, does: 'Digs and sows three times as fast', speed: 0.33 }] },
   can: { name: 'Watering', steps: [
-    { name: 'Watering can', icon: 'icon_can', does: 'Waters one tile at a time', tiles: 1 },
-    { name: 'Copper can', icon: 'eq_can', coins: 50, does: 'Waters 2 tiles at a time', tiles: 2 },
-    { name: 'Water barrel', icon: 'eq_barrel', coins: 190, wood: 8, does: 'Waters 5 tiles at a time', tiles: 5 }] },
+    { name: 'Watering can', icon: 'icon_can', does: 'Waters one tile at a time. Holds water for 24 tiles', tiles: 1, holds: 24 },
+    { name: 'Copper can', icon: 'eq_can', coins: 50, does: 'Waters 2 tiles at a time. Holds water for 40 tiles', tiles: 2, holds: 40 },
+    { name: 'Water barrel', icon: 'eq_barrel', coins: 190, wood: 8, does: 'Waters 5 tiles at a time. Holds water for 80 tiles', tiles: 5, holds: 80 }] },
   sickle: { name: 'Harvesting', steps: [
     { name: 'By hand', icon: 'icon_hand', does: 'Picks every plant by hand' },
     { name: 'Sickle', icon: 'eq_sickle', coins: 45, does: 'Harvests 40% faster', speed: 0.6 },
@@ -50,8 +50,8 @@ export const WORKS = {
   farm: { name: 'Farm', icon: 'eq_plot', steps: [{ does: 'Farmers work 3 tiles at a time, plots within 10 tiles. Room for 100 goods', reach: 10, hands: 3, tiles: 40, more: 6, keep: 100 }, { coins: 80, wood: 10, hours: 4, does: 'Farmers work 6 tiles at a time, plots within 13 tiles. Room for 180 goods', reach: 13, hands: 6, tiles: 50, more: 7.5, keep: 180 }, { coins: 200, wood: 18, hours: 6, does: 'Farmers work 10 tiles at a time, plots within 16 tiles. Room for 300 goods and a third farmer', jobs: 3, reach: 16, hands: 10, tiles: 65, more: 9, keep: 300 }] },
   barn: { name: 'Barn', icon: 'barn', steps: [{ does: 'Room for 180', room: 180, load: 50, pace: 1.3 }, { coins: 110, wood: 18, hours: 7, does: 'Room for 450, bigger and faster carts', room: 450, load: 80, pace: 1.5 }, { coins: 240, planks: 30, hours: 9, does: 'Room for 900, bigger and faster carts, and a third carrier', jobs: 3, room: 900, load: 120, pace: 1.7 }, { coins: 480, planks: 40, bricks: 24, hours: 12, does: 'Room for 1,500, bigger and faster carts, and a fourth carrier', jobs: 4, room: 1500, load: 160, pace: 1.9 }] },
   shop: { name: 'Farm shop', icon: 'shop', steps: [{ does: 'Room for 80 goods', shelf: 80, serves: 1 }, { coins: 160, wood: 16, hours: 6, does: 'Room for 180 goods, 2 customers served at once, more customers', shelf: 180, serves: 2 }, { coins: 480, planks: 40, hours: 10, does: 'Market hall: room for 360 goods, 3 customers served at once, many more customers, and a third seller', jobs: 3, serves: 3, shelf: 360 }] },
-  // hold: waterings a day. pump: how far it reaches into the fields. wet: how fast soil dries as long as there is water.
-  well: { name: 'Well', icon: 'well', steps: [{ does: '30 water a day, for fields within 9 tiles', pump: 9, hold: 30, wet: 2 / 3 }, { name: 'Pump', coins: 130, wood: 8, hours: 5, does: 'Pump: 80 water a day, for fields within 13 tiles', pump: 13, hold: 80, wet: 0.5 }, { name: 'Deep well', coins: 320, planks: 20, hours: 8, does: 'Deep well: 200 water a day, for fields within 17 tiles', pump: 17, hold: 200, wet: 0.4 }] },
+  // hold: water a day, about one for each tile. pump: how far away a farm or its fields may be. fill: hours to fill a can.
+  well: { name: 'Well', icon: 'well', steps: [{ does: '40 water a day, for farms within 12 tiles', pump: 12, hold: 40, fill: 0.12 }, { name: 'Pump', coins: 130, wood: 8, hours: 5, does: 'Pump: 90 water a day, for farms within 16 tiles. Cans fill faster', pump: 16, hold: 90, fill: 0.08 }, { name: 'Deep well', coins: 320, planks: 20, hours: 8, does: 'Deep well: 200 water a day, for farms within 22 tiles. Cans fill faster still', pump: 22, hold: 200, fill: 0.05 }] },
   yard: { name: 'Builders\' yard', icon: 'yard', steps: [{ does: 'Builds at normal speed', pace: 1 }, { coins: 120, wood: 6, hours: 3, does: 'Builds twice as fast', pace: 2 }, { coins: 280, wood: 14, hours: 5, does: 'Builds three times as fast', pace: 3 }] },
 };
 export const SEEDS = [{ does: 'Normal harvest', more: 1 }, { coins: 110, does: 'A quarter more', more: 1.25 }, { coins: 320, does: 'Half as much again', more: 1.5 }];

@@ -1,5 +1,5 @@
 // Village life: who works where, what is carried where, and what families need.
-import { W, H, cell, TREES } from './map.js';
+import { W, H, cell, TREES, placeAt } from './map.js';
 import { cartOf, step } from './upgrades.js';
 import { CROPS, STAGES, GOODS, OUTSIDE, BUILDINGS, NEEDS, EXTRAS, PRETTY, LODGE_REACH, ABROAD, PINCH, FINER, makesOf, mixOf, outputsOf, partsOf, addsOf, riseOf } from './data.js';
 import { knows } from './town.js';
@@ -11,9 +11,14 @@ import { DAY, WORK, seasonOf, ready, room, stored, sum, homes, familyOf, cartsOf
 export const sellable = Object.keys(GOODS).filter((k) => GOODS[k].sell);
 /** Meals are served at the inn, everything else is sold at the farm shop. */
 export const MEALS = sellable.filter((k) => GOODS[k].meal);
-/** Bowls of one meal that stand ready for guests. */
-export const TABLE = 24;
+/** Bowls of one meal that stand ready for guests, as long as you set no other number. */
+export const TABLE = 60;
+export const tableOf = (b) => b.limit ?? TABLE;
 const hosts = (s, b) => BUILDINGS[b.type].inn && s.place === 'home';
+/** Whether guests can eat this meal here. */
+const serves = (s, b, good) => GOODS[good].meal && hosts(s, b) && !s.hold[good];
+/** Bowls of a meal that families still lack in the barn, without what is on the way there. */
+const forKin = (s, good) => Math.max(0, reserveOf(s, good) - s.goods[good].n - s.buildings.reduce((n, b) => n + (BUILDINGS[b.type].inn ? b.store?.[good]?.n ?? 0 : 0), 0) - s.people.reduce((n, p) => n + (p.cart?.good === good && p.trip?.leg === 'back' ? p.cart.n : 0), 0));
 const FOOD = Object.keys(GOODS).filter((k) => GOODS[k].food);
 const byId = (s, id) => s.buildings.find((b) => b.id === id);
 const no = (why) => ({ ok: false, why });
@@ -29,9 +34,10 @@ function take(s, b, good, n) {
   return { q: from.q, at };
 }
 function put(s, b, good, n, q, at) {
-  if (GOODS[good].meal && hosts(s, b) && !s.hold[good] && foodFor(s)) {
-    // Guests first, the rest goes to the barn.
-    const table = (b.table ??= {})[good] ??= { n: 0, q }, some = outputsOf(b).includes(good) ? Math.max(0, Math.min(n, TABLE - table.n)) : n;
+  if (serves(s, b, good)) {
+    // Meals stay at the inn. Only what families still lack goes to the barn: once the tables are half full, or first when food is short.
+    const table = (b.table ??= {})[good] ??= { n: 0, q }, kin = Math.min(n, forKin(s, good)), half = foodFor(s) ? Math.max(0, tableOf(b) / 2 - table.n) : 0;
+    const some = n === 0 || !outputsOf(b).includes(good) ? n : Math.min(n - Math.min(kin, Math.max(0, n - half)), Math.max(0, tableOf(b) - table.n));
     pile(s, good, table, some, q, at); n -= some;
     if (n <= 0) return;
   }
@@ -78,7 +84,9 @@ export function wants(s, b) {
     const extra = addsOf(b), some = extra && Math.min(4, spare(s, extra, b));
     if (some >= 1 && have(s, b, extra) + coming(s, b, extra) < 1) goods.push({ good: extra, n: some, share: 3 });
     goods.sort((x, y) => x.share - y.share);
-    if (hosts(s, b) && foodFor(s)) for (const good of MEALS) { const has = (b.table?.[good]?.n ?? 0) + coming(s, b, good), n = Math.min(Math.floor(TABLE - has), spare(s, good, b)); if (!s.hold[good] && has < TABLE / 2 && n >= 4) goods.unshift({ good, n, share: 0 }); }
+    // Meals that lie in the barn come back to the tables.
+    if (foodFor(s)) for (const good of MEALS) if (serves(s, b, good)) { const has = (b.table?.[good]?.n ?? 0) + coming(s, b, good), n = Math.min(Math.floor(tableOf(b) - has), spare(s, good, b)); if (n >= 4) goods.push({ good, n, share: (4 * has) / tableOf(b) }); }
+    goods.sort((x, y) => x.share - y.share);
     return { room: Math.max(0, ...goods.map((o) => o.n)), goods };
   }
   if (BUILDINGS[b.type].fields) return { room: 0, goods: [] };
@@ -108,7 +116,7 @@ export function candidates(s, b) {
 export function assign(s, p, b) {
   if (b && workersOf(s, b).length >= placesOf(s, b)) return no('Every place is taken');
   if (b && !canWork(s, p, b)) return no('Only people from cottages can do this');
-  p.job = b?.id ?? null; p.idle = null; p.pause = 0; p.counter = false;
+  p.job = b?.id ?? null; p.idle = null; delete p.can; p.pause = 0; p.counter = false;
   if (b) { p.inside = false; p.rest = 0; }
   if (p.task && !p.trip && !p.haul && !p.basket && !p.bag && p.task.type !== 'sleep') { p.task = null; p.way = []; }
   return { ok: true };
@@ -154,7 +162,8 @@ export function carry(s, p, b) {
     if (!some) continue;
     const all = Math.min(w.room, w.goods.reduce((n, o) => n + o.n, 0)), fill = m ? 0 : sum(to.store) / step(to).shelf;
     let worth = 0;
-    if (m) { const lacks = parts.filter(([k]) => w.goods.some((o) => o.good === k)); worth = 90 - 9 * Math.min(...(lacks.length ? lacks : parts).map(([k, n]) => have(s, to, k) / n)); }
+    if (m && GOODS[w.goods[0].good].meal) worth = 90 - (60 * (to.table?.[w.goods[0].good]?.n ?? 0)) / tableOf(to);
+    else if (m) { const lacks = parts.filter(([k]) => w.goods.some((o) => o.good === k)); worth = 90 - 9 * Math.min(...(lacks.length ? lacks : parts).map(([k, n]) => have(s, to, k) / n)); }
     else if (to.type === 'tradepost') worth = 75;
     else if (all >= (fill < 0.2 ? 2 : 8)) worth = (to.type === 'shop' ? (fill < 0.15 ? 105 : 85) : 65) - 60 * fill;
     if (worth > 0) list.push({ to, worth: worth - Math.hypot(to.x - b.x, to.y - b.y) / 3 });
@@ -173,6 +182,15 @@ export function jobWork(s, p, b) {
   const taken = new Set(s.people.map((q) => q.task?.key));
   if (b.built < 1) return;
   if (b.type === 'lodge') {
+    // Trees you marked come first, wherever they stand and however much wood there is.
+    const marked = Object.keys(s.chop).filter((i) => placeAt(i % W, Math.floor(i / W)) === s.place && !taken.has(`chop${i}`) && !s.lost.has(`chop${i}`)).sort((x, y) => s.chop[x] - s.chop[y]);
+    for (const i of marked.slice(0, 4)) {
+      const x = i % W, y = Math.floor(i / W);
+      if (!go(s, p, x, y, true)) { s.lost.add(`chop${i}`); continue; }
+      p.task = { type: 'chop', x, y, key: `chop${i}` };
+      p.left = WORK.chop * (step(b).speed ?? 1) * slow(byId(s, p.home));
+      return;
+    }
     if (s.wood >= b.limit) p.idle = 'enough';
     else {
       const trees = treesNear(s, b).filter((i) => !taken.has(`fell${i}`) && !s.lost.has(`fell${i}`)).map((i) => ({ i, x: i % W, y: Math.floor(i / W) }))
@@ -186,7 +204,7 @@ export function jobWork(s, p, b) {
       p.idle = 'trees';
     }
   } else if (makesOf(b)) {
-    const barn = barnFor(s, b), full = (m) => have(s, barn, m.to) >= b.limit, mix = mixOf(b), out = goesOut(s, b), done = out ? Math.floor(have(s, b, out)) : 0;
+    const barn = barnFor(s, b), full = (m) => (serves(s, b, m.to) ? (b.table?.[m.to]?.n ?? 0) >= tableOf(b) - 1 && forKin(s, m.to) < 1 : have(s, barn, m.to) >= b.limit), mix = mixOf(b), out = goesOut(s, b), done = out ? Math.floor(have(s, b, out)) : 0;
     // People from here bring what they made to the barn. Carriers of the barn bring what they need.
     const making = s.people.filter((q) => q.task?.type === 'make' && q.job === b.id), left = (k) => have(s, b, k) - making.reduce((n, q) => n + (partsOf(recipeOf(b, q.task.n)).find(([g]) => g === k)?.[1] ?? 0), 0);
     const open = mix.filter(({ m }) => !full(m)), can = open.filter(({ m }) => Math.floor(have(s, b, m.to)) < 24 && partsOf(m).every(([k, n]) => left(k) >= n));

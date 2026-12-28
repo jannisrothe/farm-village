@@ -24,7 +24,7 @@ export const GOALS = [
   { text: 'Build a woodcutter\'s lodge', why: 'Every building takes wood. Put the lodge close to trees, then click it and hire someone. New trees are planted for the felled ones.', show: 'lodge', done: (s) => staffed(s, 'lodge') },
   { text: 'Let a second person help', why: 'One person is enough to run a workplace. Two get more done. Click the farm, for example, and hire a second one.', done: (s) => farms(s).reduce((n, b) => n + farmersOf(s, b).length, 0) > 1 || s.buildings.some((b) => workersOf(s, b).length > 1) },
   { text: 'Bake 5 flatbreads', why: 'A small mill grinds wheat into flour, a stone oven bakes it. Build both and hire someone for each.', show: 'handmill', count: (s) => upTo(made(s, 'flatbread'), 5), done: (s) => made(s, 'flatbread') >= 5 },
-  { text: 'Buy one upgrade', why: 'Better tools work at once, and one farmer manages more fields with them.', show: 'upgrades', done: improved },
+  { text: 'Buy one upgrade', why: 'Click a building, for example your farm, and choose Upgrades. Better tools work at once, and one farmer manages more fields with them.', done: improved },
   { text: 'Build a second farm', why: 'Another farm reaches more land. Its farmer works every plot in its circle.', show: 'farm', done: (s) => farms(s).length > 1 },
   { text: 'Grow into a hamlet', why: 'Every home needs a well nearby and food in the barn.', count: (s) => `${livedIn(s)} of ${STAGES[1].homes} homes`, done: (s) => s.stage >= 1 },
   { text: 'Cook 10 bowls of stew', why: 'Build a village inn and hire someone. Three potatoes, beans or radishes make four bowls. Families in huts like a warm meal, and guests pay for one at the inn.', show: 'inn', count: (s) => upTo(made(s, 'stew'), 10), done: (s) => made(s, 'stew') >= 10 },

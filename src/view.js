@@ -1,6 +1,6 @@
 // Draws the valley. Knows nothing about rules beyond reading the state.
 import { W, H, cell, chance, WATER, GRASS, TREES, paved, riverAt, armAt, onWater, regionAt, MARKS, ROAD_Y } from './map.js';
-import { BUILDINGS, DRY, changed, grown, reachOf, seasonOf, ways, outputsOf, sellers, LODGE_REACH, riseOf, seen, treesOn, shapeOf, sizeOf, troubleOf } from './rules.js';
+import { BUILDINGS, DRY, changed, grown, reachOf, seasonOf, ways, outputsOf, sellers, LODGE_REACH, riseOf, seen, treesOn, shapeOf, sizeOf, troubleOf, wellsOf, farmsAt } from './rules.js';
 import { PROJECTS } from './projects.js';
 import { problem, charm, daysToRise, canMoveUp } from './village.js';
 import { nature } from './nature.js';
@@ -28,14 +28,15 @@ async function loadTurned() {
   turnedSolid = painted(image); turned = image;
   for (const [name, at] of Object.entries(more)) places[name] = Object.assign(at, { turned: true });
 }
+/** Only villages with a building that could not be turned back to the front need these drawings. */
+let asked = false;
+const needTurned = (s) => { if (asked || !s.villages.some((v) => v.buildings.some((b) => b.face))) return; asked = true; loadTurned().catch((e) => console.warn('No turned buildings', e)); };
 export async function loadArt() {
   places = await (await fetch('assets/atlas.json')).json();
   atlas = new Image();
   atlas.src = 'assets/atlas.webp';
   await atlas.decode();
   solid = painted(atlas);
-  // Until this is there, turned buildings show their front.
-  loadTurned().catch((e) => console.warn('No turned buildings', e));
 }
 /** A picture of one drawing for buttons and cards. */
 export function icon(name, size) {
@@ -204,6 +205,7 @@ export function view(canvas) {
 
   /** ghost: what a tool would do. select: what is selected. hover: what the pointer is on. edit: a plot being changed. */
   function draw(s, dt, look, { ghost = null, select = null, hover = null, edit = null, layer = null } = {}) {
+    needTurned(s);
     time += dt; hits = []; white = look === 'winter';
     eve = Math.max(0, Math.min(1, eve + (s.evening ? dt : -dt) / 2.5));
     camera.tile += (camera.want - camera.tile) * Math.min(1, dt * 14);
@@ -240,7 +242,7 @@ export function view(canvas) {
     const put = (y, paint) => things.push([y, paint]);
     const same = (o, kind, ref) => o && o.kind === kind && o.ref === ref;
     const mark = (kind, ref) => (same(select, kind, ref) ? GOLD : same(hover, kind, ref) ? hover.colour ?? '#fff6d8' : null);
-    for (const n of near) for (const p of n.plots) plot(n, p, put, px);
+    for (const n of near) for (const p of n.plots) plot(n, p, put, px, ['road', 'trail', 'plot'].includes(ghost?.what) || same(select, 'plot', p.id));
     reaches(s, ghost, select);
     // A boat passes under the bridge, so it is painted first.
     for (const b of s.boats) if (b.dock) { if (Math.abs(b.y - ROAD_Y) < 4) boat(b); else if (!s.villages[0].buildings.some((o) => o.type === 'greatbridge' && Math.abs(b.y - o.y - 1) < 4)) put(b.y + 0.9, () => boat(b)); }
@@ -429,7 +431,32 @@ export function view(canvas) {
   }
 
   // ---------- plots ----------
-  function plot(s, p, put, px) {
+  /** The way into a plot: a trodden path through the gap and two tall posts with pennants. point: an arrow as well. */
+  function wayIn(gate, put, point) {
+    const { x, y, dx, dy } = gate, t = camera.tile, ex = x + (dx > 0 ? 1 : 0), ey = y + (dy > 0 ? 1 : 0), ends = dx ? [[ex, y], [ex, y + 1]] : [[x, ey], [x + 1, ey]];
+    // The path is made of small squares, looser towards its ends.
+    for (let a = 0; a < 14; a++) for (let b = 0; b < 8; b++) {
+      const along = -0.55 + (a / 14) * 1.5, across = b / 8, worn = 1 - Math.abs(along - 0.2) / 0.85 - Math.abs(across - 0.44) * 0.5;
+      if (chance(x * 14 + a, y * 8 + b, 71) > worn + 0.35) continue;
+      const [sx, sy] = dx ? toScreen(ex + dx * along - (dx < 0 ? 0.11 : 0), y + across) : toScreen(x + across, ey + dy * along - (dy < 0 ? 0.11 : 0));
+      c.fillStyle = chance(a, b, x + y) > 0.6 ? '#d9b273' : '#cba163'; c.fillRect(sx, sy, t * 0.135, t * 0.135);
+    }
+    const box = (sx, sy, w, h, colour) => { c.fillStyle = '#4a2916'; c.fillRect(sx - 0.03 * t, sy - 0.03 * t, w + 0.06 * t, h + 0.06 * t); c.fillStyle = colour; c.fillRect(sx, sy, w, h); };
+    ends.forEach(([px, py], n) => put(py + 0.12, () => {
+      const [sx, sy] = toScreen(px, py + 0.12), tall = 1.15 * t, w = 0.14 * t, side = dx ? dx : n ? 1 : -1;
+      box(sx - w / 2, sy - tall, w, tall, '#c98a3c'); c.fillStyle = '#e9bd72'; c.fillRect(sx - w / 2, sy - tall, w * 0.35, tall);
+      box(sx - w * 0.75, sy - tall - 0.06 * t, w * 1.5, 0.08 * t, '#fdf6e6');
+      const wave = Math.sin(time * 3 + px + n) * 0.03 * t, fx = sx + (side * w) / 2, fy = sy - tall + 0.08 * t;
+      for (const [grow, colour] of [[0.04 * t, '#4a2916'], [0, '#d8452f']]) { c.fillStyle = colour; c.beginPath(); c.moveTo(fx, fy - grow); c.lineTo(fx + side * (0.44 * t + grow * 2), fy + 0.14 * t + wave); c.lineTo(fx, fy + 0.28 * t + grow); c.fill(); }
+    }));
+    if (!point) return;
+    put(H * 2, () => {
+      const far = 0.75 + Math.sin(time * 4) * 0.1, [sx, sy] = dx ? toScreen(ex + dx * far, y + 0.5) : toScreen(x + 0.5, ey + dy * far), k = 0.3 * t;
+      c.beginPath(); c.moveTo(sx - dx * k, sy - dy * k); c.lineTo(sx + dx * k * 0.6 - dy * k, sy + dy * k * 0.6 - dx * k); c.lineTo(sx + dx * k * 0.6 + dy * k, sy + dy * k * 0.6 + dx * k); c.closePath();
+      c.strokeStyle = '#4a2916'; c.lineWidth = 5; c.stroke(); c.fillStyle = GOLD; c.fill();
+    });
+  }
+  function plot(s, p, put, px, point) {
     const gate = ways(s).gate.get(p.id), t = camera.tile;
     p.cells.forEach((o, k) => {
       const x = p.x + (k % p.w), y = p.y + Math.floor(k / p.w), [sx, sy] = toScreen(x, y);
@@ -450,6 +477,7 @@ export function view(canvas) {
       } else if (o.crop) put(y + 0.92, () => { const stage = o.ripe > 0 ? 3 : Math.min(2, Math.floor(o.growth * 3)); sprite(o.crop + stage, x + 0.5, y + (stage ? 1 : 0.88)); });
     });
     // The fence, with a gap where the gate is.
+    if (gate) wayIn(gate, put, point);
     const open = (x, y, dx, dy) => gate && gate.x === x && gate.y === y && gate.dx === dx && gate.dy === dy;
     const rail = (x, y) => put(y + 0.02, () => sprite('fence', x + 0.5, y + 0.1, { grow: 0.89, cold: true }));
     for (let x = p.x; x < p.x + p.w; x++) { if (!open(x, p.y, 0, -1)) rail(x, p.y); if (!open(x, p.y + p.h - 1, 0, 1)) rail(x, p.y + p.h); }
@@ -474,6 +502,9 @@ export function view(canvas) {
     if (wide2[ghost?.what] && ghost.tiles[0]) { const d = shapeOf(ghost.what, ghost.face); round(ghost.tiles[0].x + d.w / 2, ghost.tiles[0].y + 1, wide2[ghost.what]); }
     const chosen = select?.kind === 'building' ? s.buildings.find((b) => b.id === select.ref) : null;
     if (chosen && chosen.type !== 'farm' && wide2[chosen.type]) round(chosen.x + sizeOf(chosen).w / 2, chosen.y + 1, chosen.type === 'well' ? works('well').steps[chosen.level ?? 0].pump : wide2[chosen.type]);
+    // Which wells and farms belong together.
+    const pairs = chosen?.type === 'well' && chosen.built >= 1 ? farmsAt(s, chosen).map((b) => [chosen, b]) : chosen && BUILDINGS[chosen.type].fields && chosen.built >= 1 ? wellsOf(s, chosen).map((b) => [chosen, b]) : [];
+    for (const [a, b] of pairs) { const mid = (o) => toScreen(o.x + sizeOf(o).w / 2, o.y + sizeOf(o).h); c.beginPath(); c.moveTo(...mid(a)); c.lineTo(...mid(b)); c.strokeStyle = 'rgba(150,215,255,.95)'; c.lineWidth = 4; c.setLineDash([4, 8]); c.stroke(); c.setLineDash([]); }
     const owner = select?.kind === 'building' ? s.buildings.find((b) => b.id === select.ref) : select?.kind === 'plot' ? s.buildings.find((b) => b.id === s.plots.find((p) => p.id === select.ref)?.farm) : null;
     if (!ghost?.reach && owner && BUILDINGS[owner.type].fields && owner.built >= 1) ring(owner, true);
   }
@@ -541,7 +572,7 @@ export function view(canvas) {
     if (fells) { sprite(`builder_chop${beat}`, x, y, { ax: HANDS[`chop${beat}`], flip, ...own }); return; }
     if (t === 'fell') { sprite(`${who}_chop`, x, y + (beat ? 0.04 : 0), { ax: 0.4, flip, ...own }); return; }
     if (t === 'sow' && p.left > p.task.time / 2) { sprite(`${who}_dig`, x - 0.12, y + Math.abs(Math.sin(time * 5)) * 0.05, { ax: HANDS.dig, ...own }); return; }
-    if (t === 'water') { sprite(`${who}_water`, x - 0.15, y - 0.05, { ax: HANDS.water, ...own }); return; }
+    if (t === 'water' || t === 'fill') { sprite(`${who}_water`, x - 0.15, y - 0.05, { ax: HANDS.water, ...own }); return; }
     if (t === 'sow' || t === 'harvest') { sprite(`${who}_sow`, x - 0.15, y - 0.05 + Math.sin(time * 6) * 0.02, { ax: HANDS.sow, ...own }); return; }
     const row = p.dir === 'up' ? 2 : side ? 1 : 0, step = moving ? Math.floor(time * 8) % 4 : 0;
     const walk = () => sprite(who, x, y, { part: [step * 64, row * 92, 64, 92], flip: row === 1 && flip, ...own });
@@ -551,7 +582,7 @@ export function view(canvas) {
     if (cart && row === 2) { shade(x, y - 0.62, 0.5, 0.12); sprite(cart, x, y - 0.5, { lift: roll }); }
     if (cart && row === 1) shade(x + (flip ? -0.9 : 0.9), y - 0.06, 0.55, 0.12);
     // A harvest is carried in front, so from behind it peeks out from under the body.
-    const held = () => { if (p.bag) sprite(`crate_${p.bag.good}`, x + (side ? (flip ? -0.3 : 0.3) : 0), p.y + 0.66, { grow: 0.45 + 0.1 * (p.basketSize ?? 0) }); };
+    const held = () => { if (p.can > 0 && !p.bag) sprite('icon_can', x + (side ? (flip ? -0.3 : 0.3) : 0.2), p.y + 0.8, { grow: 0.42, flip }); if (p.bag) sprite(`crate_${p.bag.good}`, x + (side ? (flip ? -0.3 : 0.3) : 0), p.y + 0.66, { grow: 0.45 + 0.1 * (p.basketSize ?? 0) }); };
     const got = p.got ?? (p.basket && Object.keys(p.basket)[0]);
     const bought = () => { if (got) sprite(got === 'wood' ? 'logs' : `crate_${got}`, x + (side ? (flip ? -0.28 : 0.28) : 0), p.y + 0.68, { grow: got === 'wood' ? 0.3 : 0.42 }); };
     if (row === 2) { held(); bought(); }

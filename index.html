@@ -24,13 +24,14 @@
     <button data-do="village" id="b-village" aria-label="Village"><b>Village</b></button>
     <button data-do="idle" id="b-idle" aria-label="Idle"><b>Idle</b></button>
     <button data-do="valley" id="b-valley" aria-label="Valley" hidden><b>Valley</b></button>
-    <button data-do="upgrades" id="b-upgrades" aria-label="Upgrades"><b>Upgrades</b></button>
+    <button data-do="seeds" id="b-seeds" aria-label="Seeds"><b>Seeds</b></button>
     <button data-do="wildlife" id="b-wildlife" aria-label="Wildlife"><b>Wildlife</b></button>
     <button data-do="menu" id="b-menu" aria-pressed="false"><b>Menu</b></button>
     <button data-do="in" aria-label="Zoom in">+</button>
     <button data-do="out" aria-label="Zoom out">−</button>
   </div>
   <div id="menu" class="panel" hidden>
+    <div class="bar"><strong>Menu</strong></div>
     <button data-do="home">Back to the first village</button>
     <button data-do="look"><span id="look">Evening light</span></button>
     <button data-do="layer"><span id="layer">Layers</span></button>
@@ -42,8 +43,8 @@
   </div>
   <aside id="card" class="panel" hidden></aside>
   <section id="goal" class="panel" hidden aria-label="First steps"></section>
-  <section id="book" class="panel" hidden aria-label="Village, upgrades and wildlife"></section>
-  <button id="tip" class="panel" hidden></button>
+  <section id="book" class="panel" hidden aria-label="Village, seeds and wildlife"></section>
+  <div id="tip" class="panel" hidden><span role="status"></span><button class="x" aria-label="Close" title="Close">×</button></div>
   <nav>
     <div id="items" class="panel" hidden></div>
     <div id="groups" class="panel"></div>

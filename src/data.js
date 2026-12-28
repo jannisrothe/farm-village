@@ -2,10 +2,10 @@
 export const SEASON_DAYS = 6;
 // grow: how fast crops grow, hardy ones keep growing in winter. dries: how fast soil dries. pay: what customers pay. come: how many come.
 export const SEASONS = [
-  { id: 'spring', name: 'Spring', grow: 1, hardy: 1, yields: 1, dries: 2.5, pay: 1, come: 1 },
-  { id: 'summer', name: 'Summer', grow: 1.15, hardy: 1, yields: 1, dries: 3.4, pay: 1, come: 1.15 },
-  { id: 'autumn', name: 'Autumn', grow: 0.9, hardy: 1, yields: 1.2, dries: 2, pay: 1, come: 1 },
-  { id: 'winter', name: 'Winter', grow: 0.35, hardy: 0.85, yields: 1, dries: 0.6, pay: 1.25, come: 0.85 },
+  { id: 'spring', name: 'Spring', grow: 1, hardy: 1, yields: 1, dries: 1.4, pay: 1, come: 1 },
+  { id: 'summer', name: 'Summer', grow: 1.15, hardy: 1, yields: 1, dries: 1.9, pay: 1, come: 1.15 },
+  { id: 'autumn', name: 'Autumn', grow: 0.9, hardy: 1, yields: 1.2, dries: 1.1, pay: 1, come: 1 },
+  { id: 'winter', name: 'Winter', grow: 0.35, hardy: 0.85, yields: 1, dries: 0.35, pay: 1.25, come: 0.85 },
 ];
 
 // homes: how many lived-in homes it takes. A stage once reached stays.
@@ -117,7 +117,7 @@ export const BUILDINGS = {
   manor3: { name: 'Manor', w: 4, h: 2, door: 1, home: true, tier: 4 },
   shop: { name: 'Farm shop', w: 6, h: 3, door: 2, coins: 70, wood: 14, hours: 5, jobs: 2, trade: 'Seller', note: 'Customers buy here, and that is where your coins come from. It needs a seller' },
   barn: { name: 'Barn', w: 5, h: 2, door: 2, coins: 60, wood: 14, hours: 6, jobs: 2, trade: 'Carrier', note: 'Keeps the harvest. Its carriers fetch it from the farms and take goods to the shop and the workshops' },
-  well: { name: 'Well', w: 2, h: 1, door: 0, coins: 30, wood: 2, hours: 3, note: 'Water for homes and fields nearby. Every well holds only so much a day' },
+  well: { name: 'Well', w: 2, h: 1, door: 0, coins: 30, wood: 2, hours: 3, note: 'Water for homes nearby and for the farms around it. Every well holds only so much a day' },
   handmill: { name: 'Small mill', w: 4, h: 2, door: 1, coins: 25, wood: 6, hours: 3, jobs: 2, trade: 'Miller', makes: { from: 'wheat', n: 3, to: 'flour', gives: 2, hours: 0.4 }, output: 'flour', note: 'Grinds wheat into flour by hand. Can grow into a windmill', next: 'mill',
     rise: { name: 'Windmill', coins: 145, planks: 24, hours: 8, stage: 2, does: 'Windmill: more flour from less wheat, twice as fast' } },
   oven: { name: 'Stone oven', w: 5, h: 2, door: 1, coins: 35, wood: 6, hours: 4, jobs: 2, trade: 'Baker', makes: { from: 'flour', n: 2, to: 'flatbread', gives: 4, hours: 0.5 }, output: 'flatbread', note: 'Bakes flour into flatbread. Can grow into a bakery', next: 'bakery',
@@ -125,7 +125,7 @@ export const BUILDINGS = {
   inn: { name: 'Village inn', w: 5, h: 2, door: 2, coins: 90, wood: 18, hours: 7, stage: 1, jobs: 2, inn: true, trade: 'Innkeeper', recipes: STEWS, adds: 'spice', output: 'stew', note: 'Cooks vegetables into stew. In your first village guests eat and drink here and pay for it. Can grow into a market inn', next: 'marketinn',
     rise: { name: 'Market inn', coins: 200, planks: 30, hours: 9, stage: 3, does: 'Market inn: soup for townhouses as well as stew, a quarter faster' } },
   marketinn: { name: 'Market inn', w: 5, h: 2, door: 2, planks: 30, hours: 10, stage: 3, jobs: 2, skill: 2, inn: true, trade: 'Innkeeper', recipes: [...STEWS, ...[['cabbage', 'Cabbage', 3, 2], ['leek', 'Leek', 3, 2], ['pumpkin', 'Pumpkin', 2, 3], ['mushroom', 'Mushroom', 2, 2]].map(([from, name, n, gives]) => ({ name: `${name} soup`, from, n, to: 'soup', gives, hours: 0.7 })), { name: 'Dried mushroom soup', from: 'dried', n: 1, to: 'soup', gives: 3, hours: 0.7 }], adds: 'spice', output: 'stew', note: 'Cooks vegetables into stew and soup. In your first village guests eat and drink here and pay for it' },
-  lodge: { name: 'Woodcutter\'s lodge', w: 4, h: 2, door: 1, coins: 40, wood: 6, hours: 4, jobs: 2, trade: 'Woodcutter', output: 'wood', note: 'Fells grown trees within 12 tiles and plants new ones' },
+  lodge: { name: 'Woodcutter\'s lodge', w: 4, h: 2, door: 1, coins: 40, wood: 6, hours: 4, jobs: 2, trade: 'Woodcutter', output: 'wood', note: 'Fells grown trees within 12 tiles and plants new ones. Trees you mark with Clear come first, wherever they stand' },
   sawmill: { name: 'Sawmill', w: 5, h: 2, door: 2, coins: 110, wood: 24, hours: 8, stage: 1, jobs: 2, trade: 'Sawyer', makes: { from: 'wood', n: 3, to: 'planks', gives: 2, hours: 0.9 }, output: 'planks', note: 'Cuts wood into planks' },
   mill: { name: 'Windmill', w: 4, h: 2, door: 1, planks: 24, hours: 10, stage: 2, jobs: 2, skill: 2, trade: 'Miller', makes: { from: 'wheat', n: 4, to: 'flour', gives: 3, hours: 0.6 }, output: 'flour', note: 'Grinds wheat into flour' },
   bakery: { name: 'Bakery', w: 5, h: 2, door: 1, planks: 20, hours: 9, stage: 2, jobs: 2, skill: 2, trade: 'Baker', recipes: [{ name: 'Bread', from: 'flour', n: 2, to: 'bread', gives: 3, hours: 0.6 }, { name: 'Flatbread', from: 'flour', n: 2, to: 'flatbread', gives: 5, hours: 0.4 }], output: 'bread', note: 'Bakes flour into bread' },
