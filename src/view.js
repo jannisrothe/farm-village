@@ -59,6 +59,34 @@ function silhouette(name, [ox, oy, w, h], colour) {
   return shapes.get(key);
 }
 
+// The posts of a gate: the post of the fence, twice as long. One of them carries a small wooden sign that points to the opening.
+const GATE = { w: 66, h: 104, post: 24 }, posts = new Map();
+function gatePost(sign, snowy) {
+  const key = `${sign},${snowy}`;
+  if (!posts.has(key)) {
+    const canvas = Object.assign(document.createElement('canvas'), { width: GATE.w, height: GATE.h }), c = canvas.getContext('2d'), [px, py, w] = places.post, box = (colour, x, y, a, b) => { c.fillStyle = colour; c.fillRect(x, y, a, b); };
+    // Top and foot as they are, the wood between them repeated, every other time upside down so that no seam shows.
+    for (let y = 17, turn = false; y < GATE.h - 5; y += 31, turn = !turn) {
+      const n = Math.min(31, GATE.h - 5 - y); c.save(); c.translate(GATE.post, turn ? y + n : y); if (turn) c.scale(1, -1);
+      c.drawImage(atlas, px, py + (turn ? 48 - n : 17), w, n, 0, 0, w, n); c.restore();
+    }
+    c.drawImage(atlas, px, py, w, 17, GATE.post, 0, w, 17); c.drawImage(atlas, px, py + 48, w, 5, GATE.post, GATE.h - 5, w, 5);
+    if (snowy) box('#f4f7f8', GATE.post + 3, 1, 12, 5);
+    if (sign) {
+      // An arrow made of a plank, row by row. grow: 1 for the dark edge around it.
+      const top = 17, high = 27, plank = (grow, colour) => { for (let y = -grow; y < high + grow; y++) { const tip = Math.round((high / 2 - Math.abs(y - (high - 1) / 2)) * 0.9); box(colour(y), 3 - grow, top + y, 45 + tip + grow * 2, 1); } };
+      plank(2, () => '#2b0f02');
+      plank(0, (y) => (y < 2 ? '#fff0b0' : y > high - 4 ? '#c07a34' : y % 7 === 5 ? '#dfa45a' : '#f3c988'));
+      // A seedling and two lines of writing nobody can read.
+      box('#4f7d2f', 12, top + 11, 2, 10); box('#6ea53d', 7, top + 7, 5, 4); box('#6ea53d', 14, top + 5, 5, 4); box('#4f7d2f', 9, top + 10, 3, 2); box('#4f7d2f', 14, top + 8, 3, 2);
+      for (const [x, y, n] of [[24, 8, 9], [35, 8, 11], [24, 16, 13], [39, 16, 5]]) box('#6b3a17', x, top + y, n, 3);
+      if (snowy) { box('#f4f7f8', 3, top - 3, 46, 4); box('#c3d2dc', 3, top + 1, 46, 1); }
+    }
+    posts.set(key, canvas);
+  }
+  return posts.get(key);
+}
+
 // Snow on everything that faces the sky, painted once for every drawing.
 const covers = new Map();
 function snow(name) {
@@ -431,10 +459,15 @@ export function view(canvas) {
   }
 
   // ---------- plots ----------
-  /** The way into a plot: a gap between two posts of the fence, a little taller than the others. point: an arrow as well. */
+  /** The way into a plot: a gap between two long posts, one with a sign. point: an arrow as well. */
   function wayIn(gate, put, point) {
     const { x, y, dx, dy } = gate, t = camera.tile, ex = x + (dx > 0 ? 1 : 0), ey = y + (dy > 0 ? 1 : 0), ends = dx ? [[ex, y], [ex, y + 1]] : [[x, ey], [x + 1, ey]];
-    for (const [px, py] of ends) put(py + 0.12, () => sprite('post', px, py + 0.1, { grow: 0.95 }));
+    ends.forEach(([px, py], n) => put(py + 0.12, () => {
+      // The sign hangs on the left post, or on the front one when the opening is at a side, and points inside.
+      const sign = n === (dx ? 1 : 0), k = (t / 64) * 0.85, [sx, sy] = toScreen(px, py + 0.1);
+      c.save(); c.translate(Math.round(sx * dpr) / dpr, Math.round((sy - GATE.h * k) * dpr) / dpr); if (dx > 0) c.scale(-1, 1);
+      c.drawImage(gatePost(sign, !!white), -(GATE.post + 9) * k, 0, GATE.w * k, GATE.h * k); c.restore();
+    }));
     if (!point) return;
     put(H * 2, () => {
       const far = 0.75 + Math.sin(time * 4) * 0.1, [sx, sy] = dx ? toScreen(ex + dx * far, y + 0.5) : toScreen(x + 0.5, ey + dy * far), k = 0.3 * t;

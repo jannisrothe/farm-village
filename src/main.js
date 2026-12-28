@@ -664,15 +664,18 @@ function pages() {
   for (const k of ['shop', 'stock', 'village', 'overview', 'valley', 'seeds', 'wildlife']) $(`#b-${k}`).setAttribute('aria-pressed', book?.page === k);
   if (!book) return;
   const top = el('div', '', { className: 'top' }), out = [top];
-  top.append(el('h2', { shop: 'Farm shop', stock: 'Stock', seeds: 'Better seeds', wildlife: 'Wildlife', valley: 'The valley', overview: 'Overview', village: s.villages.length > 1 ? s.title : g.STAGES[s.stage].name }[book.page]), cross(() => { book = null; pages(); }));
+  top.append(el('h2', { shop: 'Farm shop', stock: 'Stock', seeds: 'Seeds / Crops', wildlife: 'Wildlife', valley: 'The valley', overview: 'To do', village: s.villages.length > 1 ? s.title : g.STAGES[s.stage].name }[book.page]), cross(() => { book = null; pages(); }));
   if (book.page === 'village') village(out);
   else if (book.page === 'overview') overview(out);
   else if (book.page === 'valley') valleyPage(out);
   else if (book.page === 'shop') shopPage(out, g.capital(s));
   else if (book.page === 'stock') stockPage(out);
   else if (book.page === 'seeds') {
-    out.push(el('p', 'Better seeds bring more from every tile, on every farm. Upgrades for buildings and tools are on the buildings themselves: click one and choose Upgrades.'));
-    for (const u of g.upgrades(s).filter((o) => o.group === 'Seeds')) out.push(upgrade(u, 48, () => pages()));
+    out.push(parts([['Better seeds'], ['Crops']]));
+    if (book.tab === 'Crops') cropsPage(out); else {
+      out.push(el('p', 'Better seeds bring more from every tile, on every farm. Upgrades for buildings and tools are on the buildings themselves: click one and choose Upgrades.'));
+      for (const u of g.upgrades(s).filter((o) => o.group === 'Seeds')) out.push(upgrade(u, 48, () => pages()));
+    }
   } else {
     out.push(el('p', 'Nobody owns these animals. They come when they find a place they like, and leave when it is gone. The more kinds live here, the more customers visit.'));
     const now = nature(s);
@@ -687,22 +690,26 @@ function pages() {
   fill(box, out);
 }
 
-/** What needs a look, what lies idle, and what is growing. */
+/** Buttons that switch between the parts of a page. The first part is open unless another one was chosen. */
+function parts(list) {
+  const row = el('div', '', { className: 'tabs' }); book.tab ??= list[0][0];
+  for (const [k, n] of list) { const b = el('button', n ? `${k} (${n})` : k, { onclick: () => { book.tab = k; holding = false; pages(); } }); b.setAttribute('aria-pressed', book.tab === k); row.append(b); }
+  return row;
+}
+/** What needs a look, and what lies idle. */
 function overview(out) {
-  const o = vil.idleIn(s), tab = book.tab ??= 'Notices', notices = o.bad.length + o.empty.length + o.resting.length, tabs = el('div', '', { className: 'tabs' });
-  for (const k of ['Notices', 'Idle', 'Crops']) { const b = el('button', k === 'Notices' && notices ? `Notices (${notices})` : k, { onclick: () => { book.tab = k; holding = false; pages(); } }); b.setAttribute('aria-pressed', tab === k); tabs.append(b); }
-  out.push(tabs);
-  if (tab === 'Crops') return cropsPage(out);
+  const o = vil.idleIn(s), problems = o.bad.length + o.empty.length + o.resting.length;
+  out.push(parts([['Needs a look', problems], ['Free to use']]));
   const row = (art, title, text, end) => { const n = el('div', '', { className: 'row' }), t = el('div'); t.append(el('strong', title), el('p', text)); n.append(icon(art, 40), t, end); out.push(n); };
   const show = (b) => el('button', 'Show', { onclick: () => look(b) }), field = (p) => el('button', 'Show', { onclick: () => { choose(null, null); book = null; picked = { kind: 'plot', ref: p.id }; camera.x = p.x + p.w / 2; camera.y = p.y + p.h / 2; v.keep(); holding = false; pages(); card(); } });
   const hire = (b) => { const box = el('div', '', { className: 'pair' }); if (vil.canHire(s, b).ok) box.append(el('button', 'Hire someone', { onclick: () => { const r = vil.hire(s, b); say(r.ok ? 'Hired.' : `${r.why}.`); holding = false; pages(); save(); } })); box.append(show(b)); return box; };
   const bare = o.farms.reduce((n, f) => n + f.bare, 0), left = o.farms.reduce((n, f) => n + Math.max(0, f.hands ? f.left : 0), 0), name = (b) => g.nameOf(s, b);
-  const facts = el('dl'); for (const [k, n] of tab === 'Notices' ? [['Fields in trouble', o.bad.length], ['Workplaces nobody runs', o.empty.length], ['Workplaces standing still', o.resting.length]] : [['People without work', o.people.length], ['Bare tiles', bare], ['Tiles farms could still take on', left]]) facts.append(el('dt', k), el('dd', n)); out.push(facts);
-  if (tab === 'Notices') {
+  const facts = el('dl'); for (const [k, n] of book.tab === 'Needs a look' ? [['Fields in trouble', o.bad.length], ['Workplaces nobody runs', o.empty.length], ['Workplaces standing still', o.resting.length]] : [['People without work', o.people.length], ['Bare tiles', bare], ['Tiles farms could still take on', left]]) facts.append(el('dt', k), el('dd', n)); out.push(facts);
+  if (book.tab === 'Needs a look') {
     if (o.bad.length) { out.push(el('h3', 'Fields in trouble')); for (const { p, what } of o.bad) row(what === 'dry' ? 'icon_can' : 'eq_spade', `Plot of ${name(g.farmOf(s, p))}, ${p.w} × ${p.h}`, what === 'dry' ? `Thirsty plants. ${thirst(g.farmOf(s, p))}` : `Worn soil. ${s.stage ? 'Sow beans or let it rest.' : 'Let it rest.'}`, field(p)); }
     if (o.empty.length) { out.push(el('h3', 'Nobody works here')); for (const b of o.empty) row(b.type, name(b), vil.canHire(s, b).ok ? 'Someone is free for it' : `${vil.canHire(s, b).why}`, hire(b)); }
     if (o.resting.length) { out.push(el('h3', 'Standing still')); for (const { b, why } of o.resting) row(b.type, name(b), IDLE[why] ?? 'Nothing to do right now', show(b)); }
-    if (!notices) out.push(el('p', 'No trouble anywhere.', { className: 'good' }));
+    if (!problems) out.push(el('p', 'No trouble anywhere.', { className: 'good' }));
     return;
   }
   if (o.people.length) {
@@ -1221,9 +1228,9 @@ function frame(now) {
 addEventListener('pagehide', save);
 $('#stock').onclick = (e) => {
   if (!e.target.closest('[data-page]')) return $('#b-stock').click();
-  const open = book?.page === 'overview' && book.tab === 'Idle';
+  const open = book?.page === 'overview' && book.tab === 'Free to use';
   if (open || book?.page !== 'overview') $('#b-overview').click();
-  if (!open) { book.tab = 'Idle'; holding = false; pages(); }
+  if (!open) { book.tab = 'Free to use'; holding = false; pages(); }
 };
 for (const [k, art] of [['shop', 'icon_coin'], ['stock', 'barn'], ['village', 'icon_home'], ['overview', 'icon_people'], ['seeds', 'icon_seeds'], ['wildlife', 'eq_paws'], ['valley', 'icon_map'], ['menu', 'icon_menu']]) $(`#b-${k}`).prepend(icon(art, 24));
 for (const [k, art] of [['home', 'icon_home'], ['look', 'icon_evening'], ['layer', 'icon_layers'], ['sound', 'icon_sound'], ['music', 'icon_music']]) $(`#menu [data-do=${k}]`).prepend(icon(art, 26));
