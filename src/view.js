@@ -59,12 +59,22 @@ function silhouette(name, [ox, oy, w, h], colour) {
   return shapes.get(key);
 }
 
-// The posts of a gate: the post of the fence, twice as long. One of them carries a small wooden sign that points to the opening.
-const GATE = { w: 66, h: 104, post: 24 }, posts = new Map();
+// The posts of a gate: the post of the fence, twice as long. One of them carries a small wooden sign on its outer side.
+const GATE = { w: 78, h: 104, post: 60 }, posts = new Map();
 function gatePost(sign, snowy) {
   const key = `${sign},${snowy}`;
   if (!posts.has(key)) {
     const canvas = Object.assign(document.createElement('canvas'), { width: GATE.w, height: GATE.h }), c = canvas.getContext('2d'), [px, py, w] = places.post, box = (colour, x, y, a, b) => { c.fillStyle = colour; c.fillRect(x, y, a, b); };
+    if (sign) {
+      // An arrow made of a plank, row by row. grow: 1 for the dark edge around it.
+      const top = 17, high = 27, plank = (grow, colour) => { for (let y = -grow; y < high + grow; y++) { const tip = Math.round((high / 2 - Math.abs(y - (high - 1) / 2)) * 0.9); box(colour(y), 17 - tip - grow, top + y, 45 + tip + grow, 1); } };
+      plank(2, () => '#2b0f02');
+      plank(0, (y) => (y < 2 ? '#fff0b0' : y > high - 4 ? '#c07a34' : y % 7 === 5 ? '#dfa45a' : '#f3c988'));
+      // A seedling and two lines of writing nobody can read.
+      box('#4f7d2f', 20, top + 11, 2, 10); box('#6ea53d', 15, top + 7, 5, 4); box('#6ea53d', 22, top + 5, 5, 4); box('#4f7d2f', 17, top + 10, 3, 2); box('#4f7d2f', 22, top + 8, 3, 2);
+      for (const [x, y, n] of [[32, 8, 9], [43, 8, 11], [32, 16, 13], [47, 16, 5]]) box('#6b3a17', x, top + y, n, 3);
+      if (snowy) { box('#f4f7f8', 16, top - 3, 44, 4); box('#c3d2dc', 16, top + 1, 44, 1); }
+    }
     // Top and foot as they are, the wood between them repeated, every other time upside down so that no seam shows.
     for (let y = 17, turn = false; y < GATE.h - 5; y += 31, turn = !turn) {
       const n = Math.min(31, GATE.h - 5 - y); c.save(); c.translate(GATE.post, turn ? y + n : y); if (turn) c.scale(1, -1);
@@ -72,16 +82,6 @@ function gatePost(sign, snowy) {
     }
     c.drawImage(atlas, px, py, w, 17, GATE.post, 0, w, 17); c.drawImage(atlas, px, py + 48, w, 5, GATE.post, GATE.h - 5, w, 5);
     if (snowy) box('#f4f7f8', GATE.post + 3, 1, 12, 5);
-    if (sign) {
-      // An arrow made of a plank, row by row. grow: 1 for the dark edge around it.
-      const top = 17, high = 27, plank = (grow, colour) => { for (let y = -grow; y < high + grow; y++) { const tip = Math.round((high / 2 - Math.abs(y - (high - 1) / 2)) * 0.9); box(colour(y), 3 - grow, top + y, 45 + tip + grow * 2, 1); } };
-      plank(2, () => '#2b0f02');
-      plank(0, (y) => (y < 2 ? '#fff0b0' : y > high - 4 ? '#c07a34' : y % 7 === 5 ? '#dfa45a' : '#f3c988'));
-      // A seedling and two lines of writing nobody can read.
-      box('#4f7d2f', 12, top + 11, 2, 10); box('#6ea53d', 7, top + 7, 5, 4); box('#6ea53d', 14, top + 5, 5, 4); box('#4f7d2f', 9, top + 10, 3, 2); box('#4f7d2f', 14, top + 8, 3, 2);
-      for (const [x, y, n] of [[24, 8, 9], [35, 8, 11], [24, 16, 13], [39, 16, 5]]) box('#6b3a17', x, top + y, n, 3);
-      if (snowy) { box('#f4f7f8', 3, top - 3, 46, 4); box('#c3d2dc', 3, top + 1, 46, 1); }
-    }
     posts.set(key, canvas);
   }
   return posts.get(key);
@@ -121,7 +121,7 @@ const CRATES = ['salt', 'glass', 'tea', 'nutcake', 'lemon', 'spice', 'jars', 'cu
 // People who work indoors are not drawn.
 /** Work clothes for builders, sellers and carriers. Whoever has none in their size keeps their own. */
 const CLOTHES = { yard: { man: 'builder' }, shop: { woman: 'seller' }, barn: { man: 'porter' }, dock: { man: 'porter' } };
-const dressed = (n, p) => { const at = n.buildings.find((b) => b.id === p.job), who = CLOTHES[at?.type]?.[p.who], load = p.bag ? { basketSize: at?.tools?.cart ?? 0 } : null; return who || load ? { ...p, ...load, ...(who ? { who, look: who === 'seller' ? (p.look ?? 0) % 3 : 0 } : {}) } : p; };
+const dressed = (n, p) => { const at = n.buildings.find((b) => b.id === p.job), who = CLOTHES[p.lead ? 'yard' : at?.type]?.[p.who], load = p.bag ? { basketSize: at?.tools?.cart ?? 0 } : null; return who || load ? { ...p, ...load, ...(who ? { who, look: who === 'seller' ? (p.look ?? 0) % 3 : 0 } : {}) } : p; };
 const away = (p) => p.inside || p.trek || (['make', 'teach', 'tend'].includes(p.task?.type) && !p.way.length);
 const lived = (b) => !BUILDINGS[b.type].tier || b.family;
 const CHANGES = new Set([...TREES, 'bush']);
@@ -380,6 +380,7 @@ export function view(canvas) {
     if (layer) for (const n of near) layers(n, layer);
     light(s, near);
     for (const n of near) signs(n);
+    owners(s, ghost, select);
     if (ghost) ghosts(ghost);
     const chosen = select?.kind === 'plot' ? s.plots.find((p) => p.id === select.ref) : null;
     if (chosen) handles(edit?.box ?? chosen, edit ? edit.ok : true, px);
@@ -463,7 +464,7 @@ export function view(canvas) {
   function wayIn(gate, put, point) {
     const { x, y, dx, dy } = gate, t = camera.tile, ex = x + (dx > 0 ? 1 : 0), ey = y + (dy > 0 ? 1 : 0), ends = dx ? [[ex, y], [ex, y + 1]] : [[x, ey], [x + 1, ey]];
     ends.forEach(([px, py], n) => put(py + 0.12, () => {
-      // The sign hangs on the left post, or on the front one when the opening is at a side, and points inside.
+      // The sign hangs on the left post, or on the front one when the opening is at a side, and always stands off to the outside.
       const sign = n === (dx ? 1 : 0), k = (t / 64) * 0.85, [sx, sy] = toScreen(px, py + 0.1);
       c.save(); c.translate(Math.round(sx * dpr) / dpr, Math.round((sy - GATE.h * k) * dpr) / dpr); if (dx > 0) c.scale(-1, 1);
       c.drawImage(gatePost(sign, !!white), -(GATE.post + 9) * k, 0, GATE.w * k, GATE.h * k); c.restore();
@@ -526,6 +527,18 @@ export function view(canvas) {
     for (const [a, b] of pairs) { const mid = (o) => toScreen(o.x + sizeOf(o).w / 2, o.y + sizeOf(o).h); c.beginPath(); c.moveTo(...mid(a)); c.lineTo(...mid(b)); c.strokeStyle = 'rgba(150,215,255,.95)'; c.lineWidth = 4; c.setLineDash([4, 8]); c.stroke(); c.setLineDash([]); }
     const owner = select?.kind === 'building' ? s.buildings.find((b) => b.id === select.ref) : select?.kind === 'plot' ? s.buildings.find((b) => b.id === s.plots.find((p) => p.id === select.ref)?.farm) : null;
     if (!ghost?.reach && owner && BUILDINGS[owner.type].fields && owner.built >= 1) ring(owner, true);
+  }
+  /** Which farm works which plot, written on every plot while a farm or a plot is chosen or a new one is drawn. */
+  function owners(s, ghost, select) {
+    const plot = select?.kind === 'plot' && s.plots.find((p) => p.id === select.ref), farm = ghost?.reach ? ghost.farm : plot ? plot.farm : select?.kind === 'building' && s.buildings.some((b) => b.id === select.ref && BUILDINGS[b.type].fields) ? select.ref : null;
+    if (!farm && !ghost?.reach) return;
+    for (const p of s.plots) {
+      const [sx, sy] = toScreen(p.x, p.y), w = p.w * camera.tile, h = p.h * camera.tile, own = p.farm === farm, name = s.buildings.find((b) => b.id === p.farm)?.title ?? 'Farm';
+      if (own) { c.strokeStyle = GOLD; c.lineWidth = 4; c.strokeRect(sx, sy, w, h); }
+      c.font = '700 14px Figtree, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      const n = c.measureText(name).width + 16, mx = sx + w / 2, my = sy + h / 2;
+      c.fillStyle = '#4a2916'; c.fillRect(mx - n / 2 - 2, my - 14, n + 4, 28); c.fillStyle = own ? GOLD : '#fdf6e6'; c.fillRect(mx - n / 2, my - 12, n, 24); c.fillStyle = '#4a2916'; c.fillText(name, mx, my + 1);
+    }
   }
 
   /** The sails turn while a miller is at work. */

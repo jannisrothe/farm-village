@@ -1,6 +1,6 @@
 // Short tasks, one at a time. Each one is done by doing it, and can be skipped.
 import { BUILDINGS, CROPS, STAGES, homes, livedIn, contentHomes, all, stewardOf, farms, farmersOf, PROJECTS, wonders } from './rules.js';
-import { workersOf } from './village.js';
+import { workersOf, foremanOf } from './village.js';
 
 const built = (s, type) => s.buildings.some((b) => b.type === type && b.built >= 1);
 const staffed = (s, type) => s.buildings.some((b) => b.type === type && workersOf(s, b).length);
@@ -33,7 +33,7 @@ export const GOALS = [
   { text: 'Turn two huts into cottages', why: 'Click a hut with a green arrow. Only cottage people can join a windmill or a bakery.', count: (s) => upTo(s.buildings.filter((b) => BUILDINGS[b.type].tier >= 2).length, 2), done: (s) => s.buildings.filter((b) => BUILDINGS[b.type].tier >= 2).length >= 2 },
   { text: 'Turn a small mill into a windmill', why: 'Click the mill. Whoever works there stays, and the work goes twice as fast.', done: (s) => built(s, 'mill') },
   { text: 'Bake 20 loaves', why: 'Turn a stone oven into a bakery. Click the oven for that.', count: (s) => upTo(made(s, 'bread'), 20), done: (s) => made(s, 'bread') >= 20 },
-  { text: 'Let a foreman sow again', why: 'Build his office, hire someone, then choose Best for the season under Sow again on a farm or a plot.', show: 'foreman', done: (s) => staffed(s, 'foreman') && s.plots.some((p) => p.again) },
+  { text: 'Let a foreman sow again', why: 'Click a farm and choose Hire a foreman. The fields of this farm are sown again by themselves. Under Sow again you name the crop, or choose Best for the season.', done: (s) => farms(s).some((b) => foremanOf(s, b.id)) },
   { text: 'Fill 10 jars of pickles', why: 'Fresh food goes bad after a few days, jars never do. Build a pickling shed, hire someone, and put vegetables away before winter.', show: 'pickler', count: (s) => upTo(made(s, 'pickles'), 10), done: (s) => made(s, 'pickles') >= 10 },
   { text: 'Press 10 bottles of juice', why: 'Build a fruit press and grow cherries, or strawberries near the river. Guests drink juice at the inn.', show: 'press', count: (s) => upTo(made(s, 'juice'), 10), done: (s) => made(s, 'juice') >= 10 },
   { text: 'Five content cottages', why: 'Bread, two kinds of vegetables and a well.', count: (s) => upTo(contentHomes(s, 2) + contentHomes(s, 3), 5), done: (s) => contentHomes(s, 2) + contentHomes(s, 3) >= 5 },

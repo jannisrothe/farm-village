@@ -11,7 +11,7 @@ import { supplied, advance, bridgeFits, PROJECTS } from './projects.js';
 import { SEASON_DAYS, SEASONS, STAGES, CROPS, GOODS, OUTSIDE, BUILDINGS, DECOR, PATHS, WELL_NEAR, FAMILIES, IMPORTS, HOME_MORE, ROOMS, RIVER_NEAR, CHARACTERS, makesOf, outputOf, riseOf, ABROAD } from './data.js';
 import { hauling, away, unpack, trading, marketDay } from './trade.js';
 import { lay, badIn, perish, ageOf } from './fresh.js';
-import { jobWork, finishTrip, tripWay, shopping, finishShopping, newDay, wants, planOrders, orderOf, led, canMoveUp, problems, placesOf, workersOf, candidates, canWork, assign, emptyInto, growsOn, stays, barnTakes, enough } from './village.js';
+import { jobWork, finishTrip, tripWay, shopping, finishShopping, newDay, wants, planOrders, orderOf, foremanOf, canLead, lead, canMoveUp, problems, placesOf, workersOf, candidates, canWork, assign, emptyInto, growsOn, stays, barnTakes, enough } from './village.js';
 
 export * from './data.js';
 export * from './shop.js';
@@ -43,7 +43,7 @@ const STORED = Object.keys(GOODS).filter((k) => !OUTSIDE.includes(k));
 export const emptyGoods = () => Object.fromEntries(STORED.map((k) => [k, { n: 0, q: 70 }]));
 export function newGame() {
   const { ground, plants, buildings } = newMap(), s = wake(single({
-    version: 16, hour: 0, coins: 320, wood: 70, planks: 0, clay: 0, bricks: 0, next: 7, order: 1, stage: 0, goal: 0,
+    version: 17, hour: 0, coins: 320, wood: 70, planks: 0, clay: 0, bricks: 0, next: 7, order: 1, stage: 0, goal: 0,
     ground, plants, buildings, plots: [], chop: {}, young: {}, stay: {}, seeds: Object.fromEntries(Object.keys(CROPS).map((k) => [k, 0])),
     goods: emptyGoods(), made: {}, prices: {}, hold: {}, points: 0, learned: {}, orders: [], trust: 30,
     people: [],
@@ -82,7 +82,7 @@ export const contentHomes = (s, tier) => homes(s).filter((b) => b.family && BUIL
 /** The places from where plots are worked. Homes have nothing to do with it. */
 export const farms = (s) => s.buildings.filter((b) => BUILDINGS[b.type].fields && b.built >= 1);
 export const farmOf = (s, p) => s.buildings.find((b) => b.id === p.farm);
-export const farmersOf = (s, b) => s.people.filter((p) => p.job === b.id);
+export const farmersOf = (s, b) => s.people.filter((p) => p.job === b.id && !p.lead);
 /** People from families who have no work yet. */
 export const unhired = (s) => s.people.filter((p) => !hired(p) && !p.job && !p.trek && !p.haul);
 /** The carts of the village stand at the oldest barn. */
@@ -126,8 +126,10 @@ export const wellsOf = (s, farm) => (farm ? ready(s, 'well').filter((b) => wellT
 export const farmsAt = (s, well) => farms(s).filter((b) => wellToFarm(s, well, b) <= step(well).pump);
 /** Below this a well is not worth the walk. */
 const SCOOP = 12;
+/** What fields may take: the last tenth of a well is for homes. */
+const forFields = (b) => waterIn(b) - step(b).hold * 0.1;
 /** Whether any well of this farm has water right now. */
-export const waterFor = (s, farm) => wellsOf(s, farm).some((b) => waterIn(b) >= SCOOP);
+export const waterFor = (s, farm) => wellsOf(s, farm).some((b) => forFields(b) >= SCOOP);
 function draw(b, n, who) { b.water = Math.max(0, waterIn(b) - n); (b.used ??= {})[who] = (b.used[who] ?? 0) + n; }
 /** What one person in a home drinks and washes with in a day. */
 const DRINK = 1;
@@ -360,6 +362,7 @@ function outside(s, x, y) {
 /** How many tiles the farmers of a farm manage. A new farm counts as if someone worked there, so that its first plot can be drawn. */
 export const mostTiles = (s, b) => Math.max(1, farmersOf(s, b).length) * tilesPer(b);
 export const freeTiles = (s, b) => mostTiles(s, b) - tilesOf(s, b);
+const FAR = 'Too far from this farm';
 /** Whether a fenced plot fits here and which farm would work it. own: the plot being changed, farm: only this one will do. */
 export function plotFits(s, { x, y, w, h }, { own = null, farm = null } = {}) {
   if (w < PLOT_MIN || h < PLOT_MIN) return no(`At least ${PLOT_MIN} by ${PLOT_MIN} tiles`);
@@ -377,7 +380,7 @@ export function plotFits(s, { x, y, w, h }, { own = null, farm = null } = {}) {
   }
   const far = (b) => { const r = reachOf(b); return Math.max(...[[x, y], [x + w, y], [x, y + h], [x + w, y + h]].map(([a, c]) => Math.hypot(a - r.x, c - r.y))); };
   const near = farms(s).filter((b) => (!farm || b.id === farm) && far(b) <= reachOf(b).r);
-  if (!near.length) return no(farm ? 'Too far from this farm' : 'Too far from every farm');
+  if (!near.length) return no(farm ? FAR : 'Too far from every farm');
   // A farm takes only as many tiles as its farmers manage. What is there already can always be moved or made smaller.
   const more = w * h - (own ? own.w * own.h : 0), fits = near.filter((b) => (own?.farm === b.id ? more <= 0 || more <= freeTiles(s, b) : w * h <= freeTiles(s, b)));
   if (!fits.length) {
@@ -385,9 +388,8 @@ export function plotFits(s, { x, y, w, h }, { own = null, farm = null } = {}) {
     return no(`${nameOf(s, b)} has room for ${left || 'no'} more tile${left === 1 ? '' : 's'}. ${farmersOf(s, b).length && farmersOf(s, b).length < placesOf(s, b) ? 'Hire another farmer or improve its tools' : 'Better tools or an upgrade help'}`);
   }
   near.splice(0, near.length, ...fits);
-  // The farm with the least to do per person takes it, then the closest.
-  const load = (b) => (tilesOf(s, b) + w * h) / (farmersOf(s, b).length || 0.5);
-  near.sort((a, b) => load(a) - load(b) || far(a) - far(b));
+  // The closest farm takes it, so that farmers don't cross the land of another farm.
+  near.sort((a, b) => far(a) - far(b));
   const shut = blocks(s, { x, y, w, h }, own);
   if (shut) return shut;
   // Farmers should not have to walk all the way around something, neither here nor to the other plots of the farm.
@@ -447,8 +449,11 @@ export function removePlot(s, p) {
   s.plots.splice(s.plots.indexOf(p), 1);
   touch();
 }
-/** The other farms that could work this plot. */
-export const otherFarms = (s, p) => farms(s).filter((b) => b.id !== p.farm && plotFits(s, p, { own: p, farm: b.id }).ok);
+/** The farms whose circle holds this plot, the closest first, and why one can't take it. */
+export function farmsFor(s, p) {
+  const mid = (b) => Math.hypot(reachOf(b).x - p.x - p.w / 2, reachOf(b).y - p.y - p.h / 2);
+  return farms(s).map((b) => ({ b, why: b.id === p.farm ? null : plotFits(s, p, { own: p, farm: b.id }).why ?? null })).filter(({ why }) => why !== FAR).sort((a, b) => mid(a.b) - mid(b.b));
+}
 export function giveTo(s, p, b) { drop(s, p); p.farm = b.id; touch(); }
 
 /** Order a crop on these tiles of any plots. Seeds are paid at once. own: what you sowed here last, for the foreman. */
@@ -630,7 +635,7 @@ export function demolish(s, b) {
   s.wood += Math.floor((BUILDINGS[b.type].wood ?? 0) / 2); s.planks += Math.floor((BUILDINGS[b.type].planks ?? 0) / 2);
   // What was stored here goes to the barn. Whoever worked here is free again.
   for (const [k, pile] of [...Object.entries(b.store ?? {}), ...Object.entries(b.table ?? {}), ...Object.entries(b.landed ?? {})]) if (OUTSIDE.includes(k)) s[k] += Math.floor(pile.n); else lay(s, k, s.goods[k], Math.min(pile.n, Math.max(0, room(s) - stored(s))), pile.q, ageOf(s, k, pile, pile.n));
-  for (const p of s.people) if (p.job === b.id) p.job = null;
+  for (const p of s.people) if (p.job === b.id) { p.job = null; delete p.lead; }
   for (const p of s.people) if (p.task?.id === b.id) { p.task = null; p.way = []; }
   if (b.type === 'barn' && b.tools && cartsOf(s)) cartsOf(s).tools = b.tools;
   touch();
@@ -761,7 +766,8 @@ function apart(s, nav, from, x, y, near) {
 }
 export function go(s, p, x, y, near) {
   if (apart(s, ways(s), cell(Math.round(p.x), Math.round(p.y)), x, y, near)) return false;
-  const way = route(s.ground, ways(s), [Math.round(p.x), Math.round(p.y)], [x, y], near);
+  const from = [Math.round(p.x), Math.round(p.y)], net = p.cart && streets(s, null, true);
+  const way = route(s.ground, ways(s), from, [x, y], near, net ? (onStreet(s, from, net) && onStreet(s, [x, y], net) ? 'street' : 'part') : null);
   if (!way) return false;
   p.way = way;
   return true;
@@ -801,7 +807,7 @@ function choose(s, p) {
     if (Math.hypot(p.x - x, p.y - y) > 2.5) go(s, p, ...(at.face ? besideDoor(at, builders(s).indexOf(p) % 3) : [x + (builders(s).indexOf(p) % 3) - 1, y + 1])) || reach(s, p, x, y);
     return;
   }
-  const farm = at && BUILDINGS[at.type].fields ? at : null;
+  const farm = at && BUILDINGS[at.type].fields && !p.lead ? at : null;
   if (!p.bag && p.job && !farm) { jobWork(s, p, at); return; }
   if (farm && !(p.bag?.n >= tool(farm, 'cart').load)) {
     const open = plotChores(s, farm.id).filter((c) => !taken.has(c.key) && !s.lost.has(c.key) && !(p.bag && c.type !== 'sow' && (c.type !== 'harvest' || p.bag.good !== spotAt(s, c.x, c.y)?.crop)))
@@ -810,7 +816,7 @@ function choose(s, p) {
       // First the can is filled, at the well that means the shortest way to the field. A well with little water counts as further away.
       if (c.type === 'water' && !(p.can > 0)) {
         const way = (b) => { const [x, y] = doorOf(b); return Math.hypot(x - p.x, y - p.y) + Math.hypot(x - c.x, y - c.y) + 24 * (1 - Math.min(1, waterIn(b) / 24)); };
-        const well = wellsOf(s, farm).filter((b) => waterIn(b) >= SCOOP).sort((a, b) => way(a) - way(b)).find((b) => go(s, p, ...doorOf(b)));
+        const well = wellsOf(s, farm).filter((b) => forFields(b) >= SCOOP).sort((a, b) => way(a) - way(b)).find((b) => go(s, p, ...doorOf(b)));
         if (well) { const [x, y] = doorOf(well); p.task = { type: 'fill', x, y, id: well.id, key: `fill${p.name}${p.home}` }; p.left = step(well).fill * slow(home); return; }
       }
       if (!go(s, p, c.x, c.y)) { s.lost.add(c.key); continue; }
@@ -846,7 +852,7 @@ function finish(s, p) {
   const along = (n, same) => { const plot = plotAt(s, t.x, t.y), far = (k) => Math.hypot(plot.x + (k % plot.w) - t.x, plot.y + Math.floor(k / plot.w) - t.y); return [c, ...plot.cells.map((o, k) => ({ o, d: far(k) })).filter(({ o, d }) => o !== c && d < 3.5 && same(o)).sort((a, b) => a.d - b.d).slice(0, n - 1).map(({ o }) => o)]; };
   const hands = farm && BUILDINGS[farm.type].fields ? step(farm).hands : 1;
   if (t.type === 'sow' && c?.plan) for (const o of along(hands, (o) => o.plan)) Object.assign(o, { crop: o.plan, plan: null, growth: 0, ripe: 0, q: Math.min(100, o.soil + (CROPS[o.plan].best === seasonOf(s).id ? 12 : 0)) });
-  if (t.type === 'fill') { const well = s.buildings.find((b) => b.id === t.id), n = well ? Math.min(tool(farm, 'can').holds, waterIn(well)) : 0; if (n > 0) { draw(well, n, 'fields'); p.can = n; } }
+  if (t.type === 'fill') { const well = s.buildings.find((b) => b.id === t.id), n = well ? Math.min(tool(farm, 'can').holds, Math.max(0, forFields(well))) : 0; if (n > 0) { draw(well, n, 'fields'); p.can = n; } }
   if (t.type === 'water' && c) for (const o of along(tool(farm, 'can').tiles * hands, (o) => o.crop && !o.ripe && o.water < (t.far ? 45 : 75))) {
     if (t.far) { o.water = Math.max(o.water, 55); continue; }
     if (!(p.can > 0)) break;
@@ -890,7 +896,6 @@ function finish(s, p) {
   if (t.type === 'make') finishTrip(s, p, 'make', t);
   if (t.type === 'teach') s.points += 3 / DAY;
   if (t.type === 'fetch' || t.type === 'home') finishShopping(s, p, home, t);
-  if (t.type === 'order') { const at = s.plots.find((o) => o.id === t.orders); for (const o of s.plots) if (o.farm === at?.farm) o.seen = s.hour; }
 }
 
 /** Moves along the way. Returns true while still walking. */
@@ -1077,7 +1082,7 @@ export function nextStage(s) {
 export function advice(s) {
   const say = (text, at = null) => ({ text, at });
   const cells = s.plots.flatMap((p) => p.cells), home = homes(s);
-  const late = cells.filter((c) => c.ripe > 14), farmAt = new Map(s.plots.flatMap((p) => p.cells.map((c) => [c, s.buildings.find((b) => b.id === p.farm)]))), waits = (c) => stays(s, c.crop, farmAt.get(c)), held = late.find(waits), waiting = late.filter((c) => !waits(c)).length, empty = s.plots.filter((p) => !(orderOf(p) && led(s))).flatMap((p) => p.cells).filter((c) => !c.crop && !c.plan).length;
+  const late = cells.filter((c) => c.ripe > 14), farmAt = new Map(s.plots.flatMap((p) => p.cells.map((c) => [c, s.buildings.find((b) => b.id === p.farm)]))), waits = (c) => stays(s, c.crop, farmAt.get(c)), held = late.find(waits), waiting = late.filter((c) => !waits(c)).length, empty = s.plots.filter((p) => !(orderOf(p) && foremanOf(s, p.farm))).flatMap((p) => p.cells).filter((c) => !c.crop && !c.plan).length;
   const thirsty = home.find((b) => !b.family && !wellNear(s, b.x, b.y));
   const idle = unhired(s).length, vacant = s.buildings.filter((b) => placesOf(s, b) && !workersOf(s, b).length);
   const jobs = queue(s).length;
@@ -1294,6 +1299,16 @@ function noPantries(v, s) {
   for (const p of v.people) if (gone.some((b) => b.id === p.task?.at)) { p.task = null; p.way = []; }
   return gone.length;
 }
+/** Before version 17 one foreman had an office and looked after all farms. Now every farm can have its own, and what the office cost comes back. */
+function noOffices(v, s) {
+  const gone = v.buildings.filter((b) => b.type === 'foreman');
+  if (!gone.length) return 0;
+  v.buildings = v.buildings.filter((b) => !gone.includes(b));
+  s.coins += 120 * gone.length; v.planks = (v.planks ?? 0) + 16 * gone.length;
+  for (const p of v.people) if (gone.some((b) => b.id === p.job)) { Object.assign(p, { job: null, task: null, way: [], idle: null }); if (gone.some((b) => b.built >= 1)) v.led = true; }
+  for (const p of v.people) if (gone.some((b) => b.id === p.task?.id)) { p.task = null; p.way = []; }
+  return gone.length;
+}
 /** The game as text to copy. A game file holds the same as plain JSON. */
 export const toCode = (s) => btoa(Array.from(new TextEncoder().encode(JSON.stringify(s)), (n) => String.fromCharCode(n)).join(''));
 /** A game from a file or a code, or null. It runs for a moment first, so that a broken one is never taken over. */
@@ -1310,12 +1325,13 @@ export function load(text) {
   let s = JSON.parse(text);
   for (const v of s?.villages ?? [s]) for (const b of v?.buildings ?? []) if (b.type === 'cabin') Object.assign(b, { type: 'hut', first: true }); else if (b.type === 'kitchen') splitKitchen(b);
   const pantries = (s?.villages ?? [s]).reduce((n, v) => n + (v?.buildings ? noPantries(v, s) : 0), 0);
+  const offices = (s?.villages ?? [s]).reduce((n, v) => n + (v?.buildings ? noOffices(v, s) : 0), 0);
   // Older saves know only one village.
   if (s?.version < 5) Object.assign(s, { place: 'home', title: FIRST, seen: {}, villages: [s] });
   if (s?.version === 2) { enlarge(s, 64, 48); carryOver(s); } else if (s?.version === 3 || s?.version === 4) enlarge(s, HOME_W, HOME_H);
   if (s?.version === 3) openShop(s);
   if (s?.version === 4) s = openValley(s);
-  if (![5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].includes(s?.version)) return null;
+  if (![5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].includes(s?.version)) return null;
   const old = s.version < 6, raw = s.version < 7;
   touch();
   s = wake(s);
@@ -1368,6 +1384,13 @@ export function load(text) {
     if (s.goal > 23) s.goal--;
     if (pantries) { const [x, y] = doorOf(cartsOf(s) ?? s.buildings[0]); tell(x, y, 'Families now fetch their food from the barn. The pantries are gone, and their coins and planks came back', 'done'); }
     s.version = 16;
+  }
+  if (s.version < 17) {
+    // Where the foreman was at work, the farms with the most fields get their own, as far as people are free.
+    let n = 0;
+    for (const v of s.villages) if (v.led) { delete v.led; for (const b of farms(v).filter((o) => tilesOf(v, o)).sort((x, y) => tilesOf(v, y) - tilesOf(v, x))) if (lead(v, b).ok) n++; }
+    if (offices) { const [x, y] = doorOf(cartsOf(s) ?? s.buildings[0]); tell(x, y, `Every farm can have its own foreman now. The office is gone, and its coins and planks came back${n ? `. ${n} ${n === 1 ? 'farm has' : 'farms have'} one already` : ''}`, 'done'); }
+    s.version = 17;
   }
   // Grapes and apples once grew on the flat land between the hills too. Orders for them there would never be carried out.
   for (const v of s.villages) for (const p of v.plots) if (CROPS[p.again]?.land === 'hills' && !growsOn(p, p.again)) p.again = 'auto';

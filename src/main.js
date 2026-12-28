@@ -16,6 +16,8 @@ const $ = (q) => document.querySelector(q);
 const el = (tag, text, props = {}) => Object.assign(document.createElement(tag), { textContent: text ?? '', ...props });
 
 let s = null, speed = 1, tool = null, group = null, picked = null, book = null, edit = null, over = null, layer = null, drag = null, hover = null, off = false;
+/** The farm a new plot is meant for, or null for the closest one. */
+let plotFor = null;
 try { s = g.load(localStorage.getItem(KEY)); } catch { /* no usable save */ }
 let old = false;
 if (!s && SAMPLE) s = g.load(await (await fetch('assets/town.json')).text());
@@ -36,7 +38,7 @@ const GROUPS = [
   { id: 'fields', name: 'Sow', icon: 'icon_seeds', items: Object.keys(g.CROPS) },
   { id: 'homes', name: 'Build', icon: 'icon_home', tabs: {
     Homes: ['hut', 'hut2', 'hut3', 'well'],
-    'Farm and trade': ['farm', 'barn', 'shop', 'foreman', 'tradepost', 'dock'],
+    'Farm and trade': ['farm', 'barn', 'shop', 'tradepost', 'dock'],
     Food: ['handmill', 'oven', 'inn', 'pickler', 'press', 'pastry', 'winery', 'drying'],
     Crafts: ['lodge', 'sawmill', 'claypit', 'pottery', 'weaver', 'tailor', 'joiner'],
     Village: ['school', 'steward', 'greenhouse', 'bath', ...Object.keys(g.PROJECTS)],
@@ -69,7 +71,7 @@ const tabsOf = (o) => Object.entries(o?.tabs ?? {}).map(([name, items]) => [name
 const groupOf = (id) => GROUPS.find((o) => o.items?.includes(id) || Object.values(o.tabs ?? {}).some((items) => items.includes(id)));
 const tabs = {}; // the tab that was open last, for each group
 function choose(next, from = group) {
-  holding = false; tool = next; group = from; picked = null; drag = null; edit = null; if (group) book = null;
+  holding = false; tool = next; plotFor = null; group = from; picked = null; drag = null; edit = null; if (group) book = null;
   canvas.style.cursor = tool ? 'crosshair' : 'grab';
   bars(); card(); pages(); goals();
 }
@@ -160,9 +162,9 @@ function quote() {
   if (!tool || !hover) return null;
   const from = drag?.from ?? hover, tiles = tilesOf(from, hover).map(centre);
   if (tool === 'plot') {
-    if (!drag) return { reach: true, tiles: [{ x: hover[0], y: hover[1], ok: true }], text: 'Drag to draw a plot' };
-    const box = boxOf(from, hover), can = g.plotFits(s, box), coins = box.w * box.h * g.SOIL_COST, poor = can.ok && s.coins < coins;
-    return { reach: true, box, farm: can.farm?.id, ok: can.ok && !poor, bad: !can.ok || poor, text: poor ? 'Not enough coins' : can.ok ? `${box.w} × ${box.h}, ${coins} coins. ${g.nameOf(s, can.farm)} has ${g.freeTiles(s, can.farm) - box.w * box.h} tiles left after that` : can.why };
+    if (!drag) return { reach: true, tiles: [{ x: hover[0], y: hover[1], ok: true }], farm: plotFor, text: plotFor ? `Drag to draw a plot for ${g.nameOf(s, s.buildings.find((b) => b.id === plotFor))}` : 'Drag to draw a plot. The closest farm works it' };
+    const box = boxOf(from, hover), can = g.plotFits(s, box, { farm: plotFor }), coins = box.w * box.h * g.SOIL_COST, poor = can.ok && s.coins < coins;
+    return { reach: true, box, farm: can.farm?.id, ok: can.ok && !poor, bad: !can.ok || poor, text: poor ? 'Not enough coins' : can.ok ? `${box.w} × ${box.h}, ${coins} coins. Worked by ${g.nameOf(s, can.farm)}, which has ${g.freeTiles(s, can.farm) - box.w * box.h} tiles left after that` : can.why };
   }
   if (tool === 'grove') { const trees = g.grove(s, tiles), n = Math.min(trees.length, Math.floor(s.coins / g.GROVE_COST)); return { tiles: tiles.map(([x, y]) => ({ x, y, ok: g.fits(s, 'oak', x, y).ok })), trees: trees.slice(0, n), bad: !n, text: n ? `${count(n, 'tree')}, ${n * g.GROVE_COST} coins` : drag ? 'No room for trees' : 'Drag to plant a grove' }; }
   if (g.CROPS[tool]) {
@@ -202,7 +204,7 @@ function clearOne() {
 function use() {
   const tiles = tilesOf(drag.from, hover).map(centre), spend = (coins, at) => float(...at, `−${coins}`, 'coin');
   if (tool === 'plot') {
-    const r = g.addPlot(s, boxOf(drag.from, hover));
+    const r = g.addPlot(s, boxOf(drag.from, hover), plotFor);
     if (!r.ok) return say(r.why);
     spend(r.coins, [r.plot.x + r.plot.w / 2, r.plot.y]);
     choose(null, null); picked = { kind: 'plot', ref: r.plot.id }; card();
@@ -370,6 +372,8 @@ const small = (good) => g.GOODS[good].name.toLowerCase();
 const face = (b) => (b.mood >= 65 ? 'icon_happy' : b.mood >= 40 ? 'icon_ok' : 'icon_sad');
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
 const jobName = (c) => { if (c.type === 'chop') return `Fell a ${PLANT[s.plants[cell(c.x, c.y)]]?.toLowerCase() ?? 'tree'}`; const b = s.buildings.find((o) => o.id === c.id); return b.built < 1 ? g.BUILDINGS[b.type].name : `${b.turn ? `${g.BUILDINGS[b.turn].name} for` : 'Improve:'} ${b.turn ? (b.family ? `the ${b.family} family` : `the ${g.BUILDINGS[b.type].name.toLowerCase()}`) : g.BUILDINGS[b.type].fields ? g.nameOf(s, b) : g.BUILDINGS[b.type].name.toLowerCase()}`; };
+/** What someone works as. */
+const tradeOf = (p, at) => (p.lead ? 'Foreman' : g.BUILDINGS[at.type].trade);
 function card() {
   const box = $('#card'), out = [], rows = [];
   const note = (t) => out.push(el('p', t));
@@ -392,6 +396,18 @@ function card() {
     note(!can.ok ? here.length ? `One person is enough. ${can.why}.` : `${can.why}.` : `${here.length ? `${here.length} of ${places} people work here. ${g.BUILDINGS[b.type].skill > 1 && g.makesOf(b) ? 'Anyone can help, and gets more done.' : 'Another one gets more done.'}` : places === 1 ? 'It takes one person.' : 'One person is enough to run it.'} ${count(free, 'person', 'people')} without work.`);
     }
     for (const p of here) { const row = el('div', '', { className: 'job' }); const who = el('span', `${p.name} ${s.buildings.find((o) => o.id === p.home)?.family ?? ''}`); who.append(el('small', p.trek ? 'In another village' : DOING[p.task?.type] ?? IDLE[p.idle] ?? (p.way.length ? 'On the way' : 'Free right now'))); row.append(who, el('button', 'Let go', { onclick: () => { vil.assign(s, p, null); holding = false; card(); save(); } })); out.push(row); }
+  };
+  /** The foreman of a farm, or a way to hire one. */
+  const foreman = (b) => {
+    if (s.stage < vil.LEAD) return;
+    const p = vil.foremanOf(s, b.id), can = vil.canLead(s, b);
+    out.push(el('h3', 'Foreman'));
+    if (p) {
+      const row = el('div', '', { className: 'job' }), who = el('span', `${p.name} ${s.buildings.find((o) => o.id === p.home)?.family ?? ''}`); who.append(el('small', DOING[p.task?.type] ?? 'Keeps an eye on the farm'));
+      row.append(who, el('button', 'Let go', { onclick: () => { vil.assign(s, p, null); holding = false; card(); save(); } })); out.push(row); return;
+    }
+    if (can.ok) { const hire = el('button', '', { className: 'hire', onclick: () => { const r = vil.lead(s, b); sound.play(r.ok ? 'hire' : 'no'); say(r.ok ? `${r.p.name} is the foreman of ${g.nameOf(s, b)} now.` : `${r.why}.`); holding = false; card(); panels(); save(); } }); hire.append(icon('icon_hire', 26), 'Hire a foreman'); out.push(hire); }
+    note(`A foreman has the fields of this farm sown again as soon as they are harvested, as long as you have ${vil.SEED_MONEY} coins. It works without one, then you sow yourself.${can.ok ? '' : ` ${can.why}.`}`);
   };
   /** Which crop the foreman orders again. */
   const again = (text, now, can, set) => {
@@ -419,7 +435,7 @@ function card() {
     if (g.BUILDINGS[b.type].tier === 4 && s.hour < (s.farFrom ?? 0)) note(`In ${Math.ceil((s.farFrom - s.hour) / 24)} days manors begin to want two different goods from other villages. A merchant house brings them.`);
     const nice = vil.charm(s, b);
     rows.push(['Surroundings', nice > 9 ? 'lovely' : nice > 1 ? 'pleasant' : nice > -4 ? 'plain' : 'noisy']);
-    for (const p of all) { const at = s.buildings.find((o) => o.id === p.job); rows.push([p.name, at ? `${g.BUILDINGS[at.type].trade}${p.trek ? ', away' : ''}` : p.haul ? 'On the way back' : p.trek ? 'Exploring' : 'No work yet']); }
+    for (const p of all) { const at = s.buildings.find((o) => o.id === p.job); rows.push([p.name, at ? `${tradeOf(p, at)}${p.trek ? ', away' : ''}` : p.haul ? 'On the way back' : p.trek ? 'Exploring' : 'No work yet']); }
     table();
     const rise = g.RISE[g.BUILDINGS[b.type].tier];
     if (!rise || b.turn || s.stage < rise.stage) return;
@@ -436,7 +452,7 @@ function card() {
     note(p.haul ? (p.trek ? `On the way to the ${g.NEIGHBOURS[p.haul.to].name.toLowerCase()}` : p.haul.leg === 'out' ? `Setting off for the ${g.NEIGHBOURS[p.haul.to].name.toLowerCase()}` : `Back from the ${g.NEIGHBOURS[p.haul.to].name.toLowerCase()}`) : p.inside ? 'At home, having a rest' : ['barn', 'dock'].includes(base?.type) && !p.basket && p.task?.type !== 'fetch' ? (!p.trip ? 'Waits until there is something to carry' : base?.type === 'dock' ? 'Bringing in what the boats left' : p.trip.leg === 'back' ? 'On the way back to the barn' : `Carrying goods to ${PLACES[heading?.type] ?? `the ${g.BUILDINGS[heading?.type]?.name.toLowerCase()}`}`) : p.steward ? `Looks after ${s.title} by your rules` : base?.type === 'shop' && !p.basket && p.task?.type !== 'fetch' ? (p.counter ? (s.visitors.some((o) => o.phase === 'buy') ? 'Serving a customer' : 'Waiting for customers') : 'On the way to the shop') : DOING[p.task?.type] ?? IDLE[p.job && p.idle] ?? (base?.type === 'yard' ? 'Free. Has nothing to build or fell' : 'Looking for something to do'));
     if (p.bag) rows.push(['Carries', `${Math.round(p.bag.n)} ${small(p.bag.good)}`]);
     if (p.basket) rows.push(['In the basket', Object.keys(p.basket).map(small).join(', ')]);
-    if (!g.hired(p)) { const at = s.buildings.find((b) => b.id === p.job); rows.push(['Work', at ? g.BUILDINGS[at.type].trade : 'None yet']); if (at) { rows.push(['Works at', cap(g.BUILDINGS[at.type].fields ? g.nameOf(s, at) : g.BUILDINGS[at.type].name)]); table(); pair(['Show the workplace', () => look(at)], ['Let go', () => vil.assign(s, p, null)]); } else if (!p.trek) { table(); note('Click any workplace and choose Hire someone.'); } }
+    if (!g.hired(p)) { const at = s.buildings.find((b) => b.id === p.job); rows.push(['Work', at ? tradeOf(p, at) : 'None yet']); if (at) { rows.push(['Works at', cap(g.BUILDINGS[at.type].fields ? g.nameOf(s, at) : g.BUILDINGS[at.type].name)]); table(); pair(['Show the workplace', () => look(at)], ['Let go', () => vil.assign(s, p, null)]); } else if (!p.trek) { table(); note('Click any workplace and choose Hire someone.'); } }
     if (p.cart?.n) rows.push(['In the cart', `${Math.round(p.cart.n)} ${small(p.cart.good)}`]);
   } else if (picked.kind === 'visitor') {
     const p = picked.ref;
@@ -520,10 +536,6 @@ function card() {
         staff(b);
       } else if (b.type === 'greenhouse' || b.type === 'bath') {
         note(`${d.note}.`); staff(b);
-      } else if (b.type === 'foreman') {
-        note('The foreman orders new seeds as soon as something is harvested, as long as you have 30 coins, and the farmers sow them right away. Every plot gets the same crop again. Click a farm or a plot to change that: name a crop, or choose Best for the season, which picks what the village lacks and rests worn soil with beans. In winter only crops that stand the cold are sown.');
-        rows.push(['Plots sown again', `${s.plots.filter((p) => vil.orderOf(p)).length} of ${s.plots.length}`]);
-        staff(b);
       } else if (d.fields) {
         const tiles = g.tilesOf(s, b), hands = g.farmersOf(s, b).length;
         rows.push(['Plots', s.plots.filter((p) => p.farm === b.id).length], ['Tiles to look after', hands ? `${tiles} of ${g.mostTiles(s, b)}` : `${tiles}, no farmer`], ['Harvest here', `${Math.floor(g.sum(b.store))} of ${step(b).keep}`]);
@@ -532,13 +544,14 @@ function card() {
         const kinds = Object.entries(b.store ?? {}).filter(([, o]) => o.n >= 1).sort(([, x], [, y]) => y.n - x.n).map(([k, o]) => `${Math.floor(o.n)} ${small(k)}`).join(', ');
         table(); if (kinds) note(`Waits for a carrier of the barn: ${kinds}.`);
         if (hands && tiles > g.mostTiles(s, b)) out.push(el('p', `These are more fields than ${hands === 1 ? 'one farmer manages' : `${['', '', 'two', 'three'][hands]} farmers manage`}. Better tools${hands < vil.placesOf(s, b) ? ', another farmer' : ''} or an upgrade for the farm help.`, { className: 'bad' }));
-        if (s.buildings.some((o) => o.type === 'foreman' && o.built >= 1)) {
-          table();
+        table();
+        if (vil.foremanOf(s, b.id)) {
           const own = s.plots.filter((p) => p.farm === b.id), orders = new Set(own.map((p) => vil.orderOf(p) ?? ''));
           again('Sow again', orders.size > 1 ? 'mixed' : [...orders][0] ?? vil.orderOf(b) ?? '', (k) => own.some((p) => vil.growsOn(p, k)), (k) => { const n = vil.orderFarm(s, b, k); if (own.length) say(`${k ? 'Order given' : 'Order taken back'} for ${n} of ${count(own.length, 'plot')}.`); });
           const why = own.map((p) => vil.whyBare(s, p)).find(Boolean); if (why) note(why);
         }
-        staff(b, 'Farmers from here work every plot inside the circle, wherever they live.');
+        staff(b, 'Farmers from here only work the plots of this farm. The names on the map show which plot belongs to which farm. Click a plot to give it to another one.');
+        foreman(b);
       } else if (d.home) {
         const all = g.familyOf(s, b);
         if (all.length) family(b, all); else note(g.wellNear(s, b.x, b.y) ? g.foodFor(s) ? 'Empty. A family is on its way.' : 'Empty. Families come when there is more food in the barn.' : 'Empty. Families want a well nearby.');
@@ -546,11 +559,11 @@ function card() {
         const used = (o) => `${Math.round(o?.homes ?? 0)} by homes, ${Math.round(o?.fields ?? 0)} by fields`;
         rows.push(['Water now', `${Math.floor(g.waterIn(b))} of ${step(b).hold}`], ['Fills up by', `${Math.round(g.refillOf(s, b))} a day`], ['Used today', used(b.used)], ...(b.usedBefore ? [['Used yesterday', used(b.usedBefore)]] : []), ['Used by', g.farmsAt(s, b).map((o) => g.nameOf(s, o)).join(', ') || 'no farm close by']);
         meter(g.waterIn(b) / step(b).hold); table();
-        note('Homes nearby take their water first, one a day for every person. Farmers fill their cans here and water all plots of their farm, about one water for each tile. A farm counts if its house or one of its plots touches the circle. In summer less runs in and fields need more.');
+        note('Homes nearby need very little, one a day for every person, and the last tenth of the well is kept for them. Farmers fill their cans here and water all plots of their farm, about one water for each tile. A farm counts if its house or one of its plots touches the circle. In summer less runs in and fields need more.');
       } else note('Wild ducks live here.');
       table();
       const actions = [];
-      if (d.fields) actions.push(['New plot', () => choose('plot', 'plot')]);
+      if (d.fields) actions.push(['New plot for this farm', () => { choose('plot', 'plot'); plotFor = b.id; }]);
       if (actions.length) pair(...actions);
     }
     // Only for buildings from the time when they could be turned, without room to turn back by themselves.
@@ -560,7 +573,11 @@ function card() {
     if (!p) return done();
     const farm = g.farmOf(s, p), n = (test) => p.cells.filter(test).length;
     out.push(el('h2', `Plot, ${p.w} × ${p.h}`));
-    note(`Worked by ${g.nameOf(s, farm)}${g.farmersOf(s, farm).length ? '' : ', which has no farmer'}. Drag it to move it, drag a corner to change its size.`);
+    const label = el('label', 'Worked by'), pick = el('select');
+    for (const { b, why } of g.farmsFor(s, p)) { const o = el('option', `${g.nameOf(s, b)}${why ? (/room/.test(why) ? ', no room' : ', too long a way') : g.farmersOf(s, b).length ? '' : ', no farmer'}`, { value: b.id, disabled: !!why }); if (b.id === p.farm) o.setAttribute('selected', ''); pick.append(o); }
+    pick.onchange = () => { const b = s.buildings.find((o) => o.id === +pick.value); g.giveTo(s, p, b); say(`${g.nameOf(s, b)} works this plot now.`); holding = false; card(); save(); };
+    label.append(pick); out.push(label);
+    note(`${g.farmersOf(s, farm).length ? '' : `${g.nameOf(s, farm)} has no farmer. `}Only this farm works here. Drag the plot to move it, drag a corner to change its size.`);
     if (picked.gate) note('Click the place in the fence where people should walk in and out.');
     pair([picked.gate ? 'Leave it as it is' : 'Move the gate', () => { picked.gate = !picked.gate; }], ...(p.gate && !picked.gate ? [['Find the best place for it', () => g.setGate(s, p)]] : []));
     if (p.gate && !g.gateFree(s, p)) note('Something stands in front of the gate you chose, so people use another one for now.');
@@ -575,13 +592,11 @@ function card() {
     const c = picked.tile && g.spotAt(s, ...picked.tile);
     if (c?.crop) { note(`${g.CROPS[c.crop].name}: ${c.ripe > 14 ? 'ripe for a while, losing quality' : c.ripe > 0 ? 'ripe' : `${Math.round(c.growth * 100)}% grown`}`); meter(c.growth); rows.push(['Quality', g.word(c.q)]); }
     table();
-    if (s.buildings.some((b) => b.type === 'foreman' && b.built >= 1)) {
+    if (vil.foremanOf(s, p.farm)) {
       again('Sow again', vil.orderOf(p) ?? '', (k) => vil.growsOn(p, k), (k) => { p.again = k; });
       const why = vil.whyBare(s, p); if (why) note(why);
     }
     if (bare) pair(...Object.keys(g.CROPS).filter((k) => g.open(s, k) && p.cells.some((_, i) => g.takes(k, p.x + (i % p.w), p.y + Math.floor(i / p.w)))).map((k) => [`Sow ${small(k)}, ${bare * g.CROPS[k].seed}`, () => { const r = g.sow(s, k, g.plotTiles(p)); if (r.n) float(p.x + p.w / 2, p.y, `−${r.coins}`, 'coin'); else say('Not enough coins'); }]));
-    const others = g.otherFarms(s, p);
-    if (others.length) pair(...others.map((b) => [`Give to ${g.nameOf(s, b)}`, () => g.giveTo(s, p, b)]));
     pair([picked.sure ? 'Yes, remove it' : 'Remove plot', () => { if (picked.sure || (!grows && !ripe)) { g.removePlot(s, p); picked = null; } else picked.sure = true; }]);
     if (picked?.sure) note('Everything growing here would be lost.');
   } else {
@@ -699,7 +714,7 @@ function parts(list) {
 /** What needs a look, and what lies idle. */
 function overview(out) {
   const o = vil.idleIn(s), problems = o.bad.length + o.empty.length + o.resting.length;
-  out.push(parts([['Needs a look', problems], ['Free to use']]));
+  out.push(parts([['Needs a look', problems], ['Available']]));
   const row = (art, title, text, end) => { const n = el('div', '', { className: 'row' }), t = el('div'); t.append(el('strong', title), el('p', text)); n.append(icon(art, 40), t, end); out.push(n); };
   const show = (b) => el('button', 'Show', { onclick: () => look(b) }), field = (p) => el('button', 'Show', { onclick: () => { choose(null, null); book = null; picked = { kind: 'plot', ref: p.id }; camera.x = p.x + p.w / 2; camera.y = p.y + p.h / 2; v.keep(); holding = false; pages(); card(); } });
   const hire = (b) => { const box = el('div', '', { className: 'pair' }); if (vil.canHire(s, b).ok) box.append(el('button', 'Hire someone', { onclick: () => { const r = vil.hire(s, b); say(r.ok ? 'Hired.' : `${r.why}.`); holding = false; pages(); save(); } })); box.append(show(b)); return box; };
@@ -858,14 +873,14 @@ function village(out) {
     const list = g.homes(s).sort((a, b) => (a.mood ?? 101) - (b.mood ?? 101));
     if (!list.length) out.push(el('p', 'Nobody lives here yet. Build a hut near a well.'));
     for (const b of list) {
-      const d = g.BUILDINGS[b.type], at = g.familyOf(s, b).map((p) => { const w = s.buildings.find((o) => o.id === p.job); return `${p.name}: ${w ? g.BUILDINGS[w.type].trade.toLowerCase() : p.trek ? 'exploring' : 'no work yet'}`; }).join(', ');
+      const d = g.BUILDINGS[b.type], at = g.familyOf(s, b).map((p) => { const w = s.buildings.find((o) => o.id === p.job); return `${p.name}: ${w ? tradeOf(p, w).toLowerCase() : p.trek ? 'exploring' : 'no work yet'}`; }).join(', ');
       if (!b.family) row(b.type, `Free ${d.name.toLowerCase()}`, vil.placeLacks(s, b).includes('well') ? 'Needs a well nearby' : g.foodFor(s) ? 'A family is on its way' : 'Too little food for another family', show(b));
       else row(face(b), `${b.family}, ${d.tier === 4 ? 'manor' : d.tier === 3 ? 'townhouse' : d.tier === 2 ? 'cottage' : 'hut'}`, `${at}. ${b.unmet.length ? `Lacks ${b.unmet.map((k) => vil.UNMET[k]).join(' and ')}` : 'Has everything'}`, show(b));
     }
   } else if (book.tab === 'Work') {
     const free = g.unhired(s).length, open = s.buildings.filter((b) => vil.placesOf(s, b) && !vil.workersOf(s, b).length).length, seats = s.buildings.reduce((n, b) => n + Math.max(0, vil.placesOf(s, b) - vil.workersOf(s, b).length), 0);
     out.push(el('p', `${count(s.people.filter((p) => p.job).length, 'person', 'people')} at work, ${free} without work, ${count(seats, 'free place')}${open ? `, and nobody at all in ${count(open, 'workplace')}` : ''}. One person runs a workplace, more get more done. ${free || !open ? '' : 'Nobody is free. Better homes and new ones bring more people.'}`));
-    for (const b of s.buildings) { const places = vil.placesOf(s, b), d = g.BUILDINGS[b.type]; if (places) row(b.type, b.title ?? d.name, vil.problem(s, b)?.text ?? (vil.workersOf(s, b).map((p) => p.name).join(' and ') || 'Nobody yet'), (() => { const end = show(b), n = vil.workersOf(s, b).length; end.prepend(el('span', `${n} of ${places}`, { className: n < places ? 'room' : '' })); return end; })()); }
+    for (const b of s.buildings) { const places = vil.placesOf(s, b), d = g.BUILDINGS[b.type]; if (places) row(b.type, b.title ?? d.name, vil.problem(s, b)?.text ?? `${vil.workersOf(s, b).map((p) => p.name).join(' and ') || 'Nobody yet'}${vil.foremanOf(s, b.id) ? `. Foreman: ${vil.foremanOf(s, b.id).name}` : ''}`, (() => { const end = show(b), n = vil.workersOf(s, b).length; end.prepend(el('span', `${n} of ${places}`, { className: n < places ? 'room' : '' })); return end; })()); }
     if (!s.stage) out.push(el('p', 'Workshops open as a hamlet.'));
   } else if (book.tab === 'Goods') {
     out.push(el('p', `The barn holds ${Math.round(g.stored(s))} of ${g.room(s)}. Wood, planks, clay and bricks lie outside. Fresh food goes bad after a few days, and the oldest is used first. Pickles, juice, jam, wine and dried mushrooms keep for good.`), el('p', 'Once the barn is half full, no crop takes more than a quarter of it. What is ripe then waits in the field, and foremen sow something else. A little room is always kept for what the workshops make. A limit you set yourself always counts.'));
@@ -1228,9 +1243,9 @@ function frame(now) {
 addEventListener('pagehide', save);
 $('#stock').onclick = (e) => {
   if (!e.target.closest('[data-page]')) return $('#b-stock').click();
-  const open = book?.page === 'overview' && book.tab === 'Free to use';
+  const open = book?.page === 'overview' && book.tab === 'Available';
   if (open || book?.page !== 'overview') $('#b-overview').click();
-  if (!open) { book.tab = 'Free to use'; holding = false; pages(); }
+  if (!open) { book.tab = 'Available'; holding = false; pages(); }
 };
 for (const [k, art] of [['shop', 'icon_coin'], ['stock', 'barn'], ['village', 'icon_home'], ['overview', 'icon_people'], ['seeds', 'icon_seeds'], ['wildlife', 'eq_paws'], ['valley', 'icon_map'], ['menu', 'icon_menu']]) $(`#b-${k}`).prepend(icon(art, 24));
 for (const [k, art] of [['home', 'icon_home'], ['look', 'icon_evening'], ['layer', 'icon_layers'], ['sound', 'icon_sound'], ['music', 'icon_music']]) $(`#menu [data-do=${k}]`).prepend(icon(art, 26));

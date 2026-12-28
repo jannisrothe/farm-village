@@ -3,11 +3,16 @@ import { W, H, cell, WATER, ROAD, BRIDGE, FIELD, TRAIL } from './map.js';
 
 export const cost = (g) => (g === ROAD || g === BRIDGE ? 1 : g === TRAIL ? 1.2 : g === FIELD ? 1.9 : 1.6);
 
+/** Carts keep to streets and trails. Where these lead all the way, almost no detour is too long for them, elsewhere they still use them as far as they go. */
+const OFF = { street: 30, part: 10 };
+const paved = (g) => g === ROAD || g === BRIDGE || g === TRAIL;
+
 /** nav: { walls: blocked tiles, area: tile to fenced plot, gates: 'from>to' steps that lead through a gate }. */
 const passes = (nav, a, b) => nav.area.get(a) === nav.area.get(b) || nav.gates.has(`${a}>${b}`);
 
-/** Way from one tile to another as a list of [x, y] without the start, or null. The goal itself may be blocked if near is true: the way then ends beside it. */
-export function route(ground, nav, from, to, near = false) {
+/** Way from one tile to another as a list of [x, y] without the start, or null. The goal itself may be blocked if near is true: the way then ends beside it. cart: 'street' if streets or trails lead there, 'part' if not, null on foot. */
+export function route(ground, nav, from, to, near = false, cart = null) {
+  const price = (n) => (cart && !paved(ground[n]) ? OFF[cart] : cost(ground[n]));
   const start = cell(...from), goal = cell(...to);
   if (start < 0 || goal < 0) return null;
   const done = (i) => i === goal || (near && Math.abs((i % W) - to[0]) + Math.abs(Math.floor(i / W) - to[1]) === 1);
@@ -48,7 +53,9 @@ export function route(ground, nav, from, to, near = false) {
       if (!free(nx, ny) && !(n === goal && !near)) continue;
       if (dx && dy && !(free(nx, y) && free(x, ny) && [n, cell(nx, y), cell(x, ny)].every((c) => nav.area.get(c) === nav.area.get(i)))) continue;
       if (!(dx && dy) && !passes(nav, i, n)) continue;
-      const total = so + (cost(ground[n]) + (nav.inside?.has(n) ? 1 : 0)) * (dx && dy ? 1.414 : 1);
+      // On a street a cart takes the corner and doesn't cut it.
+      const cuts = cart && dx && dy && paved(ground[i]) && paved(ground[n]) && !(paved(ground[cell(nx, y)]) && paved(ground[cell(x, ny)])) ? 3 : 0;
+      const total = so + (price(n) + (nav.inside?.has(n) ? 1 : 0)) * (dx && dy ? 1.414 : 1) + cuts;
       if (total >= (best.get(n) ?? Infinity) - 1e-9) continue;
       best.set(n, total); back.set(n, i);
       push([total + Math.max(0, Math.hypot(nx - to[0], ny - to[1]) - 1), n]);

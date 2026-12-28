@@ -103,7 +103,9 @@ export function wants(s, b) {
 }
 
 // ---------- jobs ----------
-export const workersOf = (s, b) => s.people.filter((p) => p.job === b.id);
+/** From this stage on farms can have a foreman. */
+export const LEAD = 2;
+export const workersOf = (s, b) => s.people.filter((p) => p.job === b.id && !p.lead);
 /** How many people can work here. Some buildings have room for more once they are improved. */
 export const placesOf = (s, b) => { const d = BUILDINGS[b.type]; return !d.jobs || b.built < 1 || s.stage < (d.jobStage ?? 0) ? 0 : step(b).jobs ?? d.jobs; };
 /** Some work takes people from better homes. In a workshop that counts for the first person only, anyone can help. */
@@ -116,7 +118,7 @@ export function candidates(s, b) {
 export function assign(s, p, b) {
   if (b && workersOf(s, b).length >= placesOf(s, b)) return no('Every place is taken');
   if (b && !canWork(s, p, b)) return no('Only people from cottages can do this');
-  p.job = b?.id ?? null; p.idle = null; delete p.can; p.pause = 0; p.counter = false;
+  p.job = b?.id ?? null; p.idle = null; delete p.lead; delete p.can; p.pause = 0; p.counter = false;
   if (b) { p.inside = false; p.rest = 0; }
   if (p.task && !p.trip && !p.haul && !p.basket && !p.bag && p.task.type !== 'sleep') { p.task = null; p.way = []; }
   return { ok: true };
@@ -138,6 +140,22 @@ export function canHire(s, b) {
 export function hire(s, b) {
   const can = canHire(s, b);
   if (can.ok) assign(s, can.p, b);
+  return can;
+}
+/** A farm can have a foreman besides its farmers. Anyone can do that. */
+export const foremanOf = (s, farm) => s.people.find((p) => p.lead && p.job === farm);
+export function canLead(s, b) {
+  if (s.stage < LEAD) return no('Foremen come with the village stage');
+  if (foremanOf(s, b.id)) return no('This farm has a foreman');
+  const [p] = s.people.filter((q) => !hired(q) && !q.job && !q.trek && !q.haul).map((q) => ({ q, home: byId(s, q.home) })).sort((x, y) => BUILDINGS[x.home.type].tier - BUILDINGS[y.home.type].tier || Math.hypot(x.home.x - b.x, x.home.y - b.y) - Math.hypot(y.home.x - b.x, y.home.y - b.y)).map(({ q }) => q);
+  return p ? { ok: true, p } : no('Nobody is free. Build another home, improve one, or let someone go elsewhere');
+}
+/** Hires a foreman for a farm. */
+export function lead(s, b) {
+  const can = canLead(s, b);
+  if (!can.ok) return can;
+  assign(s, can.p, null);
+  Object.assign(can.p, { job: b.id, lead: true, inside: false, rest: 0 });
   return can;
 }
 const loadOf = (s, p, at) => { const b = byId(s, p.job), cart = cartOf(cartsOf(s)).load; return (b?.type === 'dock' ? step(b).load : b?.type === 'tradepost' ? cartRoom(s, b) : b?.type === 'barn' ? Math.max(step(b).load, cart) : cart) * (knows(s, 'wheels') ? 1.5 : 1) * linkOf(s, at); };
@@ -181,7 +199,13 @@ export function jobWork(s, p, b) {
   if (!b) { p.job = null; return; }
   const taken = new Set(s.people.map((q) => q.task?.key));
   if (b.built < 1) return;
-  if (b.type === 'lodge') {
+  if (p.lead) {
+    // The seeds are ordered at once, see planOrders. Every few hours the foreman looks at the fields.
+    const plot = s.plots.filter((o) => o.farm === b.id && s.hour - (o.seen ?? -99) > 8).sort((x, y) => (x.seen ?? -99) - (y.seen ?? -99))[0], out = plot && ways(s).gate.get(plot.id)?.out;
+    if (plot) plot.seen = s.hour;
+    if (out !== undefined && go(s, p, out % W, Math.floor(out / W))) { p.task = { type: 'order', x: out % W, y: Math.floor(out / W), key: `order${plot.id}` }; p.left = 0.5; return; }
+    p.idle = 'quiet';
+  } else if (b.type === 'lodge') {
     // Trees you marked come first, wherever they stand and however much wood there is.
     const marked = Object.keys(s.chop).filter((i) => placeAt(i % W, Math.floor(i / W)) === s.place && !taken.has(`chop${i}`) && !s.lost.has(`chop${i}`)).sort((x, y) => s.chop[x] - s.chop[y]);
     for (const i of marked.slice(0, 4)) {
@@ -230,12 +254,6 @@ export function jobWork(s, p, b) {
     const [x, y] = doorOf(b);
     if (reach(s, p, x, y)) { p.task = { type: b.type === 'school' ? 'teach' : 'tend', x, y, at: b.id, key: `teach${p.name}${p.home}` }; p.left = 2; return; }
     p.idle = 'way';
-  } else if (b.type === 'foreman') {
-    // The seeds are ordered at once, see planOrders. Every few hours the foreman looks at the fields.
-    const plot = s.plots.filter((o) => orderOf(o) && s.hour - (o.seen ?? -99) > 8).sort((x, y) => (x.seen ?? -99) - (y.seen ?? -99))[0], out = plot && ways(s).gate.get(plot.id)?.out;
-    if (plot) for (const o of s.plots) if (o.farm === plot.farm) o.seen = s.hour;
-    if (out !== undefined && go(s, p, out % W, Math.floor(out / W))) { p.task = { type: 'order', x: out % W, y: Math.floor(out / W), orders: plot.id, key: `order${plot.id}` }; p.left = 0.5; return; }
-    p.idle = 'quiet';
   }
   // Waits at the workplace.
   const [x, y] = doorOf(b);
@@ -371,8 +389,6 @@ export function bestCrop(s, p, purse = s.coins, always = false) {
 }
 /** The order for a plot: a crop, 'auto', 'same' for what you sowed there last, or null for none. A foreman sows the same again unless told otherwise. */
 export const orderOf = (p) => (p.again === undefined ? 'same' : p.again);
-/** Whether a foreman is at work here. */
-export const led = (s) => ready(s, 'foreman').some((b) => workersOf(s, b).length > 0);
 const isBare = (c) => !c.crop && !c.plan;
 /** What is sown next on this tile of a plot with an order, or null while it has to wait. An order counts even when the barn is full. */
 export function nextCrop(s, p, c = p.cells.find(isBare)) {
@@ -391,9 +407,7 @@ export const dueFor = (s, p) => !!orderOf(p) && s.coins >= SEED_MONEY && p.cells
 /** Why bare soil with an order is not sown, in words, or null. */
 export function whyBare(s, p) {
   if (!orderOf(p) || !p.cells.some(isBare)) return null;
-  const office = ready(s, 'foreman');
-  if (!office.length) return 'There is no foreman\'s office yet.';
-  if (!office.some((b) => workersOf(s, b).length)) return 'Nobody works at the foreman\'s office, so nothing is sown again.';
+  if (!foremanOf(s, p.farm)) return s.stage < LEAD ? null : 'This farm has no foreman, so nothing is sown again.';
   if (s.coins < SEED_MONEY) return `The foreman waits until you have ${SEED_MONEY} coins for seeds.`;
   if (CROPS[p.again] && !growsOn(p, p.again)) return `${CROPS[p.again].name} don't grow here.`;
   if (!nextCrop(s, p)) return 'Too cold for it now. The foreman waits until it grows again.';
@@ -406,11 +420,10 @@ export function orderFarm(s, b, again) {
   for (const p of list) p.again = again;
   return list.length;
 }
-/** With a foreman at work, seeds are ordered the moment a tile is harvested. */
+/** On farms with a foreman, seeds are ordered the moment a tile is harvested. */
 export function planOrders(s) {
-  if (!led(s)) return;
   for (const p of s.plots) {
-    if (!dueFor(s, p)) continue;
+    if (!foremanOf(s, p.farm) || !dueFor(s, p)) continue;
     let coins = 0;
     p.cells.forEach((c, i) => { if (isBare(c)) coins += sow(s, nextCrop(s, p, c), [[p.x + (i % p.w), p.y + Math.floor(i / p.w)]], true).coins; });
     if (coins) tell(p.x + p.w / 2, p.y, `−${coins}`, 'coin');
@@ -587,7 +600,7 @@ export function idleIn(s) {
   return {
     people: s.people.filter((p) => !hired(p) && !p.job && !p.trek && !p.haul),
     empty: work.filter((b) => !workersOf(s, b).length),
-    resting: work.map((b) => ({ b, here: workersOf(s, b) })).filter(({ b, here }) => here.length && !BUILDINGS[b.type].fields && !['foreman', 'shop', 'yard'].includes(b.type) && here.every((p) => p.idle && !p.task && !p.trip && !p.way.length)).map(({ b, here }) => ({ b, why: here[0].idle })),
+    resting: work.map((b) => ({ b, here: workersOf(s, b) })).filter(({ b, here }) => here.length && !BUILDINGS[b.type].fields && !['shop', 'yard'].includes(b.type) && here.every((p) => p.idle && !p.task && !p.trip && !p.way.length)).map(({ b, here }) => ({ b, why: here[0].idle })),
     farms: s.buildings.filter((b) => BUILDINGS[b.type].fields && b.built >= 1).map((b) => { const plots = s.plots.filter((p) => p.farm === b.id); return { b, hands: workersOf(s, b).length, bare: plots.reduce((n, p) => n + p.cells.filter(isBare).length, 0), left: freeTiles(s, b), why: plots.map((p) => whyBare(s, p)).find(Boolean) ?? null }; }),
     bad: s.plots.map((p) => ({ p, what: troubleOf(p) })).filter((o) => o.what),
   };
