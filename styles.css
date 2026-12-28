@@ -78,7 +78,7 @@ nav > * { pointer-events: auto; max-width: 100%; }
 #items .now { display: flex; align-items: center; gap: 14px; padding: 0 3px; } #items .now > span { flex: 1; } #items .now button { flex: none; }
 #tip { position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); padding: 8px 14px; max-width: min(560px, calc(100vw - 34px)); text-align: center; font: 500 15px/1.4 Figtree, sans-serif; }
 .open #tip { bottom: calc(100px + var(--up)); }
-#cost { position: fixed; padding: 3px 9px; background: var(--dark); color: var(--cream); font: 700 13px Sora, sans-serif; pointer-events: none; transform: translate(16px, -34px); white-space: nowrap; }
+#cost { position: fixed; padding: 3px 9px; background: var(--dark); color: var(--cream); font: 700 13px Sora, sans-serif; pointer-events: none; transform: translate(16px, -34px); width: max-content; max-width: min(420px, 100vw - 40px); }
 #cost.bad { background: var(--red); }
 #floats span { position: fixed; display: flex; align-items: center; gap: 4px; font: 700 15px Sora, sans-serif; color: #fff8dc; text-shadow: 0 2px 0 var(--dark), 0 -1px 0 var(--dark), 2px 0 0 var(--dark), -2px 0 0 var(--dark); pointer-events: none; white-space: nowrap; animation: up 2.4s ease-out forwards; }
 @keyframes up { from { opacity: 0; transform: translate(-50%, 0); } 12% { opacity: 1; } 75% { opacity: 1; } to { opacity: 0; transform: translate(-50%, -56px); } }
@@ -94,6 +94,7 @@ dialog::backdrop { background: rgba(40, 24, 8, .5); }
 .hire { display: flex; align-items: center; gap: 8px; }
 #card .hire { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 6px 3px; background: var(--green); color: #fff; } #card .hire:hover { background: #48652f; } #card .hire:disabled { background: var(--soft); color: var(--muted); cursor: default; }
 .panel .job span small { display: block; font-weight: 500; }
+.panel .job b { min-width: 42px; text-align: center; align-self: center; } .panel .job.off span, .panel .job.off b { color: var(--muted); } #book .row .room { color: var(--green); font-weight: 700; }
 #goal strong { cursor: pointer; }
 #loading { position: fixed; inset: 0; margin: auto; width: max-content; height: max-content; padding: 14px 20px; }
 @media (max-width: 860px) {

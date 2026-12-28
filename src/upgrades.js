@@ -25,7 +25,7 @@ export const CARTS = [
   { name: 'Small cart', does: 'Carries 16', load: 16 },
   { name: 'Hand cart', coins: 60, wood: 4, does: 'Carries 30', load: 30 },
   { name: 'Big cart', coins: 200, wood: 12, does: 'Carries 50, a little faster', load: 50, pace: 1.2 }];
-// level 0 is how it is built. hours: work for one builder.
+// level 0 is how it is built. hours: work for one builder. jobs: how many people can work there from then on.
 // One person runs a workplace. What gets better is what that person can do. speed: share of the usual time.
 const shop = (coins, planks) => [{ does: 'Works at normal speed', speed: 0.5 }, { coins, planks, hours: 6, does: 'Twice as fast', speed: 0.25 }];
 export const WORKS = {
@@ -41,16 +41,15 @@ export const WORKS = {
   brickworks: { name: 'Brickworks', icon: 'brickworks', steps: shop(200, 22) },
   weaver: { name: 'Weaver\'s house', icon: 'weaver', steps: shop(220, 24) },
   tailor: { name: 'Tailor\'s shop', icon: 'tailor', steps: shop(240, 24) },
-  pantry: { name: 'Pantry', icon: 'pantry', steps: [{ does: 'Room for 80 goods', shelf: 80 }, { coins: 200, planks: 24, hours: 7, does: 'Room for 180 goods', shelf: 180 }] },
   pastry: { name: 'Pastry shop', icon: 'pastry', steps: shop(230, 26) },
   winery: { name: 'Winery', icon: 'winery', steps: shop(260, 28) },
   joiner: { name: 'Joiner\'s workshop', icon: 'joiner', steps: shop(250, 26) },
   drying: { name: 'Drying house', icon: 'drying', steps: shop(200, 22) },
   dock: { name: 'Landing stage', icon: 'dock', steps: [{ does: 'Boats for 40 goods', shelf: 90, load: 34, boat: 40 }, { coins: 420, planks: 50, hours: 10, does: 'Loading crane: boats for 100 goods, twice as much on every cart', shelf: 220, load: 80, boat: 100 }] },
   tradepost: { name: 'Merchant house', icon: 'tradepost', steps: [{ does: 'Cart for 40 goods', load: 40 }, { coins: 280, planks: 30, hours: 7, does: 'Covered wagon for 90 goods', load: 90 }] },
-  farm: { name: 'Farm', icon: 'eq_plot', steps: [{ does: 'Farmers work 3 tiles at a time, plots within 10 tiles. Room for 100 goods', reach: 10, hands: 3, tiles: 40, more: 6, keep: 100 }, { coins: 80, wood: 10, hours: 4, does: 'Farmers work 6 tiles at a time, plots within 13 tiles. Room for 180 goods', reach: 13, hands: 6, tiles: 50, more: 7.5, keep: 180 }, { coins: 200, wood: 18, hours: 6, does: 'Farmers work 10 tiles at a time, plots within 16 tiles. Room for 300 goods', reach: 16, hands: 10, tiles: 65, more: 9, keep: 300 }] },
-  barn: { name: 'Barn', icon: 'barn', steps: [{ does: 'Room for 180', room: 180, load: 50, pace: 1.3 }, { coins: 110, wood: 18, hours: 7, does: 'Room for 450, bigger and faster carts', room: 450, load: 80, pace: 1.5 }, { coins: 240, planks: 30, hours: 9, does: 'Room for 900, bigger and faster carts', room: 900, load: 120, pace: 1.7 }, { coins: 480, planks: 40, bricks: 24, hours: 12, does: 'Room for 1,500, bigger and faster carts', room: 1500, load: 160, pace: 1.9 }] },
-  shop: { name: 'Farm shop', icon: 'shop', steps: [{ does: 'Room for 80 goods', shelf: 80, serves: 1 }, { coins: 160, wood: 16, hours: 6, does: 'Room for 180 goods, 2 customers served at once, more customers', shelf: 180, serves: 2 }, { coins: 480, planks: 40, hours: 10, does: 'Market hall: room for 360 goods, 3 customers served at once, many more customers', serves: 3, shelf: 360 }] },
+  farm: { name: 'Farm', icon: 'eq_plot', steps: [{ does: 'Farmers work 3 tiles at a time, plots within 10 tiles. Room for 100 goods', reach: 10, hands: 3, tiles: 40, more: 6, keep: 100 }, { coins: 80, wood: 10, hours: 4, does: 'Farmers work 6 tiles at a time, plots within 13 tiles. Room for 180 goods', reach: 13, hands: 6, tiles: 50, more: 7.5, keep: 180 }, { coins: 200, wood: 18, hours: 6, does: 'Farmers work 10 tiles at a time, plots within 16 tiles. Room for 300 goods and a third farmer', jobs: 3, reach: 16, hands: 10, tiles: 65, more: 9, keep: 300 }] },
+  barn: { name: 'Barn', icon: 'barn', steps: [{ does: 'Room for 180', room: 180, load: 50, pace: 1.3 }, { coins: 110, wood: 18, hours: 7, does: 'Room for 450, bigger and faster carts', room: 450, load: 80, pace: 1.5 }, { coins: 240, planks: 30, hours: 9, does: 'Room for 900, bigger and faster carts, and a third carrier', jobs: 3, room: 900, load: 120, pace: 1.7 }, { coins: 480, planks: 40, bricks: 24, hours: 12, does: 'Room for 1,500, bigger and faster carts, and a fourth carrier', jobs: 4, room: 1500, load: 160, pace: 1.9 }] },
+  shop: { name: 'Farm shop', icon: 'shop', steps: [{ does: 'Room for 80 goods', shelf: 80, serves: 1 }, { coins: 160, wood: 16, hours: 6, does: 'Room for 180 goods, 2 customers served at once, more customers', shelf: 180, serves: 2 }, { coins: 480, planks: 40, hours: 10, does: 'Market hall: room for 360 goods, 3 customers served at once, many more customers, and a third seller', jobs: 3, serves: 3, shelf: 360 }] },
   well: { name: 'Well', icon: 'well', steps: [{ does: 'Water for homes nearby. Fields within 7 tiles dry out a third more slowly', pump: 7, wet: 2 / 3 }, { coins: 130, wood: 8, hours: 5, does: 'Pump: fields within 12 tiles dry out half as fast', pump: 12, wet: 0.5 }] },
   yard: { name: 'Builders\' yard', icon: 'yard', steps: [{ does: 'Builds at normal speed', pace: 1 }, { coins: 120, wood: 6, hours: 3, does: 'Builds twice as fast', pace: 2 }, { coins: 280, wood: 14, hours: 5, does: 'Builds three times as fast', pace: 3 }] },
 };

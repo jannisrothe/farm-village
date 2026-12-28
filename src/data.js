@@ -12,7 +12,7 @@ export const SEASONS = [
 export const STAGES = [
   { name: 'Homestead', homes: 0, opens: [] },
   { name: 'Hamlet', homes: 5, opens: ['Village inn, which cooks stew', 'Sawmill, which cuts wood into planks', 'Radishes, a quick crop', 'Better carts for the carriers', 'Beans, which make tired soil rich again', 'Cobbled streets'], asks: 'Who does which work? Every workplace hires from the same families. One person is enough for each. When nobody is free, build another home.' },
-  { name: 'Village', homes: 10, opens: ['Cottages: huts with happy families can be improved', 'Small mills can grow into windmills, stone ovens into bakeries', 'Pantry, where families fetch their food', 'Foreman, who sows again on your order', 'Leeks and cabbages, which grow in winter too', 'Strawberries, only near the river', 'Cucumbers and a pickling shed: jars never go bad', 'Fruit press for juice', 'Clay pit at the river and a pottery for jars', 'Cherries around your first village'], asks: 'How do goods reach everyone? Cottages want bread, two kinds of vegetables and a pantry close by.' },
+  { name: 'Village', homes: 10, opens: ['Cottages: huts with happy families can be improved', 'Small mills can grow into windmills, stone ovens into bakeries', 'Foreman, who sows again on your order', 'Leeks and cabbages, which grow in winter too', 'Strawberries, only near the river', 'Cucumbers and a pickling shed: jars never go bad', 'Fruit press for juice', 'Clay pit at the river and a pottery for jars', 'Cherries around your first village'], asks: 'How do goods reach everyone? Cottages want bread, two kinds of vegetables and a pantry close by.' },
   { name: 'Market town', homes: 18, cottages: 6, opens: ['Explorers, who find out what lies under the mist', 'A character for your village, with a building of its own', 'Townhouses: cottages with happy families can be improved', 'Village inns can grow into market inns with soup, fruit presses into orchard houses with jam, pickling sheds into pickle houses', 'Flax, linen and clothes', 'Pumpkins near the river', 'Potteries can grow into brickworks: townhouses are built with bricks', 'Orders from other towns', 'Merchant house: a trader buys in other villages what nobody can grow or make here', 'School and knowledge'], asks: 'What do you make for the village, and what do you sell? Townhouses take bricks to build, and want soup or jam, clothes and a pretty place.' },
   { name: 'Valley', homes: 30, towns: 4, opens: ['A second village, on land you have explored', 'Landing stages and boats between villages', 'Grapes and apples on the hillsides, pears and plums in the river meadows, mushrooms and blueberries in the forest', 'Manors: townhouses with happy families can be improved', 'Stewards, who run a village by your rules'], asks: 'What is each village good at? Only your first village has a farm shop, so everything you sell has to get there.' },
   { name: 'Trading town', homes: 30, manors: 10, opens: ['Your trader\'s cart holds half as much again', 'Other villages pay a tenth more for your goods', 'More customers at the farm shop and the inn'], asks: 'Ten manors want for nothing. Which goods will the next ships bring?' },
@@ -38,7 +38,7 @@ export const CROPS = {
   mushroom: { name: 'Mushrooms', hours: 14, yields: 2.5, seed: 4, price: 7, soil: -4, best: 'autumn', stage: 4, land: 'forest', hardy: true, note: 'Only in the forest. Grow in winter, good for soup' },
   blueberry: { name: 'Blueberries', hours: 20, yields: 3.5, seed: 5, price: 8, soil: -4, best: 'summer', stage: 4, land: 'forest', note: 'Only in the forest. Fresh, as jam or in a cake' },
 };
-// sell: can be sold in the farm shop. price: what customers usually pay. food: families eat it. cooked: huts are happier with it. meal: guests eat it at the inn, the shop does not sell it. home: lies in the pantry too.
+// sell: can be sold in the farm shop. price: what customers usually pay. food: families eat it. cooked: huts are happier with it. meal: guests eat it at the inn, the shop does not sell it. home: families take it home, too.
 export const GOODS = {
   potato: { name: 'Potatoes', price: 3, keeps: 6, sell: true, food: true, veg: true },
   radish: { name: 'Radishes', price: 3, keeps: 4, sell: true, food: true, veg: true },
@@ -95,7 +95,7 @@ export const OUTSIDE = ['wood', 'planks', 'clay', 'bricks'];
 // next and rise: what a building can grow into, and what that takes. Both have the same size.
 // fields: people from here work plots. makes: one batch. hours in makes: for one person. paves: rows of paving laid in front.
 const HUT = 'A family of two moves in. Both can work anywhere';
-const STEWS = [...['Potato', 'Bean', 'Radish'].map((name) => ({ name: `${name} stew`, from: name.toLowerCase(), n: 3, to: 'stew', gives: 4, hours: 0.6 })), { name: 'Pickle stew', from: 'pickles', n: 2, to: 'stew', gives: 5, hours: 0.6 }];
+const STEWS = [...['Potato', 'Bean', 'Radish'].map((name) => ({ name: `${name} stew`, from: name.toLowerCase(), n: 3, to: 'stew', gives: 4, hours: 0.6 })), { name: 'Stew with pickles', from: 'pickles', n: 2, to: 'stew', gives: 5, hours: 0.6 }];
 const PICKLES = ['Cucumber', 'Cabbage', 'Bean', 'Radish'].map((name) => ({ name: `Pickled ${{ Cucumber: 'cucumbers', Cabbage: 'cabbage', Bean: 'beans', Radish: 'radishes' }[name]}`, from: name.toLowerCase(), n: 3, to: 'pickles', gives: 2, hours: 0.6 }));
 const FRUIT = { strawberry: 'Strawberry', cherry: 'Cherry', blueberry: 'Blueberry', plum: 'Plum', apple: 'Apple', pear: 'Pear', grape: 'Grape' };
 const JUICES = Object.entries(FRUIT).map(([from, name]) => ({ name: `${name} juice`, from, n: 3, to: 'juice', gives: 3, hours: 0.6 }));
@@ -129,7 +129,6 @@ export const BUILDINGS = {
   sawmill: { name: 'Sawmill', w: 5, h: 2, door: 2, coins: 110, wood: 24, hours: 8, stage: 1, jobs: 2, trade: 'Sawyer', makes: { from: 'wood', n: 3, to: 'planks', gives: 2, hours: 0.9 }, output: 'planks', note: 'Cuts wood into planks' },
   mill: { name: 'Windmill', w: 4, h: 2, door: 1, planks: 24, hours: 10, stage: 2, jobs: 2, skill: 2, trade: 'Miller', makes: { from: 'wheat', n: 4, to: 'flour', gives: 3, hours: 0.6 }, output: 'flour', note: 'Grinds wheat into flour' },
   bakery: { name: 'Bakery', w: 5, h: 2, door: 1, planks: 20, hours: 9, stage: 2, jobs: 2, skill: 2, trade: 'Baker', recipes: [{ name: 'Bread', from: 'flour', n: 2, to: 'bread', gives: 3, hours: 0.6 }, { name: 'Flatbread', from: 'flour', n: 2, to: 'flatbread', gives: 5, hours: 0.4 }], output: 'bread', note: 'Bakes flour into bread' },
-  pantry: { name: 'Pantry', w: 5, h: 2, door: 2, coins: 160, wood: 0, planks: 22, hours: 8, stage: 2, paves: 1, note: 'Carriers of the barn fill it, families within 18 tiles fetch their food here' },
   foreman: { name: 'Foreman\'s office', w: 4, h: 2, door: 1, coins: 120, wood: 0, planks: 16, hours: 7, stage: 2, jobs: 1, skill: 2, trade: 'Foreman', note: 'Has plots sown again on your order' },
   pickler: { name: 'Pickling shed', w: 4, h: 2, door: 1, coins: 90, wood: 0, planks: 10, hours: 5, stage: 2, jobs: 2, trade: 'Pickler', recipes: PICKLES.slice(0, 2), adds: 'salt', output: 'pickles', note: 'Pickles vegetables in stone crocks of its own. Pickles never go bad. Can grow into a pickle house', next: 'picklehouse',
     rise: { name: 'Pickle house', coins: 160, planks: 26, hours: 8, stage: 3, does: 'Pickle house: beans and radishes as well, more from every load, twice as fast. It needs jars' } },
@@ -144,7 +143,7 @@ export const BUILDINGS = {
   weaver: { name: 'Weaver\'s house', w: 5, h: 2, door: 1, coins: 220, wood: 0, planks: 28, hours: 9, stage: 3, jobs: 2, skill: 2, trade: 'Weaver', makes: { from: 'flax', n: 3, to: 'linen', gives: 2, hours: 0.8 }, output: 'linen', note: 'Weaves flax into linen' },
   tailor: { name: 'Tailor\'s shop', w: 4, h: 2, door: 1, coins: 260, wood: 0, planks: 28, hours: 9, stage: 3, jobs: 2, skill: 2, trade: 'Tailor', makes: { from: 'linen', n: 2, to: 'clothes', gives: 1, hours: 0.9 }, output: 'clothes', note: 'Sews linen into clothes' },
   school: { name: 'School', w: 5, h: 2, door: 2, coins: 320, wood: 0, planks: 40, hours: 12, stage: 3, jobs: 2, skill: 3, trade: 'Teacher', note: 'Teachers from townhouses bring knowledge' },
-  dock: { name: 'Landing stage', w: 5, h: 2, door: 2, coins: 260, wood: 20, planks: 40, hours: 10, stage: 4, one: true, jobs: 1, trade: 'Dock carrier', note: 'Half in the water. Boats bring goods from village to village' },
+  dock: { name: 'Landing stage', w: 5, h: 2, door: 2, coins: 260, wood: 20, planks: 40, hours: 10, stage: 4, one: true, jobs: 2, trade: 'Dock carrier', note: 'Half in the water. Boats bring goods from village to village' },
   tradepost: { name: 'Merchant house', w: 5, h: 2, door: 2, coins: 240, wood: 0, planks: 30, hours: 9, stage: 3, one: true, jobs: 1, trade: 'Trader', note: 'A trader goes to other villages with your list, buys what nobody here can grow or make, and sells your goods there' },
   steward: { name: 'Steward\'s office', w: 4, h: 2, door: 1, coins: 300, wood: 0, planks: 40, hours: 10, stage: 4, one: true, note: 'A steward sows, builds and hires here by your rules' },
   pastry: { name: 'Pastry shop', w: 4, h: 2, door: 1, coins: 280, wood: 0, planks: 30, hours: 10, stage: 3, char: 'baking', jobs: 2, skill: 2, trade: 'Pastry cook', recipes: ['strawberry', 'pumpkin', 'apple', 'blueberry', 'cherry', 'pear'].map((from) => ({ name: `${{ strawberry: 'Strawberry', pumpkin: 'Pumpkin', apple: 'Apple', blueberry: 'Blueberry', cherry: 'Cherry', pear: 'Pear' }[from]} cake`, from, n: 2, and: ['flour', 2], to: 'cake', gives: 2, hours: 0.9 })), adds: 'spice', output: 'cake', note: 'Bakes cakes from flour and fruit' },
@@ -161,8 +160,17 @@ export const BUILDINGS = {
 };
 /** The step up to a bigger building: homes by their kind, small mills and ovens on their own. */
 export const riseOf = (type) => BUILDINGS[type].rise ?? RISE[BUILDINGS[type].tier] ?? null;
-/** What a workshop makes at the moment. A workshop can change its recipe. */
+/** What a workshop makes most of. */
 export const makesOf = (b) => { const d = BUILDINGS[b.type]; return d.recipes ? d.recipes[b.recipe ?? 0] : d.makes ?? null; };
+/** Everything a workshop makes side by side. n: place on the list of recipes. share: part of the batches, all together 1. */
+export function mixOf(b) {
+  const main = makesOf(b), parts = Object.entries(b.mix ?? {});
+  if (!main) return [];
+  if (!parts.length) return [{ m: main, n: b.recipe ?? 0, share: 1 }];
+  const all = parts.reduce((sum, [, k]) => sum + k, 0);
+  return parts.map(([n, k]) => ({ m: BUILDINGS[b.type].recipes[n], n: +n, share: k / all }));
+}
+export const outputsOf = (b) => { const list = [...new Set(mixOf(b).map(({ m }) => m.to))]; return list.length ? list : [BUILDINGS[b.type].output].filter(Boolean); };
 /** Everything one batch takes, as [good, amount]. */
 export const partsOf = (m) => [...(m.from ? [[m.from, m.n]] : []), ...(m.and ? [m.and] : [])];
 /** What a workshop can add for better quality: one is enough for five loads. Without it the work goes on as usual. */
@@ -173,7 +181,7 @@ export const outputOf = (b) => makesOf(b)?.to ?? BUILDINGS[b.type].output;
 export const ROOMS = { 1: 2, 2: 3, 3: 4, 4: 5 };
 // Moving up: from huts to cottages, from cottages to townhouses. days: good days in a row.
 export const RISE = {
-  1: { name: 'Cottage', coins: 70, planks: 12, hours: 6, days: 3, stage: 2, wants: 'bread, two kinds of vegetables and a pantry nearby', can: 'millers, bakers, cooks, weavers, tailors and foremen' },
+  1: { name: 'Cottage', coins: 70, planks: 12, hours: 6, days: 3, stage: 2, wants: 'bread and two kinds of vegetables', can: 'millers, bakers, cooks, weavers, tailors and foremen' },
   2: { name: 'Townhouse', coins: 220, planks: 20, bricks: 16, hours: 9, days: 4, stage: 3, wants: 'soup or jam, clothes and a pretty place as well', can: 'teachers and stewards' },
   3: { name: 'Manor', coins: 900, planks: 40, bricks: 40, glass: 12, hours: 14, days: 5, stage: 4, wants: 'cake or wine, furniture and two goods from other villages as well', can: 'masters, a third faster in every workshop. A content manor also brings more customers' },
 };
@@ -191,7 +199,7 @@ export const DECOR = {
   oak: { name: 'Oak', coins: 3, nature: true },
   birch: { name: 'Birch', coins: 3, nature: true },
   pine: { name: 'Pine', coins: 3, nature: true },
-  blossom: { name: 'Apple tree', coins: 5, nature: true },
+  blossom: { name: 'Blossoming tree', coins: 5, nature: true, note: 'Only for show, it bears no fruit. Fruit grows on plots' },
   bush: { name: 'Bush', coins: 3, nature: true },
   berry: { name: 'Berry bush', coins: 6, nature: true, note: 'Rabbits like it' },
   nestbox: { name: 'Nest box', coins: 10, nature: true, note: 'A robin moves in' },
@@ -211,7 +219,7 @@ export const NEEDS = {
   3: [BREAD, VEG, TREAT, CLOTHES, WARM(2)],
   4: [BREAD, VEG, TREAT, CLOTHES, { id: 'feast', name: 'Cake or wine', any: ['cake', 'wine'], n: 0.5, kinds: 1 }, { id: 'furniture', name: 'Furniture', any: ['furniture'], n: 0.125, kinds: 1, days: 8 }, { id: 'abroad', name: 'Two goods from other villages', any: ABROAD, n: 0.25, kinds: 2, days: 4 }, WARM(3)],
 };
-// Small wishes of cottages and better homes. Nobody misses them, but each one makes a family happier. takes: brought along from the pantry. eats: every day. tier: only homes of this kind.
+// Small wishes of cottages and better homes. Nobody misses them, but each one makes a family happier. takes: brought along from the barn. eats: every day. tier: only homes of this kind.
 export const EXTRAS = [
   { id: 'meal', name: 'A warm meal or flatbread', any: ['stew', 'flatbread'], takes: 2, eats: 1, mood: 7 },
   { id: 'juice', name: 'Juice', any: ['juice'], takes: 1, eats: 0.5, mood: 10 },
@@ -233,7 +241,7 @@ export const PRETTY = 6;
 export const IMPORTS = { wood: { n: 10, coins: 50 }, planks: { n: 10, coins: 130 }, bricks: { n: 10, coins: 130, stage: 3 } };
 // Every further home costs this much more.
 export const HOME_MORE = 10;
-export const PANTRY_NEAR = 18, WELL_NEAR = 14, LODGE_REACH = 12, RIVER_NEAR = 13;
+export const WELL_NEAR = 14, LODGE_REACH = 12, RIVER_NEAR = 13;
 
 const SHE = ['Rosa', 'Marta', 'Ida', 'Clara', 'Greta', 'Nora', 'Lena', 'Hedwig', 'Frieda', 'Emma', 'Paula', 'Johanna', 'Lotte', 'Wilma', 'Anna', 'Elsa', 'Thea', 'Mina', 'Alma', 'Berta', 'Luise', 'Selma'];
 const HE = ['Henrik', 'Anton', 'Jakob', 'Emil', 'Paul', 'Felix', 'Ludwig', 'Oskar', 'Theo', 'Gustav', 'Fritz', 'Hannes', 'Leo', 'August', 'Moritz', 'Konrad', 'Willi', 'Arthur', 'Franz', 'Erich', 'Julius'];

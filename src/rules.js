@@ -43,7 +43,7 @@ const STORED = Object.keys(GOODS).filter((k) => !OUTSIDE.includes(k));
 export const emptyGoods = () => Object.fromEntries(STORED.map((k) => [k, { n: 0, q: 70 }]));
 export function newGame() {
   const { ground, plants, buildings } = newMap(), s = wake(single({
-    version: 15, hour: 0, coins: 320, wood: 70, planks: 0, clay: 0, bricks: 0, next: 7, order: 1, stage: 0, goal: 0,
+    version: 16, hour: 0, coins: 320, wood: 70, planks: 0, clay: 0, bricks: 0, next: 7, order: 1, stage: 0, goal: 0,
     ground, plants, buildings, plots: [], chop: {}, young: {}, stay: {}, seeds: Object.fromEntries(Object.keys(CROPS).map((k) => [k, 0])),
     goods: emptyGoods(), made: {}, prices: {}, hold: {}, points: 0, learned: {}, orders: [], trust: 30,
     people: [],
@@ -310,6 +310,9 @@ function outside(s, x, y) {
 }
 
 // ---------- plots ----------
+/** How many tiles the farmers of a farm manage. A new farm counts as if someone worked there, so that its first plot can be drawn. */
+export const mostTiles = (s, b) => Math.max(1, farmersOf(s, b).length) * tilesPer(b);
+export const freeTiles = (s, b) => mostTiles(s, b) - tilesOf(s, b);
 /** Whether a fenced plot fits here and which farm would work it. own: the plot being changed, farm: only this one will do. */
 export function plotFits(s, { x, y, w, h }, { own = null, farm = null } = {}) {
   if (w < PLOT_MIN || h < PLOT_MIN) return no(`At least ${PLOT_MIN} by ${PLOT_MIN} tiles`);
@@ -328,6 +331,13 @@ export function plotFits(s, { x, y, w, h }, { own = null, farm = null } = {}) {
   const far = (b) => { const r = reachOf(b); return Math.max(...[[x, y], [x + w, y], [x, y + h], [x + w, y + h]].map(([a, c]) => Math.hypot(a - r.x, c - r.y))); };
   const near = farms(s).filter((b) => (!farm || b.id === farm) && far(b) <= reachOf(b).r);
   if (!near.length) return no(farm ? 'Too far from this farm' : 'Too far from every farm');
+  // A farm takes only as many tiles as its farmers manage. What is there already can always be moved or made smaller.
+  const more = w * h - (own ? own.w * own.h : 0), fits = near.filter((b) => (own?.farm === b.id ? more <= 0 || more <= freeTiles(s, b) : w * h <= freeTiles(s, b)));
+  if (!fits.length) {
+    const b = near.sort((a, c) => freeTiles(s, c) - freeTiles(s, a))[0], left = Math.max(0, freeTiles(s, b));
+    return no(`${nameOf(s, b)} has room for ${left || 'no'} more tile${left === 1 ? '' : 's'}. ${farmersOf(s, b).length && farmersOf(s, b).length < placesOf(s, b) ? 'Hire another farmer or improve its tools' : 'Better tools or an upgrade help'}`);
+  }
+  near.splice(0, near.length, ...fits);
   // The farm with the least to do per person takes it, then the closest.
   const load = (b) => (tilesOf(s, b) + w * h) / (farmersOf(s, b).length || 0.5);
   near.sort((a, b) => load(a) - load(b) || far(a) - far(b));
@@ -494,7 +504,7 @@ export function place(s, what, x, y, face = 0) {
   book(s, 'Building', -need.coins); s.wood -= need.wood ?? 0; s.planks -= need.planks ?? 0; s.goods.glass.n -= need.glass ?? 0;
   const i = cell(x, y);
   if (b) {
-    s.buildings.push({ id: s.next++, type: what, x, y, ...(face ? { face } : {}), built: 0, level: 0, order: s.order++, ...(what === 'farm' ? { title: farmName(s) } : {}), ...(what === 'pantry' || what === 'shop' || (b.output && what !== 'barn') ? { store: {} } : {}), ...(what === 'tradepost' ? { store: {}, landed: {} } : {}), ...(what === 'dock' ? { store: {}, landed: {}, gate: gangway(s, x, y) } : {}), ...(b.project ? { part: 0, given: {} } : {}), ...(what === 'greatbridge' ? { gate: [x - 1, y + 1] } : {}) });
+    s.buildings.push({ id: s.next++, type: what, x, y, ...(face ? { face } : {}), built: 0, level: 0, order: s.order++, ...(what === 'farm' ? { title: farmName(s) } : {}), ...(what === 'shop' || (b.output && what !== 'barn') ? { store: {} } : {}), ...(what === 'tradepost' ? { store: {}, landed: {} } : {}), ...(what === 'dock' ? { store: {}, landed: {}, gate: gangway(s, x, y) } : {}), ...(b.project ? { part: 0, given: {} } : {}), ...(what === 'greatbridge' ? { gate: [x - 1, y + 1] } : {}) });
     // The counter of the shop stands on cobbles.
     if (what === 'shop') for (let dx = 0; dx < b.w; dx++) s.ground[cell(x + dx, y + 2)] = ROAD;
     groundFor(s, what, x, y, face);
@@ -868,11 +878,13 @@ function act(s, p, dt) {
     } else {
       b.work += (dt * pace) / (b.turn ? riseOf(b.type).hours : works(b.type).steps[(b.level ?? 0) + 1].hours);
       if (b.work >= 1 && b.turn) {
-        const rise = riseOf(b.type), was = BUILDINGS[b.type], made = makesOf(b);
+        const rise = riseOf(b.type), was = BUILDINGS[b.type], made = makesOf(b), mix = Object.entries(b.mix ?? {}).map(([n, k]) => [was.recipes[n], k]);
         if (!was.home) emptyInto(s, b);
         p.task = null; b.type = b.turn; delete b.turn; delete b.work;
         // The same recipe can have another place on the longer list.
-        if (b.recipe) b.recipe = Math.max(0, BUILDINGS[b.type].recipes?.findIndex((o) => o.from === made.from && o.to === made.to) ?? 0);
+        const place = (o) => Math.max(0, BUILDINGS[b.type].recipes?.findIndex((q) => q.from === o.from && q.to === o.to) ?? 0);
+        if (b.recipe) b.recipe = place(made);
+        if (b.mix) b.mix = Object.fromEntries(mix.map(([o, k]) => [place(o), k]));
         if (!was.home) tell(b.x + 1, b.y, `The ${was.name.toLowerCase()} is now a ${rise.does.charAt(0).toLowerCase()}${rise.does.slice(1)}`, 'done');
         else { b.grace = s.hour + 4 * DAY; b.good = 0; const [kin] = b.family ? moreFamily(s, b, 1) : []; tell(b.x + 1, b.y, `The ${b.family ?? ''} family has a ${rise.name.toLowerCase()} now${kin ? `, and ${kin.name} moves in` : ''}. They can work as ${rise.can}`, 'done'); }
         touch();
@@ -1053,7 +1065,6 @@ function openShop(s) {
   const stalls = s.buildings.filter((b) => b.type === 'stall'), old = stalls[0] ?? { x: 37, y: 24 };
   s.buildings = s.buildings.filter((b) => b.type !== 'stall');
   s.goods = { ...emptyGoods(), ...s.goods };
-  for (const b of s.buildings) { if (b.type === 'market') { b.type = 'pantry'; b.x = Math.max(0, b.x); } if (b.unmet) b.unmet = b.unmet.map((k) => (k === 'market' ? 'pantry' : k)); }
   // Everyone puts down what they carry and starts afresh.
   for (const p of s.people) { if (p.cart?.n) { if (OUTSIDE.includes(p.cart.good)) s[p.cart.good] += p.cart.n; else blend(s.goods[p.cart.good], p.cart.n, p.cart.q); } Object.assign(p, { task: null, way: [], cart: null, trip: null, inside: false, job: s.buildings.some((b) => b.id === p.job) ? p.job : null }); }
   for (const b of stalls) for (const [k, pile] of Object.entries(b.store ?? {})) blend(s.goods[k], pile.n, pile.q);
@@ -1119,7 +1130,7 @@ function openFarms(s) {
 function cookFirst(s) {
   for (const k of Object.keys(CROPS)) s.seeds[k] ??= 0;
   for (const v of s.villages) v.goods = { ...emptyGoods(), ...v.goods };
-  for (const v of s.villages) for (const b of v.buildings) if (b.store?.wheat && (b.type === 'shop' || b.type === 'pantry')) { v.goods.wheat.n += b.store.wheat.n; delete b.store.wheat; }
+  for (const v of s.villages) for (const b of v.buildings) if (b.store?.wheat && b.type === 'shop') { v.goods.wheat.n += b.store.wheat.n; delete b.store.wheat; }
   for (const o of [s.known, s.prices, s.hold, s.glut]) if (o) delete o.wheat;
   if (s.wish?.good === 'wheat') s.wish = null;
   s.orders = s.orders.filter((o) => o.good !== 'wheat' || o.taken);
@@ -1204,6 +1215,19 @@ function lessHands(s) {
   for (const b of s.buildings) for (const p of workersOf(s, b).slice(placesOf(s, b))) { p.job = null; if (!p.trip && !p.bag && !p.basket) { p.task = null; p.way = []; } }
   for (const b of homes(s)) if (b.family) moreFamily(s, b, ROOMS[BUILDINGS[b.type].tier] - 2);
 }
+/** Before version 16 families fetched their food from a pantry. They go to the barn now, and what the pantries cost comes back. */
+function noPantries(v, s) {
+  const gone = v.buildings.filter((b) => b.type === 'pantry' || b.type === 'market');
+  v.buildings = v.buildings.filter((b) => !gone.includes(b));
+  for (const b of v.buildings) if (b.unmet) b.unmet = b.unmet.filter((k) => k !== 'pantry' && k !== 'market');
+  for (const b of gone) {
+    const better = b.level > 0 || b.work;
+    s.coins += better ? 360 : 160; v.planks = (v.planks ?? 0) + (better ? 46 : 22);
+    for (const [k, o] of Object.entries(b.store ?? {})) if (o.n > 0) { if (OUTSIDE.includes(k)) v[k] += o.n; else blend((v.goods[k] ??= { n: 0, q: 70 }), o.n, o.q); }
+  }
+  for (const p of v.people) if (gone.some((b) => b.id === p.task?.at)) { p.task = null; p.way = []; }
+  return gone.length;
+}
 /** The game as text to copy. A game file holds the same as plain JSON. */
 export const toCode = (s) => btoa(Array.from(new TextEncoder().encode(JSON.stringify(s)), (n) => String.fromCharCode(n)).join(''));
 /** A game from a file or a code, or null. It runs for a moment first, so that a broken one is never taken over. */
@@ -1219,12 +1243,13 @@ export function fromCode(text) {
 export function load(text) {
   let s = JSON.parse(text);
   for (const v of s?.villages ?? [s]) for (const b of v?.buildings ?? []) if (b.type === 'cabin') Object.assign(b, { type: 'hut', first: true }); else if (b.type === 'kitchen') splitKitchen(b);
+  const pantries = (s?.villages ?? [s]).reduce((n, v) => n + (v?.buildings ? noPantries(v, s) : 0), 0);
   // Older saves know only one village.
   if (s?.version < 5) Object.assign(s, { place: 'home', title: FIRST, seen: {}, villages: [s] });
   if (s?.version === 2) { enlarge(s, 64, 48); carryOver(s); } else if (s?.version === 3 || s?.version === 4) enlarge(s, HOME_W, HOME_H);
   if (s?.version === 3) openShop(s);
   if (s?.version === 4) s = openValley(s);
-  if (![5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].includes(s?.version)) return null;
+  if (![5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].includes(s?.version)) return null;
   const old = s.version < 6, raw = s.version < 7;
   touch();
   s = wake(s);
@@ -1254,11 +1279,11 @@ export function load(text) {
   if (s.version < 12) {
     // Carriers of the shop belong to the barn now, and those of a pantry work there if there is room.
     for (const v of s.villages) {
-      const barn = cartsOf(v), was = v.buildings.filter((b) => b.type === 'pantry').map((b) => b.id);
+      const barn = cartsOf(v), lost = (p) => p.job && !v.buildings.some((b) => b.id === p.job);
       if (!barn) continue;
       for (const p of v.people) if (p.porter && v.buildings.find((b) => b.id === p.home)?.type === 'shop') p.home = barn.id;
       if (!v.people.some((p) => p.porter && p.home === barn.id)) addPorter(v, barn);
-      for (const p of v.people) if (was.includes(p.job)) { p.job = null; if (!p.trip && !p.bag && !p.basket) { p.task = null; p.way = []; } assign(v, p, ready(v, 'barn').find((b) => workersOf(v, b).length < placesOf(v, b))); }
+      for (const p of v.people) if (lost(p)) { p.job = null; if (!p.trip && !p.bag && !p.basket) { p.task = null; p.way = []; } assign(v, p, ready(v, 'barn').find((b) => workersOf(v, b).length < placesOf(v, b))); }
     }
     s.version = 12;
   }
@@ -1272,6 +1297,11 @@ export function load(text) {
     s.farFrom = s.hour + SEASON_DAYS * DAY;
     if (s.goal > 38) s.goal++;
     s.version = 15;
+  }
+  if (s.version < 16) {
+    if (s.goal > 23) s.goal--;
+    if (pantries) { const [x, y] = doorOf(cartsOf(s) ?? s.buildings[0]); tell(x, y, 'Families now fetch their food from the barn. The pantries are gone, and their coins and planks came back', 'done'); }
+    s.version = 16;
   }
   // Grapes and apples once grew on the flat land between the hills too. Orders for them there would never be carried out.
   for (const v of s.villages) for (const p of v.plots) if (CROPS[p.again]?.land === 'hills' && !growsOn(p, p.again)) p.again = 'auto';

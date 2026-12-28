@@ -1,7 +1,7 @@
 // Village life: who works where, what is carried where, and what families need.
 import { W, H, cell, TREES } from './map.js';
 import { cartOf, step } from './upgrades.js';
-import { CROPS, STAGES, GOODS, OUTSIDE, BUILDINGS, NEEDS, EXTRAS, PRETTY, PANTRY_NEAR, LODGE_REACH, ABROAD, PINCH, FINER, makesOf, partsOf, addsOf, riseOf } from './data.js';
+import { CROPS, STAGES, GOODS, OUTSIDE, BUILDINGS, NEEDS, EXTRAS, PRETTY, LODGE_REACH, ABROAD, PINCH, FINER, makesOf, mixOf, outputsOf, partsOf, addsOf, riseOf } from './data.js';
 import { knows } from './town.js';
 import { is, shipments } from './valley.js';
 import { lay as pile, ageOf } from './fresh.js';
@@ -15,7 +15,6 @@ export const MEALS = sellable.filter((k) => GOODS[k].meal);
 export const TABLE = 24;
 const hosts = (s, b) => BUILDINGS[b.type].inn && s.place === 'home';
 const FOOD = Object.keys(GOODS).filter((k) => GOODS[k].food);
-const SHELVES = Object.keys(GOODS).filter((k) => GOODS[k].food || GOODS[k].home);
 const byId = (s, id) => s.buildings.find((b) => b.id === id);
 const no = (why) => ({ ok: false, why });
 
@@ -32,7 +31,7 @@ function take(s, b, good, n) {
 function put(s, b, good, n, q, at) {
   if (GOODS[good].meal && hosts(s, b) && !s.hold[good] && foodFor(s)) {
     // Guests first, the rest goes to the barn.
-    const table = (b.table ??= {})[good] ??= { n: 0, q }, some = makesOf(b).to === good ? Math.max(0, Math.min(n, TABLE - table.n)) : n;
+    const table = (b.table ??= {})[good] ??= { n: 0, q }, some = outputsOf(b).includes(good) ? Math.max(0, Math.min(n, TABLE - table.n)) : n;
     pile(s, good, table, some, q, at); n -= some;
     if (n <= 0) return;
   }
@@ -52,7 +51,7 @@ export function reserveOf(s, good, cooking = false) {
   if (good === 'clothes') return towns;
   if (good === 'cake' || good === 'wine') return manors;
   // Jars and dried mushrooms stay out of the shop as long as a workshop anywhere in the valley uses them.
-  if (FOR_WORK[good]) return s.villages.some((o) => o.buildings.some((b) => partsOf(makesOf(b) ?? {}).some(([k]) => k === good))) ? FOR_WORK[good] : 0;
+  if (FOR_WORK[good]) return s.villages.some((o) => o.buildings.some((b) => mixOf(b).some(({ m }) => partsOf(m).some(([k]) => k === good)))) ? FOR_WORK[good] : 0;
   if (good === 'furniture') return manors;
   // Two days for every home that likes it. Manors need it.
   if (ABROAD.includes(good)) return Math.ceil((cottages - manors) * 0.5 + manors * 1.5);
@@ -64,14 +63,17 @@ export function reserveOf(s, good, cooking = false) {
 const woodKept = (s) => 20 + ({ autumn: 1, winter: 2 }[seasonOf(s).id] ?? 0) * homes(s).length;
 const KEPT = { planks: 30 }, FOR_WORK = { jars: 40, dried: 20 };
 /** What the barn can give away to this building. */
-export const spare = (s, good, to) => Math.max(0, Math.floor(good === 'wood' ? s.wood - woodKept(s) : OUTSIDE.includes(good) ? s[good] - (KEPT[good] ?? 0) : s.goods[good].n - (to.type === 'pantry' || (FOR_WORK[good] && makesOf(to)) ? 0 : FOR_WORK[good] && to.type === 'dock' ? FOR_WORK[good] / 4 : reserveOf(s, good, !!GOODS[makesOf(to)?.to]?.cooked))));
+export const spare = (s, good, to) => Math.max(0, Math.floor(good === 'wood' ? s.wood - woodKept(s) : OUTSIDE.includes(good) ? s[good] - (KEPT[good] ?? 0) : s.goods[good].n - (FOR_WORK[good] && makesOf(to) ? 0 : FOR_WORK[good] && to.type === 'dock' ? FOR_WORK[good] / 4 : reserveOf(s, good, mixOf(to).some(({ m }) => GOODS[m.to].cooked && m.from === good)))));
 /** What is on the way to a building already. */
 export const coming = (s, b, good) => s.people.reduce((n, p) => n + (p.trip && p.cart?.n && (!good || p.cart.good === good) && ((p.trip.to === b.id && p.trip.leg === 'out') || (p.trip.base === b.id && p.trip.leg === 'back')) ? p.cart.n : 0), 0);
-/** What the shop, a pantry or a workshop wants from the barn, most needed first. room: how much fits in all. */
+/** What the shop or a workshop wants from the barn, most needed first. room: how much fits in all. */
 export function wants(s, b) {
-  const makes = makesOf(b);
-  if (makes) {
-    const goods = partsOf(makes).map(([good, n]) => { const has = have(s, b, good) + coming(s, b, good), left = Math.floor(n * 16 * linkOf(s, b) - has), can = spare(s, good, b); return { good, n: Math.min(left, can), fine: left >= n && can >= n, share: has / n }; }).filter((o) => o.fine).sort((x, y) => x.share - y.share);
+  const mix = mixOf(b);
+  if (mix.length) {
+    // Every product gets its share of the shelf. load: what one batch takes, target: what should lie here.
+    const need = {};
+    for (const { m, share } of mix) for (const [good, n] of partsOf(m)) { const o = (need[good] ??= { load: 0, target: 0 }); o.load = Math.max(o.load, n); o.target += n * 16 * share; }
+    const goods = Object.entries(need).map(([good, { load, target }]) => { const has = have(s, b, good) + coming(s, b, good), left = Math.floor(Math.max(target, load * 2) * linkOf(s, b) - has), can = spare(s, good, b); return { good, n: Math.min(left, can), fine: left >= load && can >= load, share: has / load }; }).filter((o) => o.fine).sort((x, y) => x.share - y.share);
     // Salt or spices come along once the rest is there.
     const extra = addsOf(b), some = extra && Math.min(4, spare(s, extra, b));
     if (some >= 1 && have(s, b, extra) + coming(s, b, extra) < 1) goods.push({ good: extra, n: some, share: 3 });
@@ -82,20 +84,22 @@ export function wants(s, b) {
   if (BUILDINGS[b.type].fields) return { room: 0, goods: [] };
   if (b.type === 'dock') return shipments(s, b);
   if (b.type === 'tradepost') return toSell(s, b);
-  const list = (b.type === 'pantry' ? SHELVES : sellable.filter((k) => !s.hold[k] && !GOODS[k].meal)).filter((k) => spare(s, k, b) >= 1), left = Math.floor(step(b).shelf - sum(b.store) - coming(s, b)), few = (k) => b.type === 'pantry' && ABROAD.includes(k);
+  const list = sellable.filter((k) => !s.hold[k] && !GOODS[k].meal && spare(s, k, b) >= 1), left = Math.floor(step(b).shelf - sum(b.store) - coming(s, b));
   // Nothing takes more than its share of the shelf, so that everything is on offer.
-  const share = Math.ceil(step(b).shelf / Math.max(1.4, list.filter((k) => !few(k)).length));
-  const goods = list.map((good) => ({ good, had: have(s, b, good) + coming(s, b, good) })).filter((o) => o.had < (few(o.good) ? Math.min(8, share) : share))
-    .map(({ good, had }) => ({ good, had, n: Math.min(left, Math.ceil((few(good) ? Math.min(8, share) : share) - had), spare(s, good, b)) })).filter((o) => o.n >= 1)
+  const share = Math.ceil(step(b).shelf / Math.max(1.4, list.length));
+  const goods = list.map((good) => ({ good, had: have(s, b, good) + coming(s, b, good) })).filter((o) => o.had < share)
+    .map(({ good, had }) => ({ good, had, n: Math.min(left, Math.ceil(share - had), spare(s, good, b)) })).filter((o) => o.n >= 1)
     // A handful is not worth a walk as long as there is more of something else. Then whatever there is least of comes first. In the shop the more valuable load breaks a tie.
-    .sort((x, y) => (y.n >= 4) - (x.n >= 4) || Math.floor(x.had) - Math.floor(y.had) || (b.type === 'shop' ? y.n * GOODS[y.good].price - x.n * GOODS[x.good].price : x.had - y.had));
+    .sort((x, y) => (y.n >= 4) - (x.n >= 4) || Math.floor(x.had) - Math.floor(y.had) || y.n * GOODS[y.good].price - x.n * GOODS[x.good].price);
   return { room: left, goods };
 }
 
 // ---------- jobs ----------
 export const workersOf = (s, b) => s.people.filter((p) => p.job === b.id);
-export const placesOf = (s, b) => { const d = BUILDINGS[b.type]; return !d.jobs || b.built < 1 || s.stage < (d.jobStage ?? 0) ? 0 : d.jobs; };
-export const canWork = (s, p, b) => { const d = BUILDINGS[b.type], home = byId(s, p.home); return !hired(p) && !p.trek && !p.haul && (!d.skill || BUILDINGS[home.type].tier >= d.skill); };
+/** How many people can work here. Some buildings have room for more once they are improved. */
+export const placesOf = (s, b) => { const d = BUILDINGS[b.type]; return !d.jobs || b.built < 1 || s.stage < (d.jobStage ?? 0) ? 0 : step(b).jobs ?? d.jobs; };
+/** Some work takes people from better homes. In a workshop that counts for the first person only, anyone can help. */
+export const canWork = (s, p, b) => !hired(p) && !p.trek && !p.haul && (BUILDINGS[byId(s, p.home).type].tier >= (BUILDINGS[b.type].skill ?? 0) || (!!makesOf(b) && workersOf(s, b).some((q) => q !== p)));
 /** People without work who could start here. Those from simple homes come first, so that skilled people stay free for skilled work. */
 export function candidates(s, b) {
   const tier = (o) => BUILDINGS[o.home.type].tier;
@@ -129,7 +133,7 @@ export function hire(s, b) {
   return can;
 }
 const loadOf = (s, p, at) => { const b = byId(s, p.job), cart = cartOf(cartsOf(s)).load; return (b?.type === 'dock' ? step(b).load : b?.type === 'tradepost' ? cartRoom(s, b) : b?.type === 'barn' ? Math.max(step(b).load, cart) : cart) * (knows(s, 'wheels') ? 1.5 : 1) * linkOf(s, at); };
-/** A carrier of the barn fetches the harvest from the farms and takes goods to wherever they are needed most: shop, workshops, pantries, landing stage. Nobody else takes anything out of the barn. */
+/** A carrier of the barn fetches the harvest from the farms and takes goods to wherever they are needed most: shop, workshops, landing stage. Nobody else takes anything out of the barn. */
 export function carry(s, p, b) {
   const list = [];
   for (const to of s.buildings) {
@@ -142,7 +146,7 @@ export function carry(s, p, b) {
       if (n >= loadOf(s, p, to) / 2 || low || full > 0.5) list.push({ to, worth: 40 + 50 * Math.min(1.2, full) + (low ? 25 : 0) - Math.hypot(to.x - b.x, to.y - b.y) / 3 });
       continue;
     }
-    const m = makesOf(to);
+    const m = makesOf(to), parts = mixOf(to).flatMap((o) => partsOf(o.m));
     // One cart at a time for a workshop. The others can take a second one as soon as the first is loaded.
     if (s.people.some((q) => q.trip?.to === to.id && (m ? q.trip.leg !== 'back' : q.trip.leg === 'load'))) continue;
     if (m && !workersOf(s, to).length) continue;
@@ -150,9 +154,8 @@ export function carry(s, p, b) {
     if (!some) continue;
     const all = Math.min(w.room, w.goods.reduce((n, o) => n + o.n, 0)), fill = m ? 0 : sum(to.store) / step(to).shelf;
     let worth = 0;
-    if (m) worth = 90 - 9 * Math.min(...partsOf(m).map(([k, n]) => have(s, to, k) / n));
+    if (m) { const lacks = parts.filter(([k]) => w.goods.some((o) => o.good === k)); worth = 90 - 9 * Math.min(...(lacks.length ? lacks : parts).map(([k, n]) => have(s, to, k) / n)); }
     else if (to.type === 'tradepost') worth = 75;
-    else if (to.type === 'pantry') worth = some >= 4 ? 80 - 60 * fill : 0;
     else if (all >= (fill < 0.2 ? 2 : 8)) worth = (to.type === 'shop' ? (fill < 0.15 ? 105 : 85) : 65) - 60 * fill;
     if (worth > 0) list.push({ to, worth: worth - Math.hypot(to.x - b.x, to.y - b.y) / 3 });
   }
@@ -167,7 +170,7 @@ export const waitsLong = (s) => s.buildings.find((b) => s.hour - (b.dry ?? s.hou
 export function jobWork(s, p, b) {
   p.idle = null;
   if (!b) { p.job = null; return; }
-  const makes = makesOf(b), taken = new Set(s.people.map((q) => q.task?.key));
+  const taken = new Set(s.people.map((q) => q.task?.key));
   if (b.built < 1) return;
   if (b.type === 'lodge') {
     if (s.wood >= b.limit) p.idle = 'enough';
@@ -182,18 +185,18 @@ export function jobWork(s, p, b) {
       }
       p.idle = 'trees';
     }
-  } else if (makes) {
-    const { to } = makes, parts = partsOf(makes), batches = Math.min(...parts.map(([k, n]) => Math.floor(have(s, b, k) / n))), lacks = parts.find(([k, n]) => have(s, b, k) < n)?.[0] ?? makes.from, done = Math.floor(have(s, b, to)), barn = barnFor(s, b);
+  } else if (makesOf(b)) {
+    const barn = barnFor(s, b), full = (m) => have(s, barn, m.to) >= b.limit, mix = mixOf(b), out = goesOut(s, b), done = out ? Math.floor(have(s, b, out)) : 0;
     // People from here bring what they made to the barn. Carriers of the barn bring what they need.
-    const busy = s.people.filter((q) => q.task?.type === 'make' && q.job === b.id).length, enough = have(s, barn, to) >= b.limit;
-    const space = OUTSIDE.includes(to) || room(s) - stored(s) > 4;
-    if (batches >= 1 || enough) delete b.dry;
-    if (done >= 12 && space) return start(s, p, b, barn);
-    if (!enough && done < 24 && batches >= busy + 1) return makeOne(s, p, b);
-    if (done >= 1 && space && !busy) return start(s, p, b, barn);
-    const there = batches < 1 && wants(s, b).goods.some((o) => o.good === lacks);
-    if (there && !enough) b.dry ??= s.hour; else delete b.dry;
-    p.idle = enough ? 'enough' : !space && done ? 'full' : there || coming(s, b, lacks) ? 'carrier' : lacks;
+    const making = s.people.filter((q) => q.task?.type === 'make' && q.job === b.id), left = (k) => have(s, b, k) - making.reduce((n, q) => n + (partsOf(recipeOf(b, q.task.n)).find(([g]) => g === k)?.[1] ?? 0), 0);
+    const open = mix.filter(({ m }) => !full(m)), can = open.filter(({ m }) => Math.floor(have(s, b, m.to)) < 24 && partsOf(m).every(([k, n]) => left(k) >= n));
+    if (can.length || !open.length) delete b.dry;
+    if (done >= 12) return start(s, p, b, barn);
+    if (can.length) return makeOne(s, p, b, nextOf(b, can));
+    if (done >= 1 && !making.length) return start(s, p, b, barn);
+    const lacks = open.flatMap(({ m }) => partsOf(m).filter(([k, n]) => have(s, b, k) < n).map(([k]) => k)), there = lacks.find((k) => wants(s, b).goods.some((o) => o.good === k));
+    if (there && !can.length) b.dry ??= s.hour; else delete b.dry;
+    p.idle = !open.length ? 'enough' : outputsOf(b).some((k) => have(s, b, k) >= 1) && !out ? 'full' : there || lacks.some((k) => coming(s, b, k)) ? 'carrier' : lacks[0] ?? 'quiet';
   } else if (b.type === 'barn') {
     if (carry(s, p, b)) return;
     p.idle = 'quiet';
@@ -210,9 +213,9 @@ export function jobWork(s, p, b) {
     if (reach(s, p, x, y)) { p.task = { type: b.type === 'school' ? 'teach' : 'tend', x, y, at: b.id, key: `teach${p.name}${p.home}` }; p.left = 2; return; }
     p.idle = 'way';
   } else if (b.type === 'foreman') {
-    const asked = new Set(s.people.map((q) => q.task?.orders));
+    const asked = new Set(s.people.filter((q) => q.task?.orders).map((q) => s.plots.find((o) => o.id === q.task.orders)?.farm));
     for (const plot of s.plots) {
-      if (!plot.again || asked.has(plot.id) || s.coins < 30 || plot.cells.some((c) => c.ripe > 0 || c.plan) || !plot.cells.some((c) => !c.crop) || !nextCrop(s, plot)) continue;
+      if (asked.has(plot.farm) || !dueFor(s, plot)) continue;
       const out = ways(s).gate.get(plot.id)?.out;
       if (out === undefined || !go(s, p, out % W, Math.floor(out / W))) continue;
       p.task = { type: 'order', x: out % W, y: Math.floor(out / W), orders: plot.id, key: `order${plot.id}` }; p.left = 0.2;
@@ -233,11 +236,22 @@ export function treesNear(s, b) {
   }
   return out;
 }
-function makeOne(s, p, b) {
+const recipeOf = (b, n) => BUILDINGS[b.type].recipes?.[n] ?? makesOf(b);
+/** What of its own products a workshop can bring to the barn now, whatever there is most of. */
+const goesOut = (s, b) => outputsOf(b).filter((k) => have(s, b, k) >= 1 && (OUTSIDE.includes(k) || room(s) - stored(s) > 4)).sort((x, y) => have(s, b, y) - have(s, b, x))[0];
+/** Which of these recipes is furthest behind its share. What had to wait doesn't catch up later. */
+function nextOf(b, can) {
+  if (!b.mix) return can[0].n;
+  const did = (b.did ??= {}), behind = (o) => (did[o.n] ?? 0) / o.share, next = [...can].sort((x, y) => behind(x) - behind(y))[0], at = behind(next);
+  for (const o of mixOf(b)) if (behind(o) < at) did[o.n] = at * o.share;
+  did[next.n] = (did[next.n] ?? 0) + 1;
+  return next.n;
+}
+function makeOne(s, p, b, n) {
   const [x, y] = doorOf(b);
   if (!reach(s, p, x, y)) { p.idle = 'way'; return; }
-  p.task = { type: 'make', x, y, at: b.id, key: `make${p.name}${p.home}` };
-  p.left = makesOf(b).hours * (step(b).speed ?? 1) * (knows(s, 'tools') ? 0.8 : 1) * (is(s, 'craft') ? 0.8 : 1) * (BUILDINGS[byId(s, p.home).type].tier === 4 ? 0.67 : 1) * slow(byId(s, p.home));
+  p.task = { type: 'make', x, y, at: b.id, n, key: `make${p.name}${p.home}` };
+  p.left = recipeOf(b, n).hours * (step(b).speed ?? 1) * (knows(s, 'tools') ? 0.8 : 1) * (is(s, 'craft') ? 0.8 : 1) * (BUILDINGS[byId(s, p.home).type].tier === 4 ? 0.67 : 1) * slow(byId(s, p.home));
 }
 
 // ---------- trips with a cart: base, to, and back to base ----------
@@ -258,7 +272,7 @@ const waitsAt = (s, b) => (s.people.some((q) => q.trip?.to === b.id && q.trip.le
 /** What can be loaded in one building for another. */
 function cargo(s, p, from, to) {
   if (from.type === 'barn') { if (byId(s, p.job)?.type !== 'barn') return null; const w = wants(s, to).goods[0]; return w ? { good: w.good, n: Math.min(w.n, loadOf(s, p, to)) } : null; }
-  const good = BUILDINGS[from.type].fields ? harvestAt(s, from) : from.landed ? Object.keys(from.landed).filter((k) => from.landed[k].n >= 1).sort((x, y) => from.landed[y].n - from.landed[x].n)[0] : makesOf(from)?.to;
+  const good = BUILDINGS[from.type].fields ? harvestAt(s, from) : from.landed ? Object.keys(from.landed).filter((k) => from.landed[k].n >= 1).sort((x, y) => from.landed[y].n - from.landed[x].n)[0] : goesOut(s, from);
   if (!good) return null;
   const n = Math.min(Math.floor(from.landed ? from.landed[good].n : have(s, from, good)), loadOf(s, p, from), OUTSIDE.includes(good) ? Infinity : Math.max(0, Math.floor(room(s) - stored(s))));
   return n >= 1 ? { good, n } : null;
@@ -273,7 +287,7 @@ const lay = (s, p, b) => {
 };
 export function finishTrip(s, p, type, t) {
   if (type === 'make') {
-    const b = byId(s, t.at), m = b && makesOf(b), gives = m && m.gives * (knows(s, 'thrift') ? 1.25 : 1) * (is(s, 'baking') && ['bread', 'flatbread', 'cake'].includes(m.to) ? 1.25 : 1);
+    const b = byId(s, t.at), m = b && recipeOf(b, t.n), gives = m && m.gives * (knows(s, 'thrift') ? 1.25 : 1) * (is(s, 'baking') && ['bread', 'flatbread', 'cake'].includes(m.to) ? 1.25 : 1);
     if (!m || partsOf(m).some(([k, n]) => have(s, b, k) < n)) return;
     const [{ q } = { q: 70 }] = partsOf(m).map(([k, n]) => take(s, b, k, n)), extra = addsOf(b), fine = extra && have(s, b, extra) >= PINCH - 1e-6;
     if (fine) take(s, b, extra, PINCH);
@@ -301,8 +315,8 @@ export function finishTrip(s, p, type, t) {
 /** The largest share of the barn one crop may take, as long as you set none yourself. */
 /** Where a good lies. kept: what of the barn is meant for the families. at: other places by name. */
 export function whereIs(s, shop, k) {
-  const barn = OUTSIDE.includes(k) ? s[k] : s.goods[k].n, at = { Farms: 0, Workshops: 0, Inns: 0, Pantries: 0, Carts: 0 };
-  for (const b of s.buildings) if (b.type !== 'shop') at[b.type === 'pantry' ? 'Pantries' : BUILDINGS[b.type].fields ? 'Farms' : b.table ? 'Inns' : 'Workshops'] += (b.store?.[k]?.n ?? 0) + (b.table?.[k]?.n ?? 0) + (b.landed?.[k]?.n ?? 0);
+  const barn = OUTSIDE.includes(k) ? s[k] : s.goods[k].n, at = { Farms: 0, Workshops: 0, Inns: 0, Carts: 0 };
+  for (const b of s.buildings) if (b.type !== 'shop') at[BUILDINGS[b.type].fields ? 'Farms' : b.table ? 'Inns' : 'Workshops'] += (b.store?.[k]?.n ?? 0) + (b.table?.[k]?.n ?? 0) + (b.landed?.[k]?.n ?? 0);
   for (const p of s.people) at.Carts += (p.cart?.good === k ? p.cart.n ?? 0 : 0) + (p.bag?.good === k ? p.bag.n : 0);
   return { shop: shop?.store?.[k]?.n ?? 0, barn, kept: OUTSIDE.includes(k) ? 0 : Math.min(barn, reserveOf(s, k)), at };
 }
@@ -333,22 +347,36 @@ export const growsOn = (p, crop) => plotTiles(p).filter(([x, y]) => takes(crop, 
 /** Too cold to sow: it is winter, or winter comes before the harvest. */
 export const tooCold = (s, p, crop) => !CROPS[crop].hardy && [s.hour, s.hour + CROPS[crop].hours].some((hour) => seasonOf({ hour }).id === 'winter') && !underGlass(s, p);
 /** The crop that helps the village most on this plot: little of it in store or growing, asked for by a workshop, right for the season, and good for tired soil. */
-export function bestCrop(s, p, purse = s.coins) {
+export function bestCrop(s, p, purse = s.coins, always = false) {
   const bare = p.cells.filter((c) => !c.crop && !c.plan).length;
   const soil = p.cells.reduce((n, c) => n + c.soil, 0) / p.cells.length, season = seasonOf(s).id, coming = {};
   for (const c of s.plots.flatMap((q) => q.cells)) { const k = c.crop ?? c.plan; if (k) coming[k] = (coming[k] ?? 0) + CROPS[k].yields; }
   // Workshops with someone at work get what they need first.
-  const asked = new Set(s.buildings.filter((b) => makesOf(b) && workersOf(s, b).length).map((b) => makesOf(b).from));
+  const asked = new Set(s.buildings.filter((b) => workersOf(s, b).length).flatMap((b) => mixOf(b).map(({ m }) => m.from)));
   const worth = (k) => (asked.has(k) && s.goods[k].n < 40 ? 30 : 0) + CROPS[k].price * 4 - s.goods[k].n - (coming[k] ?? 0) + (CROPS[k].best === season ? 25 : 0) + (soil < 50 ? CROPS[k].soil * 8 : 0);
-  return Object.keys(CROPS).filter((k) => open(s, k) && !enough(s, k) && CROPS[k].seed * bare <= purse && growsOn(p, k) && !tooCold(s, p, k) && (k !== 'flax' || (ready(s, 'weaver').length && s.goods.flax.n < 60)) && (k !== 'wheat' || (ready(s, 'handmill').length + ready(s, 'mill').length && s.goods.wheat.n < 90))).sort((a, b) => worth(b) - worth(a))[0] ?? null;
+  return Object.keys(CROPS).filter((k) => open(s, k) && (always || !enough(s, k)) && CROPS[k].seed * bare <= purse && growsOn(p, k) && !tooCold(s, p, k) && (k !== 'flax' || (ready(s, 'weaver').length && s.goods.flax.n < 60)) && (k !== 'wheat' || (ready(s, 'handmill').length + ready(s, 'mill').length && s.goods.wheat.n < 90))).sort((a, b) => worth(b) - worth(a))[0] ?? null;
 }
-/** What is sown next on a plot with an order, or null while it has to wait. */
+/** What is sown next on a plot with an order, or null while it has to wait. An order counts even when the barn is full. */
 export function nextCrop(s, p) {
-  // With enough of one thing in the barn, something else is sown.
-  if (p.again !== 'auto') return !CROPS[p.again] || !growsOn(p, p.again) || tooCold(s, p, p.again) ? null : enough(s, p.again) ? bestCrop(s, p) : p.again;
+  if (p.again !== 'auto') return !CROPS[p.again] || !growsOn(p, p.again) || tooCold(s, p, p.again) ? null : p.again;
   // Bare spots between growing plants get the same crop.
-  const here = p.cells.find((c) => c.crop)?.crop;
-  return here && growsOn(p, here) && !tooCold(s, p, here) && !enough(s, here) ? here : bestCrop(s, p);
+  const here = p.cells.find((c) => c.crop && !c.ripe)?.crop;
+  return here && growsOn(p, here) && !tooCold(s, p, here) && !enough(s, here) ? here : bestCrop(s, p) ?? bestCrop(s, p, s.coins, true);
+}
+/** Below this the foreman leaves the coins alone. */
+export const SEED_MONEY = 30;
+/** Whether the foreman should see to a plot now: it is harvested, or at least a third of it lies bare while the rest takes longer. */
+export const dueFor = (s, p) => { const bare = p.cells.filter((c) => !c.crop && !c.plan).length; return !!p.again && bare > 0 && (bare * 3 >= p.cells.length || !p.cells.some((c) => c.ripe > 0 || c.plan)) && s.coins >= SEED_MONEY && !!nextCrop(s, p); };
+/** Why bare soil with an order is not sown, in words, or null. */
+export function whyBare(s, p) {
+  if (!p.again || !p.cells.some((c) => !c.crop && !c.plan)) return null;
+  const office = ready(s, 'foreman');
+  if (!office.length) return 'There is no foreman\'s office yet.';
+  if (!office.some((b) => workersOf(s, b).length)) return 'Nobody works at the foreman\'s office, so nothing is sown again.';
+  if (s.coins < SEED_MONEY) return `The foreman waits until you have ${SEED_MONEY} coins for seeds.`;
+  if (CROPS[p.again] && !growsOn(p, p.again)) return `${CROPS[p.again].name} don't grow here.`;
+  if (!nextCrop(s, p)) return 'Too cold for it now. The foreman waits until it grows again.';
+  return dueFor(s, p) ? 'The foreman is on his way.' : 'The foreman sows the free tiles as soon as a third of the plot is harvested.';
 }
 /** One order for all plots of a farm, and for those drawn later. Returns how many plots can take it. */
 export function orderFarm(s, b, again) {
@@ -357,16 +385,17 @@ export function orderFarm(s, b, again) {
   for (const p of list) p.again = again;
   return list.length;
 }
+/** Seeds for every plot of this farm that is due, so that the foreman walks to each farm only once. */
 export function planOrders(s, id) {
-  const plot = s.plots.find((o) => o.id === id);
-  const crop = plot?.again && nextCrop(s, plot);
-  if (!crop) return;
-  const r = sow(s, crop, plotTiles(plot));
-  if (r.n) tell(plot.x + plot.w / 2, plot.y, `−${r.coins}`, 'coin');
+  const at = s.plots.find((o) => o.id === id);
+  for (const plot of at ? s.plots.filter((o) => o.farm === at.farm) : []) {
+    if (!dueFor(s, plot)) continue;
+    const r = sow(s, nextCrop(s, plot), plotTiles(plot));
+    if (r.n) tell(plot.x + plot.w / 2, plot.y, `−${r.coins}`, 'coin');
+  }
 }
 
 // ---------- families ----------
-export const pantryNear = (s, b) => ready(s, 'pantry').find((m) => Math.hypot(m.x + 2.5 - b.x - 2, m.y - b.y) <= PANTRY_NEAR);
 /** What this home needs in this season. */
 export const needsOf = (s, b) => (NEEDS[BUILDINGS[b.type].tier] ?? []).filter((o) => (!o.winter || seasonOf(s).id === 'winter') && (o.id !== 'abroad' || s.hour >= (s.farFrom ?? 0))).map((o) => (o.winter && knows(s, 'stoves') ? { ...o, n: o.n / 2 } : o));
 export const extrasOf = (b) => (BUILDINGS[b.type].tier > 1 ? EXTRAS.filter((o) => !o.tier || o.tier === BUILDINGS[b.type].tier) : []);
@@ -375,7 +404,7 @@ const kept = (b, good) => b.pantry?.[good] ?? 0;
 export function lacking(s, b, days = 0) {
   return needsOf(s, b).map((o) => ({ ...o, for: days ? o.days ?? days : 1 })).filter((o) => (o.kinds === 1 ? o.any.reduce((n, k) => n + kept(b, k), 0) < o.n * o.for - 1e-6 : o.any.filter((k) => kept(b, k) >= o.n * o.for - 1e-6).length < o.kinds));
 }
-/** What a family would take home from a pantry or barn, for about two days. Nobody pays inside the village. */
+/** What a family would take home from the barn, for about two days. Nobody pays inside the village. */
 function basket(s, b, shop) {
   const buy = {};
   for (const o of lacking(s, b, 2)) {
@@ -397,15 +426,12 @@ export function shopping(s, p, home) {
   if (p.basket) { send(s, p, 'home', home); return true; }
   if (!home?.family || !lacking(s, home).length) return false;
   if (familyOf(s, home).some((q) => q !== p && (q.basket || q.task?.type === 'fetch'))) return false;
-  const near = pantryNear(s, home), barns = ready(s, 'barn').sort((x, y) => Math.hypot(x.x - home.x, x.y - home.y) - Math.hypot(y.x - home.x, y.y - home.y));
+  const shop = ready(s, 'barn').sort((x, y) => Math.hypot(x.x - home.x, x.y - home.y) - Math.hypot(y.x - home.x, y.y - home.y))[0];
   const missing = lacking(s, home).map((o) => o.any);
-  // The shop has to offer something that is missing, or the walk is for nothing.
-  for (const shop of [near, barns[0]]) {
-    if (!shop) continue;
-    const buy = basket(s, home, shop);
-    if (buy && missing.some((any) => any.some((k) => buy[k] >= 0.5)) && send(s, p, 'fetch', shop, { at: shop.id })) return true;
-  }
-  return false;
+  if (!shop) return false;
+  // The barn has to have something that is missing, or the walk is for nothing.
+  const buy = basket(s, home, shop);
+  return !!buy && missing.some((any) => any.some((k) => buy[k] >= 0.5)) && send(s, p, 'fetch', shop, { at: shop.id });
 }
 export function finishShopping(s, p, home, t) {
   if (t.type === 'home') {
@@ -429,9 +455,9 @@ export function charm(s, b) {
   const noise = s.buildings.filter((o) => o.built >= 1 && ['sawmill', 'mill', 'bakery', 'marketinn', 'brickworks'].includes(o.type) && Math.hypot(o.x - b.x, o.y - b.y) < 8).length;
   return Math.round(Math.max(-15, Math.min(20, nice) - noise * 9 + (knows(s, 'gardens') ? 7 : 0) + (is(s, 'garden') ? 8 : 0)));
 }
-export const UNMET = { well: 'a well nearby', food: 'food', bread: 'bread', veg: 'two kinds of vegetables', pantry: 'a pantry nearby', warm: 'firewood', treat: 'soup or jam', clothes: 'clothes', nice: 'prettier surroundings', feast: 'cake or wine', furniture: 'furniture', abroad: 'two goods from other villages' };
+export const UNMET = { well: 'a well nearby', food: 'food', bread: 'bread', veg: 'two kinds of vegetables', warm: 'firewood', treat: 'soup or jam', clothes: 'clothes', nice: 'prettier surroundings', feast: 'cake or wine', furniture: 'furniture', abroad: 'two goods from other villages' };
 /** What is missing around a home right now, no matter what is in the pantry. */
-export const placeLacks = (s, b) => [!wellNear(s, b.x, b.y) && 'well', BUILDINGS[b.type].tier >= 2 && !pantryNear(s, b) && 'pantry', BUILDINGS[b.type].tier >= 3 && charm(s, b) < PRETTY && 'nice'].filter(Boolean);
+export const placeLacks = (s, b) => [!wellNear(s, b.x, b.y) && 'well', BUILDINGS[b.type].tier >= 3 && charm(s, b) < PRETTY && 'nice'].filter(Boolean);
 /** Once a day in every village: families eat and moods change. */
 export function newDay(s) {
   let left = false;
@@ -474,10 +500,22 @@ export function canMoveUp(s, b) {
   if (s.goods.glass.n < (rise.glass ?? 0)) return no(`Needs ${rise.glass} glass. A trader buys it in the salt village`);
   return { ok: true };
 }
-/** Another recipe. What is left inside goes back to the barn. */
+/** Only this recipe from now on. What is left inside goes back to the barn. */
 export function cook(s, b, n) {
   if ((b.recipe ?? 0) === n) return;
-  emptyInto(s, b); b.recipe = n;
+  emptyInto(s, b); b.recipe = n; delete b.mix; delete b.did;
+}
+/** More or less of one product. by: 1 or -1. The last one always stays. */
+export const MOST = 5;
+export function mixIn(s, b, n, by) {
+  const mix = { ...(b.mix ?? { [b.recipe ?? 0]: 1 }) }, now = mix[n] ?? 0;
+  if (now + by < 0 || now + by > MOST || (now + by === 0 && Object.keys(mix).length < 2)) return;
+  mix[n] = now + by;
+  if (!mix[n]) { delete mix[n]; emptyInto(s, b); }
+  const list = Object.entries(mix);
+  b.recipe = +list.sort((x, y) => y[1] - x[1])[0][0];
+  if (list.length > 1) b.mix = mix; else delete b.mix;
+  delete b.did;
 }
 export function emptyInto(s, b) {
   const barn = barnFor(s, b);
