@@ -657,10 +657,11 @@ export function view(canvas) {
     else if (name) for (const { x, y } of tiles) sprite(name, x + 0.5, y + 0.95, { alpha: 0.75 });
   }
   /** What the guide points at: a circle, a field, or the outline of a building. */
-  function marked({ ring, spot, box }, ghost) {
+  function marked({ ring, spot, box, spots }, ghost) {
     const beat = 0.5 + 0.5 * Math.sin(time * 4), t = camera.tile;
-    if (ring && !ghost) { const [sx, sy] = toScreen(ring.x, ring.y); circle(sx, sy, ring.r * t); }
-    const { x, y, w, h } = box ?? (spot ? { x: spot.x, y: spot.y, ...shapeOf(spot.what) } : {});
+    if (ring && !ghost) for (const o of [ring].flat()) { const [sx, sy] = toScreen(o.x, o.y); circle(sx, sy, o.r * t); }
+    for (const [x, y] of spots ?? []) { const [sx, sy] = toScreen(x, y); c.fillStyle = `rgba(255,214,90,${0.35 + 0.25 * beat})`; c.fillRect(sx, sy, t, t); c.strokeStyle = GOLD; c.lineWidth = 3; c.strokeRect(sx, sy, t, t); }
+    const { x, y, w, h } = box ?? (spot ? { x: spot.x, y: spot.y, ...(BUILDINGS[spot.what] ? shapeOf(spot.what) : { w: 1, h: 1 }) } : {});
     if (!w) return;
     const [sx, sy] = toScreen(x, y);
     c.fillStyle = `rgba(255,214,90,${0.16 + 0.16 * beat})`; c.fillRect(sx, sy, w * t, h * t);

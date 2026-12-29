@@ -139,7 +139,7 @@ const tileAt = (e) => v.toTile(e.clientX, e.clientY).map(Math.floor);
 const boxOf = (a, b) => ({ x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(a[0] - b[0]) + 1, h: Math.abs(a[1] - b[1]) + 1 });
 const line = (kind) => !!g.PATHS[kind] || kind === 'fence';
 function tilesOf(a, b) {
-  if (g.BUILDINGS[tool]) return [b];
+  if (g.BUILDINGS[tool] || lead?.spots) return [b];
   if (line(tool)) { // along the longer side first, then around the corner
     const out = [], [ax, ay] = a, [bx, by] = b, flat = Math.abs(bx - ax) >= Math.abs(by - ay);
     const across = () => { for (let x = ax; x !== bx; x += Math.sign(bx - ax)) out.push([x, flat ? ay : by]); };
@@ -158,7 +158,7 @@ function tilesOf(a, b) {
 /** The great bridge always lies straight across the river. */
 const centre = (at) => caught(middle(at));
 /** During the guide the marked spot catches a building that is held close to it. */
-const caught = ([x, y]) => { const at = lead?.tool === tool && lead.spot?.(s); return at && Math.hypot(at[0] - x, at[1] - y) <= (lead.fixed ? 4 : 1.5) ? at : [x, y]; };
+const caught = ([x, y]) => { const far = ([a, b]) => Math.hypot(a - x, b - y), at = lead?.tool === tool ? (lead.spots?.(s) ?? (lead.spot ? [lead.spot(s)] : [])).sort((p, q) => far(p) - far(q))[0] : null; return at && far(at) <= (lead.fixed ? 4 : 1.5) ? at : [x, y]; };
 /** The drawn plot. During the guide it becomes the marked field as soon as it covers a part of it. */
 function fieldOf(a, b) {
   const box = boxOf(a, b), m = lead?.id === 'plot' && lead.box(s);
@@ -171,7 +171,20 @@ const middle = ([x, y]) => (tool === 'greatbridge' ? [Math.abs(g.bridgeX(y - 1) 
 /** Everything a drawn area would clear. Buildings only go with a single click on them. */
 const clearable = (tiles) => tiles.filter(([x, y]) => { const i = cell(x, y), c = g.spotAt(s, x, y); return (s.plants[i] && s.chop[i] === undefined) || c?.crop || c?.plan || paved(s.ground[i]); });
 /** How carts get to a building, in words. */
-const wayTo = (s, b) => ({ 2: 'street, carts carry double', 1.5: 'trail, carts carry half more' }[g.linkOf(s, b)] ?? (g.onStreet(s, g.doorOf(b), { has: (i) => paved(s.ground[i]) }) ? 'has a gap somewhere, so it doesn\'t count' : 'none up to the door'));
+const wayTo = (s, b) => {
+  if (b.type === 'barn') return paved(s.ground[cell(...g.doorOf(b))]) ? 'paved up to the door' : 'not paved up to the door';
+  if (!g.carted(b.type)) return 'not needed here';
+  return { 2: 'connected, double loads', 1.5: 'trail, half more on carts' }[g.linkOf(s, b)] ?? 'not connected';
+};
+/** What is missing for a street, or null when there is nothing to do. */
+const gapTo = (s, b) => {
+  const at = g.doorOf(b), here = paved(s.ground[cell(...at)]), barn = s.buildings.find((o) => o.type === 'barn' && o.built >= 1);
+  if (b.type === 'barn') return here ? null : 'Pave the square in front of the door with Build, Paths. Without it no street can start here.';
+  if (!g.carted(b.type) || g.linkOf(s, b) > 1) return null;
+  if (!barn) return 'Streets lead to a barn, so build one first.';
+  if (!paved(s.ground[cell(...g.doorOf(barn))])) return 'The square in front of the barn\'s door is not paved yet, so nothing is connected.';
+  return !here && g.byStreet(s, at) ? 'Only the square in front of the door is missing. Pave it with Build, Paths, and carts carry double.' : here ? 'There is a gap on the way to the barn.' : 'It works without a street. With one from this door to the barn, carts carry double.';
+};
 /** The doors that carts go to, and whether a street or trail links them to a barn. more: tiles about to be laid. */
 function doors(more = null, paths = false) {
   const net = g.streets(s, more, paths);
@@ -203,10 +216,10 @@ function quote() {
     const [x, y] = tiles[0], can = g.fits(s, tool, x, y), { w, h, door } = g.shapeOf(tool), why = lead && wrongSpot(s, lead, x, y) ? wrongSpot(s, lead, x, y) : !can.ok ? can.why : s.coins < b.coins ? 'Not enough coins' : s.wood < (b.wood ?? 0) ? `Needs ${b.wood} wood` : s.planks < (b.planks ?? 0) ? `Needs ${b.planks} planks` : null;
     const list = []; for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) list.push({ x: x + dx, y: y + dy, ok: !why });
     const trees = why ? 0 : g.treesOn(s, tool, x, y).length, fells = trees ? `, ${count(trees, 'tree')} felled first` : '';
-    return { tiles: list, what: tool, ok: !why, bad: !!why, warn: !why && thin(b.coins, tool), doors: g.carted(tool) ? doors(null, true) : null, link: g.carted(tool) ? g.loadAt(s, [x + door[0], y + door[1]]) > 1 : null, text: why ?? (b.home && !g.wellNear(s, x, y) ? 'No well nearby' : g.carted(tool) ? `${priceOf(b)}, ${{ 2: 'on a street to the barn', 1.5: 'on a trail to the barn' }[g.loadAt(s, [x + door[0], y + door[1]])] ?? 'no street or trail to the barn yet'}` : b.project ? `${b.name}, first part needs ${g.PROJECTS[tool].parts[0].needs.coins} coins and goods` : priceOf(b)) + (why ? '' : fells) };
+    return { tiles: list, what: tool, ok: !why, bad: !!why, warn: !why && thin(b.coins, tool), doors: g.carted(tool) ? doors(null, true) : null, link: g.carted(tool) ? g.loadAt(s, [x + door[0], y + door[1]]) > 1 : null, text: why ?? (b.home && !g.wellNear(s, x, y) ? 'No well nearby' : g.carted(tool) ? `${priceOf(b)}, ${{ 2: 'on a street to the barn', 1.5: 'on a trail to the barn' }[g.loadAt(s, [x + door[0], y + door[1]])] ?? (g.byStreet(s, [x + door[0], y + door[1]]) ? 'one square short of the street' : 'no street to the barn yet')}` : b.project ? `${b.name}, first part needs ${g.PROJECTS[tool].parts[0].needs.coins} coins and goods` : priceOf(b)) + (why ? '' : fells) };
   }
   let n = 0, why = '';
-  const list = tiles.map(([x, y]) => { const can = g.fits(s, tool, x, y), ok = can.ok && (n + 1) * price <= s.coins; if (ok) n++; else why = can.ok ? 'Not enough coins' : can.why; return { x, y, ok }; });
+  const list = tiles.map(([x, y]) => { const off = lead && wrongSpot(s, lead, x, y), can = off ? { ok: false, why: off } : g.fits(s, tool, x, y), ok = can.ok && (n + 1) * price <= s.coins; if (ok) n++; else why = can.ok ? 'Not enough coins' : can.why; return { x, y, ok }; });
   return { tiles: list, what: tool, sprite: g.PATHS[tool] ? null : tool, warn: n && thin(n * price), bad: !n, doors: g.PATHS[tool] ? doors(new Set(list.filter((t) => t.ok).map((t) => cell(t.x, t.y))), tool === 'trail') : null, text: !n ? why : !g.DECOR[tool]?.area ? `${n * price} coins` : tiles.length > 1 ? `${n} of them, ${n * price} coins` : `${price} coins${drag ? '' : '. Drag to plant a whole area'}` };
 }
 /** Who fells the trees you mark. */
@@ -391,7 +404,7 @@ function fill(box, list) {
 /** The button that sows a whole plot with what the guide asks for. */
 const WHOLE = '[data-sow="potato"]';
 /** During the guide only the button it points at works in a card. */
-const lock = (list, open = null) => { if (lead) for (const n of list) for (const b of [n, ...n.querySelectorAll('button, select, input')]) if (b.matches('button, select, input') && !b.matches('.x') && !(open && b.matches(open))) { b.disabled = true; b.setAttribute('disabled', ''); } };
+const lock = (list, open = null) => { if (lead) for (const n of list) for (const b of [n, ...n.querySelectorAll('button, select, input')]) if (b.matches('button, select, input') && !b.matches('.x') && !b.closest('.lesson') && !(open && b.matches(open))) { b.disabled = true; b.setAttribute('disabled', ''); } };
 for (const q of ['#card', '#book', '#items', '#goal', '#guide']) $(q).addEventListener('pointerdown', () => { holding = true; });
 for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => setTimeout(() => { holding = false; }));
 
@@ -517,7 +530,7 @@ function card() {
     if (ups.length) out.push(sides(picked, () => card()));
     if (ups.length && picked.up) for (const u of ups) out.push(upgrade(u, 40, () => card())); else if (d.project) project(b, out, note, meter, waiting); else if (b.built < 1) { const trees = g.treesOn(s, b.type, b.x, b.y, b.face).length; if (trees) note(`${count(trees, 'tree')} to fell first. You keep the wood.`); meter(b.built); waiting(b); if (d.home) note(d.note); } else {
       if (b.work) { note(b.turn ? `Becoming a ${g.BUILDINGS[b.turn].name.toLowerCase()}` : 'Being improved'); meter(b.work); waiting(b); }
-      if (g.carted(b.type)) rows.push(['Way to the barn', wayTo(s, b)]);
+      if (b.type !== 'pond') { rows.push(['Street', wayTo(s, b)]); const gap = gapTo(s, b); if (gap) { table(); note(gap); } }
       if (b.type === 'barn') {
         const list = s.buildings.filter((o) => o.built >= 1 && g.carted(o.type));
         if (list.length) rows.push(['Linked by street', `${list.filter((o) => g.linkOf(s, o) === 2).length} of ${list.length} buildings`], ['Linked by trail', `${list.filter((o) => g.linkOf(s, o) === 1.5).length} of ${list.length} buildings`]);
@@ -671,10 +684,14 @@ function card() {
     } else { if (g.DECOR[kind]?.note) note(g.DECOR[kind].note); pair(['Remove', () => { g.clear(s, x, y); picked = null; }]); }
   }
   table();
-  const head = el('div', '', { className: 'bar' }); head.append(out.shift(), cross(() => { picked = null; holding = false; card(); })); out.unshift(head);
+  const head = el('div', '', { className: 'bar' }), learn = lead?.open && picked.kind === 'building' && s.buildings.find((o) => o.id === picked.ref)?.type === lead.open; head.append(out.shift(), cross(() => { picked = null; holding = false; card(); }));
+  if (learn) { const n = el('div', '', { className: 'lesson' }), key = lead.id; n.append(el('p', lead.lesson), el('button', 'Got it', { onclick: () => { seenIt(s, key); holding = false; panels(); save(); } })); out.unshift(n); }
+  out.unshift(head);
   lock(out, picked.kind === 'building' && s.buildings.find((o) => o.id === picked.ref)?.type === lead?.hire ? '.hire' : lead?.whole && picked.kind === 'plot' ? WHOLE : null);
   fill(box, out);
   box.hidden = !picked;
+  // Another building starts at the top of its card, and so does a lesson.
+  const about = `${picked?.kind}${picked?.ref}${learn}`; if (box.about !== about) { box.about = about; box.scrollTop = 0; }
 }
 
 /** A large project: what the current part needs, and what can be given now. */
@@ -856,8 +873,8 @@ function shopPage(out, s) {
   fact('Earned today', `${Math.round(s.today.Shop ?? 0)} coins${s.today.Inn ? `, and ${Math.round(s.today.Inn)} at the inn` : ''}`);
   const left = [[why.dear, 'found it too expensive'], [why.none, 'not on the counter'], [why.nobody, 'waited too long']].filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(', ');
   if (left) fact('Bought nothing today', left);
-  fact('Way to the barn', wayTo(s, b));
-  out.push(facts);
+  fact('Street', wayTo(s, b)); const gap = gapTo(s, b);
+  out.push(facts); if (gap) out.push(el('p', gap));
   // The sellers, and a way to hire or let go.
   const here = g.sellers(s), places = vil.placesOf(s, b), can = vil.canHire(s, b);
   for (const p of here) { const line = el('div', '', { className: 'job' }), who = el('span', `${p.name} ${s.buildings.find((o) => o.id === p.home)?.family ?? ''}`); who.append(el('small', p.counter ? 'Sells here' : 'On the way')); line.append(who, el('button', 'Let go', { onclick: again(() => vil.assign(s, p, null)) })); out.push(line); }
@@ -1127,7 +1144,7 @@ function guide() {
   due = lead || tool || group || picked || book ? null : pageDue(s);
   box.hidden = (!lead && !tip && !due) || !!book || (innerWidth < 860 && !!picked);
   // While the guide leads, its card keeps to the corner, or next to the card of a building.
-  box.className = `panel${lead && !lead.start ? (picked ? ' beside' : ' corner') : ''}`;
+  box.className = `panel${lead && !lead.start ? (picked ? ' beside' : ' corner') + (lead.say ? ' low' : '') : ''}`;
   if (box.hidden) return;
   const head = el('div', '', { className: 'bar' }), foot = el('div', '', { className: 'pair' }), button = (text, run, className = '') => foot.append(el('button', text, { className, onclick: () => { holding = false; run(); panels(); save(); } }));
   const page = PAGES[due];
@@ -1136,7 +1153,7 @@ function guide() {
   if (tip) button('Got it', () => { (s.taught ??= {})[topic] = true; });
   else if (!lead) { const key = due; if (page.text && key !== 'bar') { button('Show me', () => $(page.at).click(), 'go'); button('Not now', () => seenIt(s, key)); } else button('Got it', () => seenIt(s, key)); }
   else if (sure) { button('Yes, skip it', () => { endGuide(s, true); lead = null; for (const b of document.querySelectorAll('#side button')) b.disabled = false; choose(null, null); }); button('No, go on', () => { sure = false; }); }
-  else { if (lead.start) button('Show me', () => { s.guide.on = true; }, 'go'); if (lead.look) button('Next', () => seenIt(s, lead.look), 'go'); button('Skip the guide', () => { sure = true; }); }
+  else { if (lead.start) button('Show me', () => { s.guide.on = true; }, 'go'); const key = lead.look ?? lead.say; if (key) button('Next', () => seenIt(s, key), 'go'); button('Skip the guide', () => { sure = true; }); }
   fill(box, [head, el('p', tip ? tip[1] : !lead ? page.call ?? page.text : sure ? 'Then everything is open at once, and buildings take their normal time. Keep some coins for a barn, a second hut and the farm shop.' : lead.text(s)), foot]);
   if (reframe && lead) { reframe = false; if (!lead.start) framing(); }
 }
@@ -1144,11 +1161,13 @@ function guide() {
 function framing() {
   const at = (q) => $(q).getBoundingClientRect(), phone = innerWidth < 860, card = at('#guide');
   // Room for the line about the thing in hand, which opens above the bar.
-  const left = phone ? 0 : card.right + 8, right = at('#side').left - 8, top = phone ? card.bottom : at('#stock').bottom, bottom = at('#groups').top - (lead.tool ? (phone ? 150 : 135) : phone ? 60 : 10), wide = right - left, high = bottom - top;
-  const zoom = ZOOMS.findLast((k) => SIGHT.w * k <= wide && SIGHT.h * k <= high) ?? (phone ? 24 : 32);
+  const left = phone ? 0 : card.right + 8, right = at('#side').left - 8, top = phone && !lead.say ? card.bottom : at('#stock').bottom, bottom = phone && lead.say ? card.top - 6 : at('#groups').top - (lead.tool ? (phone ? 150 : 135) : phone ? 60 : 10), wide = right - left, high = bottom - top;
+  const ring = [lead.ring?.(s)].flat().at(-1), whole = lead.say ? Math.floor(Math.min(wide, high) / (2 * ring.r + 0.5)) : Infinity;
+  // A step about a circle shows all of it, on a phone from further away than the buttons go.
+  const zoom = whole < 24 ? Math.max(12, whole) : ZOOMS.findLast((k) => k <= whole && SIGHT.w * k <= wide && SIGHT.h * k <= high) ?? (phone || whole < 32 ? 24 : 32);
   const w = wide / zoom, h = high / zoom, inside = (from, size, a, b) => (b - a > size ? (a + b) / 2 - size / 2 : Math.min(a, Math.max(from, b - size)));
   let x = SIGHT.x + SIGHT.w / 2 - w / 2, y = SIGHT.y + SIGHT.h / 2 - h / 2;
-  const ring = lead.ring?.(s), box = lead.box?.(s), spot = lead.spot?.(s), d = spot && g.shapeOf(lead.tool), b = s.buildings.find((o) => o.type === (lead.id === 'sale' ? 'shop' : lead.hire));
+  const box = lead.box?.(s), spot = lead.spot?.(s), d = spot && (g.BUILDINGS[lead.tool] ? g.shapeOf(lead.tool) : { w: 1, h: 1 }), b = s.buildings.find((o) => o.type === (lead.id === 'sale' ? 'shop' : lead.hire ?? lead.open));
   const need = [ring && [ring.x - ring.r, ring.y - ring.r, ring.x + ring.r, ring.y + ring.r], box ? [box.x - 1, box.y - 1, box.x + box.w + 1, box.y + box.h + 1] : spot ? [spot[0] - 1, spot[1] - 3, spot[0] + d.w + 1, spot[1] + d.h + 1] : b && [b.x - 1, b.y - 3, b.x + 7, b.y + 4]];
   for (const n of need) if (n) { x = inside(x, w, n[0], n[2]); y = inside(y, h, n[1], n[3]); }
   camera.want = zoom;
@@ -1157,7 +1176,7 @@ function framing() {
 addEventListener('resize', () => { reframe = !!lead; });
 /** The place on the map that the open step is about. */
 function spotOf() {
-  const at = lead.spot?.(s), box = lead.box?.(s), b = s.buildings.find((o) => o.type === (lead.id === 'sale' ? 'shop' : lead.hire)), d = at && g.BUILDINGS[lead.tool];
+  const at = lead.spot?.(s), box = lead.box?.(s), b = s.buildings.find((o) => o.type === (lead.id === 'sale' ? 'shop' : lead.hire ?? lead.open)), d = at && (g.BUILDINGS[lead.tool] ?? { w: 1, h: 1 });
   return at ? [at[0] + d.w / 2, at[1] + d.h / 2] : box ? [box.x + box.w / 2, box.y + box.h / 2] : b ? [b.x + g.BUILDINGS[b.type].w / 2, b.y + 1] : [28, 24.6];
 }
 /** A button in the open card or page. On a small screen it can lie further down, so it is scrolled into view once. */
@@ -1170,6 +1189,8 @@ function button(what) {
 function aim() {
   if ((!lead && !due) || lead?.start || drag || document.querySelector('dialog[open]') || !$('#menu').hidden) return null;
   if (!lead) return $(PAGES[due].at);
+  if (lead.say) return null;
+  if (lead.open) return $('#card').hidden ? spotOf() : $('#card .lesson button') || spotOf();
   if (lead.look) return $(PAGES[lead.look].at);
   if (lead.see) return book ? $('#book .lesson button') : $(PAGES[lead.see].at);
   if (lead.waits?.(s)) return speed ? null : $('[data-speed="1"]');
@@ -1188,6 +1209,8 @@ function arrow() {
   const size = 46, below = top < size + 20, bob = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : Math.abs(Math.sin(performance.now() / 260)) * 9;
   // The buttons on the right stand close together, so there it points from the left.
   if (at instanceof Element && at.closest('#side')) { n.style.transform = `translate(${at.getBoundingClientRect().left - size - 4 - bob}px, ${(top + low - size) / 2}px) rotate(90deg)`; return; }
+  // Inside a card it points from the right, or it would lie on the text above the button.
+  if (at instanceof Element && at.closest('#card .lesson')) { n.style.transform = `translate(${at.getBoundingClientRect().right + 4 + bob}px, ${(top + low - size) / 2}px) rotate(270deg)`; return; }
   x = Math.max(size / 2 + 4, Math.min(innerWidth - size / 2 - 4, x));
   const y = below ? Math.max(4, low + 4 + bob) : Math.min(innerHeight - size - 4, top - size - 4 - bob);
   n.style.transform = `translate(${x - size / 2}px, ${y}px) rotate(${below ? 0 : 180}deg)`;
@@ -1403,7 +1426,7 @@ function frame(now) {
   const q = edit ? { tiles: [], text: edit.text, bad: !edit.ok } : drag?.pan || drag?.pinch || drag?.grip ? null : gate ? { tiles: [{ x: gate.edge[0] + gate.edge[2], y: gate.edge[1] + gate.edge[3], ok: gate.can.ok }], text: gate.can.ok ? 'Gate here' : gate.can.why, bad: !gate.can.ok } : quote();
   if (!tool && !drag) canvas.style.cursor = over ? 'pointer' : mouse && grip(at) ? 'move' : 'grab';
   sound.around(s, camera, speed, lookOf(s), dt);
-  v.draw(s, dt, lookOf(s), { ghost: q, select: picked, hover: over, edit, layer, guide: lead && !lead.start ? { ring: lead.ring?.(s), box: lead.waits?.(s) ? null : lead.box?.(s), spot: lead.spot ? { what: lead.tool, x: lead.spot(s)[0], y: lead.spot(s)[1] } : null } : null });
+  v.draw(s, dt, lookOf(s), { ghost: q, select: picked, hover: over, edit, layer, guide: lead && !lead.start ? { ring: lead.ring?.(s), spots: lead.spots?.(s), box: lead.waits?.(s) ? null : lead.box?.(s), spot: lead.spot && !lead.spots ? { what: lead.tool, x: lead.spot(s)[0], y: lead.spot(s)[1] } : null } : null });
   arrow();
   $('#loading')?.remove();
   $('#cost').hidden = !q;

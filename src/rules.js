@@ -45,7 +45,7 @@ export const emptyGoods = () => Object.fromEntries(STORED.map((k) => [k, { n: 0,
 /** guided: the first steps are led, and building and the first harvest go faster until they are done. */
 export function newGame(guided = false) {
   const { ground, plants, buildings } = newMap(), s = wake(single({
-    version: 19, hour: 0, coins: 350, wood: 72, planks: 0, clay: 0, bricks: 0, next: 7, order: 1, stage: 0, goal: 0,
+    version: 20, hour: 0, coins: 370, wood: 72, planks: 0, clay: 0, bricks: 0, next: 7, order: 1, stage: 0, goal: 0,
     ground, plants, buildings, plots: [], chop: {}, young: {}, stay: {}, seeds: Object.fromEntries(Object.keys(CROPS).map((k) => [k, 0])),
     goods: emptyGoods(), made: {}, prices: {}, hold: {}, points: 0, learned: {}, orders: [], trust: 30,
     people: [],
@@ -238,21 +238,35 @@ export function ways(s) {
 /** Buildings that carts come to. A street between their door and a barn lets every cart carry twice as much, a trail half more. */
 export const carted = (type) => type !== 'lodge' && (BUILDINGS[type].fields || type === 'shop' || type === 'dock' || type === 'tradepost' || !!makesOf({ type }) || !!BUILDINGS[type].output);
 const beside = (i) => [i, i % W ? i - 1 : -1, i % W < W - 1 ? i + 1 : -1, i - W, i + W].filter((k) => k >= 0 && k < W * H);
-/** Every street tile that hangs together with the door of a barn. more: tiles that count already, for a preview. paths: trails count as well. */
+/** Every street tile that hangs together with the paved square in front of a barn's door. more: tiles that count already, for a preview. paths: trails count as well. */
 export function streets(s, more = null, paths = false) {
   const nav = ways(s), key = paths ? 'paths' : 'streets';
   if (!more && nav[key]) return nav[key];
-  const is = (i) => s.ground[i] === ROAD || s.ground[i] === BRIDGE || (paths && s.ground[i] === TRAIL) || more?.has(i), net = new Set(ready(s, 'barn').flatMap((b) => beside(cell(...doorOf(b)))).filter(is)), todo = [...net];
+  const is = (i) => s.ground[i] === ROAD || s.ground[i] === BRIDGE || (paths && s.ground[i] === TRAIL) || more?.has(i), net = new Set(ready(s, 'barn').map((b) => cell(...doorOf(b))).filter(is)), todo = [...net];
   while (todo.length) for (const k of beside(todo.pop())) if (!net.has(k) && is(k)) { net.add(k); todo.push(k); }
   if (!more) nav[key] = net;
   return net;
 }
-/** Whether a street leads from this door to a barn. */
-export const onStreet = (s, [x, y], net = streets(s)) => beside(cell(x, y)).some((i) => net.has(i));
+/** Whether a street leads from this door to a barn. The square in front of the door has to be paved as well. */
+export const onStreet = (s, [x, y], net = streets(s)) => net.has(cell(x, y));
+/** Whether this square lies beside such a street, for carts that are about to turn into it and for doors that are one square short. */
+export const byStreet = (s, [x, y], net = streets(s, null, true)) => beside(cell(x, y)).some((i) => net.has(i));
 /** How much more a cart carries to this door: twice as much by street, half more if part of the way or all of it is a trail. */
 export const loadAt = (s, at) => (onStreet(s, at) ? 2 : onStreet(s, at, streets(s, null, true)) ? 1.5 : 1);
 export const linkOf = (s, b) => (carted(b.type) ? loadAt(s, doorOf(b)) : 1);
 export const linked = (s, b) => linkOf(s, b) === 2;
+/** Before version 20 a street only had to pass beside a door. Whatever was linked that way gets its missing square, so that nothing is lost. */
+function paveDoors(s) {
+  const barns = ready(s, 'barn'), out = [];
+  for (const [kind, is] of [[ROAD, (i) => s.ground[i] === ROAD || s.ground[i] === BRIDGE], [TRAIL, (i) => paved(s.ground[i])]]) {
+    const net = new Set(barns.flatMap((b) => beside(cell(...doorOf(b)))).filter(is)), todo = [...net];
+    while (todo.length) for (const k of beside(todo.pop())) if (!net.has(k) && is(k)) { net.add(k); todo.push(k); }
+    for (const b of s.buildings) if (b.type === 'barn' || carted(b.type)) { const i = cell(...doorOf(b)); if (beside(i).some((k) => net.has(k))) out.push([i, kind]); }
+  }
+  // Streets come first in the list, so a door that had both gets the better one.
+  for (const [i, kind] of out) if (s.ground[i] === GRASS || (kind === ROAD && s.ground[i] === TRAIL)) { s.ground[i] = kind; delete s.plants[i]; }
+  touch();
+}
 /** So many steps on one tile within a few days make a trail. */
 export const WORN = 60;
 function wear(s) {
@@ -825,7 +839,7 @@ function apart(s, nav, from, x, y, near) {
 export function go(s, p, x, y, near) {
   if (apart(s, ways(s), cell(Math.round(p.x), Math.round(p.y)), x, y, near)) return false;
   const from = [Math.round(p.x), Math.round(p.y)], net = p.cart && streets(s, null, true);
-  const way = route(s.ground, ways(s), from, [x, y], near, net ? (onStreet(s, from, net) && onStreet(s, [x, y], net) ? 'street' : 'part') : null);
+  const way = route(s.ground, ways(s), from, [x, y], near, net ? (byStreet(s, from, net) && byStreet(s, [x, y], net) ? 'street' : 'part') : null);
   if (!way) return false;
   p.way = way;
   return true;
@@ -1438,7 +1452,7 @@ export function load(text) {
   if (s?.version === 2) { enlarge(s, 64, 48); carryOver(s); } else if (s?.version === 3 || s?.version === 4) enlarge(s, HOME_W, HOME_H);
   if (s?.version === 3) openShop(s);
   if (s?.version === 4) s = openValley(s);
-  if (![5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].includes(s?.version)) return null;
+  if (![5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].includes(s?.version)) return null;
   const old = s.version < 6, raw = s.version < 7;
   touch();
   s = wake(s);
@@ -1515,6 +1529,8 @@ export function load(text) {
     if (s.goal > GOAL_PICKLES && s.goal <= GOAL_TRADE) s.goal--;
     s.version = 19;
   }
+  // The guide got a few steps that cost something, so whoever is in the middle of it gets the coins for them.
+  if (s.version < 20) { for (const v of s.villages) paveDoors(v); if (s.guide) s.coins += 20; s.version = 20; }
   // Grapes and apples once grew on the flat land between the hills too. Orders for them there would never be carried out.
   for (const v of s.villages) for (const p of v.plots) if (CROPS[p.again]?.land === 'hills' && !growsOn(p, p.again)) p.again = 'auto';
   // Buildings always look to the front now. One without room for that stays as it is, with a button on its card.
