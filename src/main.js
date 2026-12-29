@@ -761,7 +761,7 @@ let lesson = null;
 function pages() {
   const box = $('#book'), key = book?.page ?? null;
   if (lesson && lesson !== key) { seenIt(s, lesson); lesson = null; }
-  if (key && PAGES[key]?.text && (lead ? lead.see === key : !knows(s, key))) lesson = key;
+  if (key && PAGES[key]?.text && (lead ? lead.see === key : !s.hide?.guides && !knows(s, key))) lesson = key;
   box.hidden = !book;
   for (const k of ['shop', 'stock', 'village', 'overview', 'valley', 'seeds', 'wildlife']) $(`#b-${k}`).setAttribute('aria-pressed', book?.page === k);
   if (!book) return;
@@ -1128,7 +1128,7 @@ let away = null;
 // The task the small window showed last, to tell once it is done.
 let task = null;
 function goals() {
-  const home = g.capital(s), box = $('#goal'), o = s.quiet || lead ? null : goalNow(home), show = typeof o?.show === 'function' ? o.show(s) : o?.show;
+  const home = g.capital(s), box = $('#goal'), o = s.quiet || lead || s.hide?.tasks ? null : goalNow(home), show = typeof o?.show === 'function' ? o.show(s) : o?.show;
   if (task && o !== task && !lead && isDone(home, task)) { say(`Task done: ${task.text}`); sound.play('done'); }
   task = o;
   box.hidden = !o || !!picked || !!book || away === o.id;
@@ -1162,10 +1162,10 @@ function guide() {
     if (book) { book = null; pages(); }
     choose(null, null);
     reframe = !!lead;
-    if (was && !lead) return theirs();
+    if (was && !lead && !s.hide?.news) return theirs();
   }
-  const box = $('#guide'), topic = lead ? null : tool ? (g.CROPS[tool] ? 'sow' : topicOf(tool)) : picked?.kind === 'building' && s.buildings.find((b) => b.id === picked.ref)?.up ? 'up' : null, tip = topic && !s.taught?.[topic] ? EXPLAIN[topic] : null;
-  due = lead || tool || group || picked || book ? null : pageDue(s);
+  const box = $('#guide'), topic = lead ? null : tool ? (g.CROPS[tool] ? 'sow' : topicOf(tool)) : picked?.kind === 'building' && s.buildings.find((b) => b.id === picked.ref)?.up ? 'up' : null, tip = topic && !s.hide?.guides && !s.taught?.[topic] ? EXPLAIN[topic] : null;
+  due = lead || s.hide?.guides || tool || group || picked || book ? null : pageDue(s);
   box.hidden = (!lead && !tip && !due) || !!book || (innerWidth < 860 && !!picked);
   // While the guide leads, its card keeps to the corner, or next to the card of a building.
   box.className = `panel${lead && !lead.start ? (picked ? ' beside' : ' corner') + (lead.say ? ' low' : '') : ''}`;
@@ -1176,7 +1176,7 @@ function guide() {
   if (lead && !lead.start && !sure) head.append(el('span', `${lead.n} of ${lead.of}`));
   if (tip) button('Got it', () => { (s.taught ??= {})[topic] = true; });
   else if (!lead) { const key = due; if (page.text && key !== 'bar') { button('Show me', () => $(page.at).click(), 'go'); button('Not now', () => seenIt(s, key)); } else button('Got it', () => seenIt(s, key)); }
-  else if (sure) { button('Yes, skip it', () => { endGuide(s, true); lead = null; for (const b of document.querySelectorAll('#side button')) b.disabled = false; choose(null, null); }); button('No, go on', () => { sure = false; }); }
+  else if (sure) { button('Yes, skip it', () => { if (sure === 'menu') (s.hide ??= {}).guides = true; endGuide(s, true); lead = null; for (const b of document.querySelectorAll('#side button')) b.disabled = false; choose(null, null); }); button('No, go on', () => { sure = false; }); }
   else { if (lead.start) button('Show me', () => { s.guide.on = true; }, 'go'); const key = lead.look ?? lead.say; if (key) button('Next', () => seenIt(s, key), 'go'); button('Skip the guide', () => { sure = true; }); }
   fill(box, [head, el('p', tip ? tip[1] : !lead ? page.call ?? page.text : sure ? 'Then everything is open at once, and buildings take their normal time. Keep some coins for a barn, a second hut and the farm shop.' : lead.text(s)), foot]);
   if (reframe && lead) { reframe = false; if (!lead.start) framing(); }
@@ -1261,6 +1261,10 @@ let hushed = '', quietTill = 0;
 const plain = (text) => text.replace(/\d+/g, '');
 $('#tip .x').onclick = () => { hushed = plain($('#tip span').textContent); quietTill = s.hour + g.DAY; until = 0; panels(); };
 $('#tip span').onclick = () => { const b = s.buildings.find((o) => o.id === tipAt); if (b) look(b); };
+/** What the menu can switch off. Answers to a click always show, and so do questions that wait for you. */
+const MESSAGES = { tasks: 'Next task', notices: 'Notices', guides: 'Explanations', news: 'News' };
+/** Something the village tells without being asked. */
+const tell = (text) => { if (!s.hide?.notices) say(text); };
 function say(text) { if (!text) return; said = text; until = performance.now() + 4000; panels(); }
 const put = (q, text) => { const n = $(q); if (n.textContent !== text) n.textContent = text; };
 function panels() {
@@ -1271,7 +1275,7 @@ function panels() {
   put('#clock', `Day ${g.dayOf(s)} of ${g.SEASON_DAYS}`);
   $('#part').style.width = `${Math.round(g.clock(s) / 24 * 100)}%`;
   for (const f of stock) f();
-  let now = performance.now() < until ? { text: said } : lead ? null : g.advice(s);
+  let now = performance.now() < until ? { text: said } : lead || s.hide?.notices ? null : g.advice(s);
   if (now && now.text !== said && plain(now.text) === hushed && s.hour < quietTill) now = null;
   $('#tip').hidden = !now;
   tipAt = now?.at ?? null;
@@ -1279,6 +1283,7 @@ function panels() {
   goals();
   $('#look').setAttribute('aria-pressed', !!s.evening);
   for (const k of ['sound', 'music']) { put(`#${k}`, `${cap(k)}: ${sound.on[k] ? 'on' : 'off'}`); $(`#${k}`).setAttribute('aria-pressed', sound.on[k]); }
+  for (const [k, name] of Object.entries(MESSAGES)) { const b = $(`#menu [data-hide=${k}]`), on = !s.hide?.[k]; put(`#menu [data-hide=${k}] span`, `${name}: ${on ? 'on' : 'off'}`); b.setAttribute('aria-pressed', on); }
   put('#layer', layer ? `Layer: ${LAYERS[layer]}` : 'Layers'); $('#layer').setAttribute('aria-pressed', !!layer);
   // Coins and wood change while the list is open.
   const have = [s.coins, s.wood, s.planks, s.bricks, s.goods.glass.n, g.homes(s).length, s.stage, group, tool].map((n) => (typeof n === 'number' ? Math.floor(n) : n)).join();
@@ -1310,6 +1315,10 @@ $('#side').onclick = (e) => {
 /** Closes the menu. */
 const shut = () => { $('#menu').hidden = true; $('#b-menu').setAttribute('aria-pressed', false); };
 $('#menu').onclick = (e) => {
+  const kind = e.target.closest('button')?.dataset.hide;
+  // During the guided start the explanations are the guide, so this asks whether to skip it.
+  if (kind === 'guides' && lead) { shut(); choose(null, null); book = null; holding = false; sure = 'menu'; pages(); panels(); return; }
+  if (kind) { (s.hide ??= {})[kind] = !s.hide?.[kind]; if (!s.hide.tasks) away = null; if (kind === 'notices') until = 0; panels(); save(); return; }
   const what = e.target.closest('button')?.dataset.do;
   if (what === 'home') { home(); shut(); }
   if (what === 'in') zoom(1); if (what === 'out') zoom(-1);
@@ -1375,6 +1384,7 @@ function keep(use = null) {
 /** The village has reached a new stage. */
 function grown(n) {
   const box = $('#grown'), o = g.STAGES[n], list = el('ul');
+  if (s.hide?.news) { sound.play('feast'); return tell(`You are a ${o.name.toLowerCase()} now.`); }
   box.querySelector('h2').textContent = `You are a ${o.name.toLowerCase()} now`;
   list.append(...o.opens.map((t) => el('li', t)));
   box.querySelector('div').replaceChildren(el('p', o.manors ? `In ${o.manors} manors nothing is missing. This changes:` : `${o.homes} homes have people in them. This opens up:`), list, el('p', o.asks));
@@ -1385,6 +1395,7 @@ function grown(n) {
 
 /** A large project is finished. After the third one the game looks back, and goes on. */
 function finished({ type, last }) {
+  if (s.hide?.news) { sound.play('feast'); return tell(`The ${g.BUILDINGS[type].name.toLowerCase()} is finished.`); }
   const box = $('#grown'), was = speed, b = s.villages.flatMap((n) => n.buildings).find((o) => o.type === type), facts = [`${count(g.all(s, g.livedIn), 'home')} with people in them, in ${count(s.villages.length, 'village')}`, `${s.served} customers served`, `${Object.keys(s.learned ?? {}).length} things learned`, `${Object.values(nature(s)).filter((a) => a.n).length} kinds of wild animals`], list = el('ul');
   list.append(...facts.map((t) => el('li', t)));
   box.querySelector('h2').textContent = last ? 'The valley is complete' : `The ${g.BUILDINGS[type].name.toLowerCase()} is finished`;
@@ -1396,6 +1407,7 @@ function finished({ type, last }) {
 }
 /** An explorer is back and tells what lies there. */
 function found({ land, who }) {
+  if (s.hide?.news) return tell(`${who} is back from the trip. ${g.LANDS[land].name} is on the map now, see Valley.`);
   const box = $('#grown'), l = g.LANDS[land], was = speed;
   box.querySelector('h2').textContent = l.name;
   box.querySelector('div').replaceChildren(el('p', `${who} is back. ${l.text}`), el('p', `${l.gives}.`));
@@ -1439,7 +1451,7 @@ function frame(now) {
   let hours = (dt * speed) / HOUR;
   while (hours > 0) { g.tick(s, Math.min(0.05, hours)); hours -= 0.05; }
   here();
-  for (const n of g.news.splice(0)) { if (['stage', 'found', 'wonder'].includes(n.kind) && $('#grown').open) { g.news.push(n); break; } if (n.kind === 'stage') grown(n.stage); else if (n.kind === 'found') found(n); else if (n.kind === 'wonder') finished(n); else if (n.kind === 'done') { say(n.text); sound.play('done'); } else if (n.x !== undefined) { if (float(n.x, n.y, n.text, n.kind)) sound.play(n.kind === 'coin' ? 'coin' : n.kind === 'wood' ? 'wood' : 'pop'); } }
+  for (const n of g.news.splice(0)) { if (['stage', 'found', 'wonder'].includes(n.kind) && $('#grown').open) { g.news.push(n); break; } if (n.kind === 'stage') grown(n.stage); else if (n.kind === 'found') found(n); else if (n.kind === 'wonder') finished(n); else if (n.kind === 'done') { tell(n.text); sound.play('done'); } else if (n.x !== undefined) { if (float(n.x, n.y, n.text, n.kind)) sound.play(n.kind === 'coin' ? 'coin' : n.kind === 'wood' ? 'wood' : 'pop'); } }
   if (s.event && !$('#event').open && !$('#grown').open) ask();
   const still = hover && !drag?.pan && !drag?.pinch && !drag?.grip, at = { clientX: hoverAt[0], clientY: hoverAt[1] };
   over = still && (!tool || tool === 'clear') && mouse ? under(at) : null;

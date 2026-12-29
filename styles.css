@@ -93,6 +93,8 @@ dialog::backdrop { background: rgba(40, 24, 8, .5); }
 #side b { font: inherit; }
 #menu { position: fixed; right: 150px; top: 78px; display: grid; gap: 3px; background: var(--dark); z-index: 3; } #menu button { box-shadow: none; display: flex; align-items: center; gap: 8px; min-width: 190px; min-height: 44px; text-align: left; } #menu > div:not(.bar) { display: none; }
 #menu button:has([aria-pressed=true]) { background: var(--honey); }
+#menu { max-height: calc(100vh - 90px); overflow-y: auto; } #menu .show { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; } #menu .show p { grid-column: 1 / -1; margin: 0; padding: 6px 10px; background: var(--cream); font-weight: 700; }
+#menu .show button { display: block; min-width: 0; width: 176px; } #menu .show button[aria-pressed=true] { background: var(--honey); } #menu .show small { display: block; font-weight: 400; line-height: 1.25; }
 .hire { display: flex; align-items: center; gap: 8px; }
 :is(#card, #book) .hire { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 6px 3px; background: var(--green); color: #fff; } :is(#card, #book) .hire:hover { background: #48652f; } :is(#card, #book) .hire:disabled { background: var(--soft); color: var(--muted); cursor: default; }
 .panel .job span small { display: block; font-weight: 500; }
@@ -107,7 +109,7 @@ dialog::backdrop { background: rgba(40, 24, 8, .5); }
   #speed button { min-height: 40px; padding: 4px 9px; }
   .open #speed { bottom: calc(106px + var(--up)); } .listing #speed { display: none; }
   #side { top: 112px; right: 10px; gap: 9px; } #side button { min-height: 44px; padding: 6px; justify-content: center; } #side b, #side [data-do=in], #side [data-do=out] { display: none; }
-  #menu { right: 66px; top: 112px; } #menu > div:not(.bar) { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; } #menu > div:not(.bar) button { min-width: 0; justify-content: center; font-size: 18px; }
+  #menu { right: 66px; top: 112px; max-height: calc(100vh - 124px); overflow-y: auto; } #menu .show button { width: 142px; } #menu > div:not(.bar) { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; } #menu > div:not(.bar) button { min-width: 0; justify-content: center; font-size: 18px; }
   #card { top: 112px; left: 10px; width: 226px; max-height: calc(100vh - 340px); }
   #book { top: 100px; max-height: calc(100vh - 200px); z-index: 2; } #book .row { grid-template-columns: 48px 1fr auto; gap: 8px; } #book .row button { min-width: 84px; } #book .row .hire canvas { display: none; } #book .row.price { grid-template-columns: 48px 1fr; } #book .row.price > div:last-child { grid-column: 1 / -1; }
   #goal { bottom: 106px; left: 10px; width: calc(100vw - 236px); padding: 8px 10px; font-size: 13px; } #goal strong { line-height: 1.25; } .open #goal { display: none; } #tip { bottom: 180px; font-size: 14px; width: max-content; }
