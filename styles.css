@@ -42,6 +42,7 @@ header .panel { padding: 7px 14px; display: flex; gap: 14px; align-items: center
 #book > p { margin-bottom: 12px; } #book > button { margin: 6px 3px 3px; }
 #book .row { display: grid; grid-template-columns: 48px 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 2px solid var(--line); }
 #book .limit { display: grid; grid-template-columns: 1fr 1fr; justify-items: center; font-weight: 700; } #book .limit span { grid-column: 1 / -1; } #book .row .limit button { min-width: 62px; padding: 6px 8px; }
+#book .row.task { grid-template-columns: 1fr auto; } #book .row.task strong { display: flex; flex-wrap: wrap; gap: 2px 12px; } #book .row.task strong span { color: var(--green); }
 #book .row p { color: var(--muted); font-size: 14px; } #book .row p b { color: var(--ink); }
 #book .row button { min-width: 116px; margin: 3px; display: grid; justify-items: center; align-content: center; } #book .row button small { font: 500 12.5px Figtree, sans-serif; } #book .row .hire { display: flex; justify-content: center; } #book .row .pair:has(.hire) { display: grid; }
 #book button:disabled { cursor: default; background: var(--soft); color: var(--muted); }
@@ -61,6 +62,7 @@ select { font: 600 14px Figtree, sans-serif; min-height: 36px; padding: 4px 8px;
 #goal { position: fixed; left: 14px; bottom: 112px; width: 270px; padding: 10px 14px; display: grid; gap: 4px; }
 #goal strong { display: flex; justify-content: space-between; gap: 10px; } #goal strong span { color: var(--green); white-space: nowrap; } #goal p { color: var(--muted); font-size: 14px; }
 #goal button { justify-self: start; min-height: 28px; padding: 2px 10px; margin: 4px 3px 3px; font-size: 12px; }
+#goal .pair { display: flex; flex-wrap: wrap; gap: 0 8px; }
 .open #goal { bottom: calc(112px + var(--up)); } .listing #goal, .listing #tip { display: none; }
 .hint { background: #ffe9a0; animation: hint 1.6s ease-in-out infinite; } @keyframes hint { 50% { background: var(--honey); } }
 #items button:disabled { cursor: default; color: var(--muted); background: var(--soft); }

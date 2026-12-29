@@ -774,6 +774,12 @@ function builderChores(s) {
 }
 /** After so many hours work gets more urgent, however far away it is. Otherwise fields close by would always come first. */
 const PATIENCE = 8;
+/** How far it is to a place in a plot, or in the open. Fences are walked around, through the gates: a tile behind a fence is close, but the way there is not. */
+function byGates(nav, [x, y], into, [tx, ty], plot) {
+  if (into === plot) return Math.hypot(tx - x, ty - y);
+  const a = nav.gate.get(into), b = nav.gate.get(plot), out = ({ out: i }) => [i % W, Math.floor(i / W)], [ax, ay] = a ? out(a) : [x, y], [bx, by] = b ? out(b) : [tx, ty];
+  return (a ? Math.hypot(a.x - x, a.y - y) + 1 : 0) + Math.hypot(bx - ax, by - ay) + (b ? Math.hypot(tx - b.x, ty - b.y) + 1 : 0);
+}
 /** Farmers stay with a plot and with one kind of work there, instead of walking to and fro between fields. */
 const STAY = 15, SAME = 10;
 /** Farmers do the tiles this close along with the one they went for. */
@@ -886,13 +892,15 @@ function choose(s, p) {
     let list = plotChores(s, farm.id, p.sent);
     if (p.sent) { list = list.filter((c) => c.plot === p.sent.plot && c.type === p.sent.type && !s.lost.has(c.key)); if (!list.length) { delete p.sent; list = plotChores(s, farm.id); } }
     // Where another farmer is about to do the same, the work would be gone on arrival.
-    const rank = (c) => c.worth - Math.hypot(c.x - p.x, c.y - p.y) + (p.last?.plot === c.plot ? STAY + (p.last.type === c.type ? SAME : 0) : 0) - (mates.some((q) => q.type === c.type && q.plot === c.plot && Math.hypot(q.x - c.x, q.y - c.y) < ALONG) ? 500 : 0);
+    const nav = ways(s), here = [p.x, p.y], into = nav.area.get(cell(Math.round(p.x), Math.round(p.y)));
+    const rank = (c) => c.worth - byGates(nav, here, into, [c.x, c.y], c.plot) + (p.last?.plot === c.plot ? STAY + (p.last.type === c.type ? SAME : 0) : 0) - (mates.some((q) => q.type === c.type && q.plot === c.plot && Math.hypot(q.x - c.x, q.y - c.y) < ALONG) ? 500 : 0);
     const open = list.filter((c) => !taken.has(c.key) && !s.lost.has(c.key) && !(p.bag && c.type !== 'sow' && (c.type !== 'harvest' || p.bag.good !== spotAt(s, c.x, c.y)?.crop)))
       .map((c) => ({ ...c, rank: rank(c) })).sort((a, b) => b.rank - a.rank);
     for (const c of open.slice(0, 5)) {
       // First the can is filled, at the well that means the shortest way to the field. A well with little water counts as further away.
-      if (c.type === 'water' && !(p.can > 0)) {
-        const way = (b) => { const [x, y] = doorOf(b); return Math.hypot(x - p.x, y - p.y) + Math.hypot(x - c.x, y - c.y) + 24 * (1 - Math.min(1, waterIn(b) / 24)); };
+      // Whoever comes from outside with little left fills up as well, or it would only do for a tile or two.
+      if (c.type === 'water' && (!(p.can > 0) || (!p.filled && into !== c.plot && p.can < tool(farm, 'can').holds / 2))) {
+        const way = (b) => { const at = doorOf(b); return byGates(nav, here, into, at) + byGates(nav, at, undefined, [c.x, c.y], c.plot) + 24 * (1 - Math.min(1, waterIn(b) / 24)); };
         const well = wellsOf(s, farm).filter((b) => forFields(b) >= SCOOP).sort((a, b) => way(a) - way(b)).find((b) => go(s, p, ...doorOf(b)));
         if (well) { const [x, y] = doorOf(well); p.task = { type: 'fill', x, y, id: well.id, key: `fill${p.name}${p.home}` }; p.left = step(well).fill * slow(home); return; }
       }
@@ -929,7 +937,8 @@ function finish(s, p) {
   const along = (n, same) => { const plot = plotAt(s, t.x, t.y), far = (k) => Math.hypot(plot.x + (k % plot.w) - t.x, plot.y + Math.floor(k / plot.w) - t.y); return [c, ...plot.cells.map((o, k) => ({ o, d: far(k) })).filter(({ o, d }) => o !== c && d < ALONG && same(o)).sort((a, b) => a.d - b.d).slice(0, n - 1).map(({ o }) => o)]; };
   const hands = farm && BUILDINGS[farm.type].fields ? step(farm).hands : 1;
   if (t.type === 'sow' && c?.plan) for (const o of along(hands, (o) => o.plan)) Object.assign(o, { crop: o.plan, plan: null, growth: 0, ripe: 0, q: Math.min(100, o.soil + (CROPS[o.plan].best === seasonOf(s).id ? 12 : 0)) });
-  if (t.type === 'fill') { const well = s.buildings.find((b) => b.id === t.id), n = well ? Math.min(tool(farm, 'can').holds, Math.max(0, forFields(well))) : 0; if (n > 0) { draw(well, n, 'fields'); p.can = n; } }
+  if (t.type === 'fill') { const well = s.buildings.find((b) => b.id === t.id), n = well ? Math.min(tool(farm, 'can').holds - (p.can ?? 0), Math.max(0, forFields(well))) : 0; if (n > 0) { draw(well, n, 'fields'); p.can = (p.can ?? 0) + n; } p.filled = true; }
+  if (t.type === 'water') delete p.filled;
   if (t.type === 'water' && c) for (const o of along(tool(farm, 'can').tiles * hands, (o) => o.crop && !o.ripe && o.water < (t.far ? 45 : 75))) {
     if (t.far) { o.water = Math.max(o.water, 55); continue; }
     if (!(p.can > 0)) break;

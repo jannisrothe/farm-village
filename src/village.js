@@ -72,18 +72,26 @@ const woodKept = (s) => 20 + ({ autumn: 1, winter: 2 }[seasonOf(s).id] ?? 0) * h
 const KEPT = { planks: 30 }, FOR_WORK = { jars: 40, dried: 20, salt: 5 };
 /** Whether a workshop anywhere in the valley needs this good, of those kept for work. */
 const usedAtWork = (s, good) => !!FOR_WORK[good] && s.villages.some((o) => o.buildings.some((b) => mixOf(b).some(({ m }) => partsOf(m).some(([k]) => k === good))));
+/** What stays in the barn before this building gets any. */
+const keptFrom = (s, good, to) => (good === 'wood' ? woodKept(s) : OUTSIDE.includes(good) ? KEPT[good] ?? 0 : FOR_WORK[good] && makesOf(to) ? 0 : FOR_WORK[good] && to.type === 'dock' ? FOR_WORK[good] / 4 : reserveOf(s, good, mixOf(to).some(({ m }) => GOODS[m.to].cooked && m.from === good)));
+const inBarn = (s, good) => (OUTSIDE.includes(good) ? s[good] : s.goods[good].n);
 /** What the barn can give away to this building. */
-export const spare = (s, good, to) => Math.max(0, Math.floor(good === 'wood' ? s.wood - woodKept(s) : OUTSIDE.includes(good) ? s[good] - (KEPT[good] ?? 0) : s.goods[good].n - (FOR_WORK[good] && makesOf(to) ? 0 : FOR_WORK[good] && to.type === 'dock' ? FOR_WORK[good] / 4 : reserveOf(s, good, mixOf(to).some(({ m }) => GOODS[m.to].cooked && m.from === good)))));
+export const spare = (s, good, to) => Math.max(0, Math.floor(inBarn(s, good) - keptFrom(s, good, to)));
 /** What is on the way to a building already. */
 export const coming = (s, b, good) => s.people.reduce((n, p) => n + (p.trip && p.cart?.n && (!good || p.cart.good === good) && ((p.trip.to === b.id && p.trip.leg === 'out') || (p.trip.base === b.id && p.trip.leg === 'back')) ? p.cart.n : 0), 0);
+/** What a workshop works with. load: what one batch takes, has: what lies here or is on the way, left: what still fits. */
+function needOf(s, b) {
+  const need = {};
+  for (const { m, share } of mixOf(b)) for (const [good, n] of partsOf(m)) { const o = (need[good] ??= { load: 0, target: 0 }); o.load = Math.max(o.load, n); o.target += n * 16 * share; }
+  for (const [good, o] of Object.entries(need)) { o.has = have(s, b, good) + coming(s, b, good); o.left = Math.floor(Math.max(o.target, o.load * 2) * linkOf(s, b) - o.has); }
+  return need;
+}
 /** What the shop or a workshop wants from the barn, most needed first. room: how much fits in all. */
 export function wants(s, b) {
   const mix = mixOf(b);
   if (mix.length) {
     // Every product gets its share of the shelf. load: what one batch takes, target: what should lie here.
-    const need = {};
-    for (const { m, share } of mix) for (const [good, n] of partsOf(m)) { const o = (need[good] ??= { load: 0, target: 0 }); o.load = Math.max(o.load, n); o.target += n * 16 * share; }
-    const goods = Object.entries(need).map(([good, { load, target }]) => { const has = have(s, b, good) + coming(s, b, good), left = Math.floor(Math.max(target, load * 2) * linkOf(s, b) - has), can = spare(s, good, b); return { good, n: Math.min(left, can), fine: left >= load && can >= load, share: has / load }; }).filter((o) => o.fine).sort((x, y) => x.share - y.share);
+    const goods = Object.entries(needOf(s, b)).map(([good, { load, has, left }]) => { const can = spare(s, good, b); return { good, n: Math.min(left, can), fine: left >= load && can >= load, share: has / load }; }).filter((o) => o.fine).sort((x, y) => x.share - y.share);
     // Salt or spices come along once the rest is there.
     const extra = addsOf(b), some = extra && Math.min(4, spare(s, extra, b));
     if (some >= 1 && have(s, b, extra) + coming(s, b, extra) < 1) goods.push({ good: extra, n: some, share: 3 });
@@ -96,14 +104,36 @@ export function wants(s, b) {
   if (BUILDINGS[b.type].fields) return { room: 0, goods: [] };
   if (b.type === 'dock') return shipments(s, b);
   if (b.type === 'tradepost') return toSell(s, b);
-  const list = sellable.filter((k) => !s.hold[k] && !GOODS[k].meal && spare(s, k, b) >= 1), left = Math.floor(step(b).shelf - sum(b.store) - coming(s, b));
+  const list = sellable.filter((k) => onOffer(s, k) && spare(s, k, b) >= 1), left = Math.floor(step(b).shelf - sum(b.store) - coming(s, b));
   // Nothing takes more than its share of the shelf, so that everything is on offer.
-  const share = Math.ceil(step(b).shelf / Math.max(1.4, list.length));
+  const share = shareOf(b, list.length);
   const goods = list.map((good) => ({ good, had: have(s, b, good) + coming(s, b, good) })).filter((o) => o.had < share)
     .map(({ good, had }) => ({ good, had, n: Math.min(left, Math.ceil(share - had), spare(s, good, b)) })).filter((o) => o.n >= 1)
     // A handful is not worth a walk as long as there is more of something else. Then whatever there is least of comes first. In the shop the more valuable load breaks a tie.
     .sort((x, y) => (y.n >= 4) - (x.n >= 4) || Math.floor(x.had) - Math.floor(y.had) || y.n * GOODS[y.good].price - x.n * GOODS[x.good].price);
   return { room: left, goods };
+}
+
+const onOffer = (s, good) => GOODS[good].sell && !GOODS[good].meal && !s.hold[good];
+const shareOf = (b, kinds) => Math.ceil(step(b).shelf / Math.max(1.4, kinds));
+/** Workshops with goods for fewer batches than this get more straight away, the others can wait for the barn. */
+const SHORT = 6;
+/**
+ * Where something can go straight away, without a stop in the barn: first to a workshop about to stand still, then to the shop, then to a workshop that runs low. Null if the barn is the right place.
+ * n: how much lies here. What families, builders or stoves still lack in the barn goes there first. shop: whether the farm shop counts, only carriers of the barn go there.
+ */
+export function straight(s, good, from, n, shop = false) {
+  const free = (to) => Math.floor(n - Math.max(0, keptFrom(s, good, to) - inBarn(s, good)));
+  const works = s.buildings.filter((b) => b !== from && b.built >= 1 && b.store && workersOf(s, b).length && makesOf(b)).map((to) => { const o = needOf(s, to)[good]; return o && { to, n: Math.min(o.left, free(to)), load: o.load, share: o.has / o.load }; })
+    .filter((o) => o && o.n >= o.load && o.n >= 1 && o.share < SHORT).sort((x, y) => x.share - y.share || Math.hypot(x.to.x - from.x, x.to.y - from.y) - Math.hypot(y.to.x - from.x, y.to.y - from.y))[0];
+  if ((works && (works.share < 2 || !shop)) || !shop || !onOffer(s, good)) return works ?? null;
+  for (const to of s.buildings) if (to.type === 'shop' && to.built >= 1) {
+    const kinds = sellable.filter((k) => onOffer(s, k) && (k === good || spare(s, k, to) >= 1)).length;
+    const left = step(to).shelf - sum(to.store) - coming(s, to);
+    const some = Math.min(shareOf(to, kinds) - have(s, to, good) - coming(s, to, good), left, free(to));
+    if (some >= 4) return { to, n: Math.floor(some) };
+  }
+  return works ?? null;
 }
 
 // ---------- jobs ----------
@@ -174,15 +204,15 @@ export function carry(s, p, b) {
     if (to.built < 1 || !to.store) continue;
     if (BUILDINGS[to.type].fields) {
       // The harvest is fetched from the farms, the fullest first, and at once when the barn is running low.
-      const good = waitsAt(s, to), n = good ? to.store[good].n : 0;
+      const next = waitsAt(s, to), good = next?.good, n = good ? to.store[good].n : 0;
       if (n < 1) continue;
-      const full = sum(to.store) / step(to).keep, low = s.goods[good].n < 10;
+      const full = sum(to.store) / step(to).keep, low = s.goods[good].n < 10 || (next.to && next.share < 2);
       if (n >= loadOf(s, p, to) / 2 || low || full > 0.5) list.push({ to, worth: 40 + 50 * Math.min(1.2, full) + (low ? 25 : 0) - Math.hypot(to.x - b.x, to.y - b.y) / 3 });
       continue;
     }
     const m = makesOf(to), parts = mixOf(to).flatMap((o) => partsOf(o.m));
     // One cart at a time for a workshop. The others can take a second one as soon as the first is loaded.
-    if (s.people.some((q) => q.trip?.to === to.id && (m ? q.trip.leg !== 'back' : q.trip.leg === 'load'))) continue;
+    if (s.people.some((q) => q.trip?.to === to.id && byId(s, q.job)?.type === 'barn' && (m ? q.trip.leg !== 'back' : q.trip.leg === 'load'))) continue;
     if (m && !workersOf(s, to).length) continue;
     const w = wants(s, to), some = w.goods[0]?.n ?? 0;
     if (!some) continue;
@@ -236,14 +266,15 @@ export function jobWork(s, p, b) {
       p.idle = 'trees';
     }
   } else if (makesOf(b)) {
-    const barn = barnFor(s, b), full = (m) => (serves(s, b, m.to) ? (b.table?.[m.to]?.n ?? 0) >= tableOf(b) - 1 && forKin(s, m.to) < 1 : have(s, barn, m.to) >= b.limit), mix = mixOf(b), out = goesOut(s, b), done = out ? Math.floor(have(s, b, out)) : 0;
-    // People from here bring what they made to the barn. Carriers of the barn bring what they need.
+    const barn = barnFor(s, b), full = (m) => (serves(s, b, m.to) ? (b.table?.[m.to]?.n ?? 0) >= tableOf(b) - 1 && forKin(s, m.to) < 1 : have(s, barn, m.to) >= b.limit), mix = mixOf(b), next = nextLoad(s, p, b), out = next?.good, done = out ? Math.floor(have(s, b, out)) : 0, goal = next?.to ?? barn;
+    // People from here bring what they made to the workshop that waits for it, or to the barn. Carriers of the barn bring what they need.
     const making = s.people.filter((q) => q.task?.type === 'make' && q.job === b.id), left = (k) => have(s, b, k) - making.reduce((n, q) => n + (partsOf(recipeOf(b, q.task.n)).find(([g]) => g === k)?.[1] ?? 0), 0);
     const open = mix.filter(({ m }) => !full(m)), can = open.filter(({ m }) => Math.floor(have(s, b, m.to)) < 24 && partsOf(m).every(([k, n]) => left(k) >= n));
     if (can.length || !open.length) delete b.dry;
-    if (done >= 12) return start(s, p, b, barn);
+    // Where the next workshop is about to stand still, a small load is enough.
+    if (done >= (next?.to && next.share < 2 ? 4 : 12)) return start(s, p, b, goal);
     if (can.length) return makeOne(s, p, b, nextOf(b, can));
-    if (done >= 1 && !making.length) return start(s, p, b, barn);
+    if (done >= 1 && !making.length) return start(s, p, b, goal);
     const lacks = open.flatMap(({ m }) => partsOf(m).filter(([k, n]) => have(s, b, k) < n).map(([k]) => k)), there = lacks.find((k) => wants(s, b).goods.some((o) => o.good === k));
     if (there && !can.length) b.dry ??= s.hour; else delete b.dry;
     p.idle = !open.length ? 'enough' : outputsOf(b).some((k) => have(s, b, k) >= 1) && !out ? 'full' : there || lacks.some((k) => coming(s, b, k)) ? 'carrier' : lacks[0] ?? 'quiet';
@@ -251,8 +282,9 @@ export function jobWork(s, p, b) {
     if (carry(s, p, b)) return;
     p.idle = 'quiet';
   } else if (b.type === 'dock') {
-    // Brings what the boats leave here to the barn.
-    const barn = barnFor(s, b);
+    // Brings what the boats leave here to the barn, or straight to a workshop.
+    const barn = barnFor(s, b), next = nextLoad(s, p, b);
+    if (next?.to) return start(s, p, b, next.to);
     if (barn && Object.entries(b.landed).some(([k, o]) => o.n >= 1 && (k in s || stored(s) < room(s) - 1))) return start(s, p, b, barn);
     p.idle = 'quiet';
   } else if (b.type === 'tradepost') {
@@ -277,8 +309,6 @@ export function treesNear(s, b) {
   return out;
 }
 const recipeOf = (b, n) => BUILDINGS[b.type].recipes?.[n] ?? makesOf(b);
-/** What of its own products a workshop can bring to the barn now, whatever there is most of. */
-const goesOut = (s, b) => outputsOf(b).filter((k) => have(s, b, k) >= 1 && (OUTSIDE.includes(k) || room(s) - stored(s) > 4)).sort((x, y) => have(s, b, y) - have(s, b, x))[0];
 /** Which of these recipes is furthest behind its share. What had to wait doesn't catch up later. */
 function nextOf(b, can) {
   if (!b.mix) return can[0].n;
@@ -305,21 +335,39 @@ export function tripWay(s, p) {
   const b = byId(s, trip.leg === 'out' ? trip.to : trip.base);
   if (!send(s, p, { load: 'load', out: 'swap', back: 'bring' }[trip.leg], b)) { if (trip.leg === 'load') p.trip = null; p.idle = 'way'; }
 }
-/** What a carrier takes from a farm next: of what the barn has room for, whatever there is most of. */
-const harvestAt = (s, b) => Object.keys(b.store ?? {}).filter((k) => b.store[k].n >= 1 && barnTakes(s, k)).sort((x, y) => b.store[y].n - b.store[x].n)[0];
-/** The same, as long as no other carrier is on the way there. */
-const waitsAt = (s, b) => (s.people.some((q) => q.trip?.to === b.id && q.trip.leg !== 'back') ? null : harvestAt(s, b));
-/** What can be loaded in one building for another. */
+/** What can be taken away from a farm, a workshop or a landing stage, and whether the barn has room for it. */
+function offers(s, b) {
+  if (BUILDINGS[b.type].fields) return Object.entries(b.store ?? {}).filter(([, o]) => o.n >= 1).map(([good, { n }]) => ({ good, n, fits: barnTakes(s, good) }));
+  if (b.landed) return Object.entries(b.landed).filter(([, o]) => o.n >= 1).map(([good, { n }]) => ({ good, n, fits: OUTSIDE.includes(good) || stored(s) < room(s) - 1 }));
+  return outputsOf(b).map((good) => ({ good, n: have(s, b, good), fits: OUTSIDE.includes(good) || room(s) - stored(s) > 4 })).filter((o) => o.n >= 1);
+}
+/** What is taken from here next, whatever there is most of. to: a workshop or the shop, if it goes there straight away, otherwise it goes to the barn. */
+function nextLoad(s, p, b) {
+  const shop = !p || byId(s, p.job)?.type === 'barn';
+  return offers(s, b).map((o) => { const next = straight(s, o.good, b, o.n, shop); return next ? { ...next, good: o.good } : o.fits ? { good: o.good, n: o.n } : null; }).filter(Boolean)
+    // Work that waits comes first.
+    .sort((x, y) => (y.share < 2) - (x.share < 2) || y.n - x.n)[0] ?? null;
+}
+/** What waits at a farm, as long as no other carrier is on the way there. */
+const waitsAt = (s, b) => (s.people.some((q) => q.trip?.to === b.id && q.trip.leg !== 'back') ? null : nextLoad(s, null, b));
+/** So many stops a carrier makes before coming back to the barn, where the next round is chosen. */
+const STOPS = 4;
+/** What can be loaded in one building for another. to: where it goes instead, if there is a better place than the one asked for. */
 function cargo(s, p, from, to) {
-  if (from.type === 'barn') { if (byId(s, p.job)?.type !== 'barn') return null; const w = wants(s, to).goods[0]; return w ? { good: w.good, n: Math.min(w.n, loadOf(s, p, to)) } : null; }
-  const good = BUILDINGS[from.type].fields ? harvestAt(s, from) : from.landed ? Object.keys(from.landed).filter((k) => from.landed[k].n >= 1).sort((x, y) => from.landed[y].n - from.landed[x].n)[0] : goesOut(s, from);
-  if (!good) return null;
-  const n = Math.min(Math.floor(from.landed ? from.landed[good].n : have(s, from, good)), loadOf(s, p, from), OUTSIDE.includes(good) ? Infinity : Math.max(0, Math.floor(room(s) - stored(s))));
-  return n >= 1 ? { good, n } : null;
+  const mine = byId(s, p.job);
+  if (from.type === 'barn') { if (mine?.type !== 'barn') return null; const w = wants(s, to).goods[0]; return w ? { good: w.good, n: Math.min(w.n, loadOf(s, p, to)) } : null; }
+  // Only carriers of the barn take something along from other people's places.
+  if (mine?.type !== 'barn' && from !== mine) return null;
+  const o = nextLoad(s, p, from), next = (p.trip?.stops ?? 0) < STOPS ? o?.to : null;
+  if (!o || (o.to && !next && !offers(s, from).find((q) => q.good === o.good).fits)) return null;
+  const all = o.to && !next ? have(s, from, o.good) : o.n;
+  const n = Math.min(Math.floor(all), next ? Math.min(loadOf(s, p, from), loadOf(s, p, next)) : loadOf(s, p, from), next || OUTSIDE.includes(o.good) ? Infinity : Math.max(0, Math.floor(room(s) - stored(s))));
+  return n >= 1 ? { good: o.good, n, to: next } : null;
 }
 function lift(s, p, from, to) {
   const c = cargo(s, p, from, to);
-  p.cart = c ? { ...c, ...take(s, from, c.good, c.n) } : { n: 0 };
+  p.cart = c ? { good: c.good, n: c.n, ...take(s, from, c.good, c.n) } : { n: 0 };
+  return c?.to;
 }
 const lay = (s, p, b) => {
   if (!p.cart?.n) return;
@@ -338,14 +386,19 @@ export function finishTrip(s, p, type, t) {
   const base = byId(s, p.trip.base), to = byId(s, p.trip.to);
   if (type === 'load') {
     if (!to || !base) { p.trip = null; return; }
-    lift(s, p, base, to);
+    const next = lift(s, p, base, to);
+    // Someone else may have been faster, then it goes to whoever needs it now, or to the barn.
+    if (p.cart.n && base.type !== 'barn') p.trip.to = (next ?? barnFor(s, base)).id;
     // Not worth going if there is nothing to bring and nothing to collect.
     if (!p.cart.n && !cargo(s, p, to, base)) { p.cart = null; p.trip = null; return; }
     p.trip.leg = 'out';
   } else if (type === 'swap') {
-    if (to) { lay(s, p, to); if (base) lift(s, p, to, base); else p.cart = { n: 0 }; }
+    let next = null;
+    if (to) { lay(s, p, to); p.cart = { n: 0 }; if (base) next = lift(s, p, to, base); }
+    p.trip.stops = (p.trip.stops ?? 0) + 1;
+    if (next) { p.trip.to = next.id; return; }
     // With an empty cart a carrier comes back past a farm where something waits.
-    const farm = !p.cart.n && byId(s, p.job)?.type === 'barn' && !(to && BUILDINGS[to.type].fields) && s.buildings.filter((b) => BUILDINGS[b.type].fields && waitsAt(s, b)).sort((a, b) => sum(b.store) - sum(a.store) - 3 * (Math.hypot(b.x - p.x, b.y - p.y) - Math.hypot(a.x - p.x, a.y - p.y)))[0];
+    const farm = !p.cart.n && p.trip.stops < STOPS && byId(s, p.job)?.type === 'barn' && !(to && BUILDINGS[to.type].fields) && s.buildings.filter((b) => BUILDINGS[b.type].fields && waitsAt(s, b)).sort((a, b) => sum(b.store) - sum(a.store) - 3 * (Math.hypot(b.x - p.x, b.y - p.y) - Math.hypot(a.x - p.x, a.y - p.y)))[0];
     if (farm) { p.trip.to = farm.id; return; }
     p.trip.leg = 'back';
   } else { if (base) lay(s, p, base); p.cart = null; p.trip = null; }

@@ -1,7 +1,7 @@
 // Pointer, keys, panels and time.
 import * as g from './rules.js';
 import * as vil from './village.js';
-import { goalNow } from './goals.js';
+import { goalNow, taskList, isDone, later as putOff, again as takeUp } from './goals.js';
 import { guideNow, endGuide, wrongSpot, EXPLAIN, topicOf, SIGHT, PAGES, pageDue, knows, show as seenIt } from './guide.js';
 import { W, cell, paved, TREES, MARKS, placeAt, regionAt } from './map.js';
 import { valleyMap, landAt, neighbourAt } from './atlas.js';
@@ -553,7 +553,7 @@ function card() {
         if (!list.length) note('Nothing to do right now.');
       } else if (b.type === 'dock') {
         const list = (o) => Object.entries(o).filter(([, q]) => q.n >= 1).map(([k, q]) => `${Math.floor(q.n)} ${small(k)}`).join(', ') || 'nothing', here = s.place === 'home' ? s.boats : s.boats.filter((o) => g.villageOf(s, o) === s);
-        note(here.length ? `${count(here.length, 'boat')} come and go here. Whoever works here brings what they leave to the barn. Carriers of the barn bring what they load.` : 'Boats start as soon as there is a second village.');
+        note(here.length ? `${count(here.length, 'boat')} come and go here. Whoever works here brings what they leave to the barn, or straight to a workshop that needs it. Carriers of the barn bring what they load.` : 'Boats start as soon as there is a second village.');
         rows.push(['Ready for boats', list(b.store)], ['Just landed', list(b.landed)], ['One boat carries', step(b).boat]); table();
         if (s.villages.length > 1) pair(['Choose what boats carry', () => { picked = null; book = { page: 'valley', tab: 'Boats' }; }]); else pair(['Open the valley', () => { picked = null; book = { page: 'valley', tab: 'Villages' }; }]);
         staff(b);
@@ -807,7 +807,8 @@ function parts(list) {
 /** What needs a look, and what lies idle. */
 function overview(out) {
   const o = vil.idleIn(s), problems = o.bad.length + o.empty.length + o.resting.length;
-  out.push(parts([['Needs a look', problems], ['Available']]));
+  out.push(parts([['Tasks'], ['Needs a look', problems], ['Available']]));
+  if (book.tab === 'Tasks') return tasksPage(out);
   const row = (art, title, text, end) => { const n = el('div', '', { className: 'row' }), t = el('div'); t.append(el('strong', title), el('p', text)); n.append(icon(art, 40), t, end); out.push(n); };
   const show = (b) => el('button', 'Show', { onclick: () => look(b) }), field = (p) => el('button', 'Show', { onclick: () => { choose(null, null); book = null; picked = { kind: 'plot', ref: p.id }; camera.x = p.x + p.w / 2; camera.y = p.y + p.h / 2; v.keep(); holding = false; pages(); card(); } });
   const hire = (b) => { const box = el('div', '', { className: 'pair' }); if (vil.canHire(s, b).ok) box.append(hireButton(b, () => { pages(); panels(); })); box.append(show(b)); return box; };
@@ -828,6 +829,17 @@ function overview(out) {
   const farms = o.farms.filter((f) => f.bare || (f.hands && f.left > 3)).sort((x, y) => y.bare - x.bare || y.left - x.left);
   if (farms.length) { out.push(el('h3', 'Farms')); for (const f of farms) row('farm', name(f.b), [f.bare ? `${count(f.bare, 'bare tile')}${f.why ? `. ${f.why.replace(/\.$/, '')}` : ''}` : '', f.hands && f.left > 3 ? `Room for ${count(f.left, 'more tile')}` : ''].filter(Boolean).join('. '), show(f.b)); }
   if (!o.people.length && !farms.length) out.push(el('p', 'Everyone and everything is busy.', { className: 'good' }));
+}
+/** Every task: the open one, what was put off, what comes next, and what is done. */
+function tasksPage(out) {
+  const home = g.capital(s), { now, later, next, done } = taskList(home), SOON = 5;
+  const row = (o, end, why = true) => { const n = el('div', '', { className: 'row task' }), t = el('div'), name = el('strong', o.text); if (o.count && why) name.append(el('span', o.count(home))); t.append(name); if (why) t.append(el('p', o.why)); n.append(t); if (end) n.append(end); out.push(n); };
+  const act = (text, run) => el('button', text, { onclick: () => { run(); task = null; away = null; holding = false; pages(); save(); } });
+  out.push(el('p', `${done.length} of ${done.length + later.length + next.length + (now ? 1 : 0)} tasks done. You can do them in any order, they count as soon as they are done.`));
+  if (now) { out.push(el('h3', 'Now')); row(now, act('Do it later', () => putOff(home, now))); }
+  if (later.length) { out.push(el('h3', 'Still open')); for (const o of later) row(o, act('Do it now', () => { if (now) putOff(home, now); takeUp(home, o); })); }
+  if (next.length) { out.push(el('h3', 'Coming up')); for (const o of next.slice(0, SOON)) row(o); if (next.length > SOON) out.push(el('p', `${next.length - SOON} more after these.`)); }
+  if (done.length) { out.push(el('h3', 'Done')); for (const o of [...done].reverse()) row(o, icon('icon_happy', 24), false); }
 }
 /** How many tiles each crop takes in this village. */
 function cropsPage(out) {
@@ -1112,15 +1124,21 @@ function look(b) { choose(null, null); book = null; camera.x = b.x + 2; camera.y
 let folded = innerWidth < 860;
 // Closed with the cross: the step comes back once it is done and the next one begins.
 let away = null;
+// The task the small window showed last, to tell once it is done.
+let task = null;
 function goals() {
-  const box = $('#goal'), o = s.quiet || lead ? null : goalNow(g.capital(s)), show = typeof o?.show === 'function' ? o.show(s) : o?.show;
-  box.hidden = !o || !!picked || !!book || away === s.goal;
+  const home = g.capital(s), box = $('#goal'), o = s.quiet || lead ? null : goalNow(home), show = typeof o?.show === 'function' ? o.show(s) : o?.show;
+  if (task && o !== task && !lead && isDone(home, task)) { say(`Task done: ${task.text}`); sound.play('done'); }
+  task = o;
+  box.hidden = !o || !!picked || !!book || away === o.id;
   for (const b of document.querySelectorAll('.hint')) b.classList.remove('hint');
-  if (!o || away === s.goal) return;
+  if (!o || away === o.id) return;
   const title = el('strong', o.text, { onclick: () => { folded = !folded; goals(); } }); if (o.count) title.append(el('span', o.count(s)));
-  const head = el('div', '', { className: 'bar' }); head.append(title, cross(() => { away = s.goal; holding = false; goals(); }));
+  const head = el('div', '', { className: 'bar' }); head.append(title, cross(() => { away = o.id; holding = false; goals(); }));
   if (folded) return fill(box, [head]);
-  fill(box, [head, el('p', o.why), el('button', 'Skip', { onclick: () => { s.goal++; holding = false; goals(); save(); } })]);
+  const foot = el('div', '', { className: 'pair' });
+  foot.append(el('button', 'Do it later', { onclick: () => { putOff(home, o); task = null; holding = false; goals(); save(); } }), el('button', 'All tasks', { onclick: () => { choose(null, null); picked = null; book = { page: 'overview', tab: 'Tasks' }; holding = false; card(); pages(); goals(); } }));
+  fill(box, [head, el('p', o.why), foot]);
   if (tool || !show) return;
   const at = groupOf(show), tab = tabOf(show);
   (at && group === at.id ? $(`#items [data-id=${show}]`) ?? $(`#items [data-tab="${tab}"]`) : group ? null : $(`#b-${show}`) ?? $(`#groups [data-id=${at?.id ?? show}]`))?.classList.add('hint');
@@ -1224,7 +1242,7 @@ function arrow() {
 function theirs() {
   const box = $('#grown'), was = speed, list = el('ul');
   box.querySelector('h2').textContent = 'The village is yours';
-  list.append(...['You sow, farmers water and harvest. Click a bare plot to sow all of it at once.', 'Carriers bring the harvest to the barn, and from there to the shop.', 'A new hut in the circle of a well brings two more people. Both can work anywhere.', 'Every new workplace, like a mill or a second farm, needs at least one worker. Click the building and choose Hire someone.'].map((t) => el('li', t)));
+  list.append(...['You sow, farmers water and harvest. Click a bare plot to sow all of it at once.', 'Carriers bring the harvest to the barn, the shop and the workshops.', 'A new hut in the circle of a well brings two more people. Both can work anywhere.', 'Every new workplace, like a mill or a second farm, needs at least one worker. Click the building and choose Hire someone.'].map((t) => el('li', t)));
   box.querySelector('div').replaceChildren(el('p', `Your first customer has paid, so ${s.title} earns its own coins now. Remember:`), list, el('p', 'From here on you decide. A small card always has a next task for you, and To do shows what needs a look. The other buttons on the right are shown to you once they matter. Time runs at its normal pace now, 2× and 4× make it faster.'));
   pace(0); sound.play('feast'); save();
   box.onclose = () => { pace(was || 1); choose(null, null); };
