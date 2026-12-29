@@ -49,13 +49,13 @@ export function newGame(guided = false) {
     ground, plants, buildings, plots: [], chop: {}, young: {}, stay: {}, seeds: Object.fromEntries(Object.keys(CROPS).map((k) => [k, 0])),
     goods: emptyGoods(), made: {}, prices: {}, hold: {}, points: 0, learned: {}, orders: [], trust: 30,
     people: [],
-    visitors: [], guest: 1, name: 50, served: 0, missed: 0, gift: 0, today: {}, yesterday: null, glut: {}, seen: {}, boats: [], taught: {}, guide: guided ? { step: 0 } : null,
+    visitors: [], guest: 1, name: 50, served: 0, missed: 0, gift: 0, today: {}, yesterday: null, glut: {}, seen: {}, boats: [], taught: {}, shown: {}, guide: guided ? { step: 0 } : null,
   }, 'home', FIRST));
   // One family lives here already, like any other, and one of them is the builder.
   moveIn(s, s.buildings.find((b) => b.type === 'hut'), 25, 25);
   s.people[1].job = s.buildings.find((b) => b.type === 'yard').id;
   // The first thing the guide builds is the well, so the builder waits close to it.
-  if (guided) Object.assign(s.people[1], { x: 31, y: 26 });
+  if (guided) Object.assign(s.people[1], { x: 25, y: 27 });
   return s;
 }
 export const person = (name, who, home, x, y) => ({ name, who, home, x, y, dir: 'down', way: [], task: null, left: 0, bag: null, cart: null, trip: null, job: null, inside: false });
@@ -1522,6 +1522,8 @@ export function load(text) {
   // Hot meals moved from the shop to the inn.
   const shop = shopOf(s);
   for (const k of Object.keys(GOODS).filter((o) => GOODS[o].meal)) { if (shop.store[k]) { blend(s.goods[k], shop.store[k].n, shop.store[k].q); delete shop.store[k]; } if (s.known) delete s.known[k]; }
+  // Games from before the tour of the screen know their way around.
+  s.shown ??= { all: true };
   // Games from before the short cards: what stands already needs no explaining.
   if (!s.taught) {
     s.taught = Object.fromEntries(s.villages.flatMap((v) => v.buildings).map((b) => [BUILDINGS[b.type].home ? 'hut' : b.type, true]));

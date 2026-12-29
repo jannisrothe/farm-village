@@ -7,7 +7,7 @@ import { nature } from './nature.js';
 import { works } from './upgrades.js';
 import { block, BLOCK } from './ground.js';
 
-export const ZOOMS = [32, 64, 96];
+export const ZOOMS = [24, 32, 48, 64, 96];
 export const camera = { x: 28, y: 24.6, tile: 64, want: 64 };
 let atlas, places, solid;
 // Sides and backs of buildings lie in a second picture, which loads while the game already runs.

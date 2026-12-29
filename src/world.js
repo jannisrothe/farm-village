@@ -1,7 +1,7 @@
 // The valley holds up to four villages. Each has its own people, buildings, plots and barn.
 // Everything else (land, coins, time, knowledge, the farm shop) belongs to the valley as a whole.
 const SHARED = ['version', 'hour', 'coins', 'next', 'order', 'stage', 'goal', 'ground', 'plants', 'chop', 'young', 'stay', 'seeds', 'made', 'prices', 'asks', 'hold', 'points', 'learned', 'orders', 'trust', 'copied', 'glut',
-  'visitors', 'guest', 'name', 'served', 'missed', 'gift', 'today', 'yesterday', 'known', 'wish', 'wait', 'innWait', 'lastMerchant', 'why', 'soldToday', 'soldYesterday', 'firsts', 'until', 'event', 'lastEvent', 'nextEvent', 'feast', 'evening', 'quiet', 'priced', 'seen', 'boats', 'wonders', 'market', 'farFrom', 'guide', 'taught', 'villages'];
+  'visitors', 'guest', 'name', 'served', 'missed', 'gift', 'today', 'yesterday', 'known', 'wish', 'wait', 'innWait', 'lastMerchant', 'why', 'soldToday', 'soldYesterday', 'firsts', 'until', 'event', 'lastEvent', 'nextEvent', 'feast', 'evening', 'quiet', 'priced', 'seen', 'boats', 'wonders', 'market', 'farFrom', 'guide', 'taught', 'shown', 'villages'];
 const OWN = ['id', 'place', 'title', 'character', 'buildings', 'plots', 'people', 'goods', 'wood', 'planks', 'clay', 'bricks', 'route', 'rules'];
 const lists = new Set();
 /** Forgets which chores could not be reached. */
