@@ -1,7 +1,7 @@
 // All rules of the homestead. No screen code. Time is counted in hours.
 import { W, H, cell, chance, newMap, GRASS, WATER, ROAD, FIELD, BRIDGE, GATE, TREES, TRAIL, paved, roadAt, riverAt, armAt, LAKE, HOME_W, HOME_H, regionAt, placeAt, onHill, MARKS } from './map.js';
 import { wake, single, forget } from './world.js';
-import { route, cost } from './path.js';
+import { route, cost, gridOf } from './path.js';
 import { TOOLS, SEEDS, CARTS, tool, cartOf, manages, works, step } from './upgrades.js';
 import { guests, sellerWork, shopOf, sellers } from './shop.js';
 import { is, sailing, gateOf, seen, tended, comeBack, freeSpot } from './valley.js';
@@ -822,7 +822,8 @@ function plotChores(s, farm, sent = null) {
 /** Numbers for ground that hangs together, through gates as well. Tiles with different numbers have no way between them. */
 function regions(s, nav) {
   if (nav.regions) return nav.regions;
-  const open = openGround(s, nav), region = (nav.regions = new Int32Array(W * H));
+  const open = openGround(s, nav), region = (nav.regions = new Int32Array(W * H)), { area } = gridOf(nav);
+  const enter = (i, k, n, left) => { if (k < 0 || k >= W * H || !open[k] || region[k] || (area[i] !== area[k] && !nav.gates.has(`${i}>${k}`))) return left; region[k] = n; trail[left] = k; return left + 1; };
   for (const i of nav.area.keys()) if (!nav.walls.has(i) && s.ground[i] !== WATER) open[i] = 1;
   for (let from = 0, n = 0; from < W * H; from++) {
     if (!open[from] || region[from]) continue;
@@ -830,7 +831,7 @@ function regions(s, nav) {
     trail[0] = from; region[from] = ++n;
     while (left) {
       const i = trail[--left], x = i % W;
-      for (const k of [x < W - 1 ? i + 1 : -1, x ? i - 1 : -1, i + W, i - W]) if (k >= 0 && k < W * H && open[k] && !region[k] && (nav.area.get(i) === nav.area.get(k) || nav.gates.has(`${i}>${k}`))) { region[k] = n; trail[left++] = k; }
+      left = enter(i, x < W - 1 ? i + 1 : -1, n, left); left = enter(i, x ? i - 1 : -1, n, left); left = enter(i, i + W, n, left); left = enter(i, i - W, n, left);
     }
   }
   return region;

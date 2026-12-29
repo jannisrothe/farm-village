@@ -1,7 +1,7 @@
 // Beyond the first village: exploring, founding villages, boats between them, and what each village is known for.
 import { W, H, cell, WATER, BRIDGE, GATE, regionAt, placeAt } from './map.js';
 import { lay, ageOf } from './fresh.js';
-import { DAY, ABROAD, BUILDINGS, CHARACTERS, GOODS, OUTSIDE, homes, ready, stored, room, sum, doorOf, familyOf, buildingAt, plotAt, fits, touch, tell, news, book, emptyGoods, blend, all, capital, moveIn, hired, farmName, reachOf, plotFits, gangway } from './rules.js';
+import { DAY, ABROAD, BUILDINGS, CHARACTERS, GOODS, OUTSIDE, homes, ready, stored, room, sum, doorOf, familyOf, sizeOf, fits, touch, tell, news, book, emptyGoods, blend, all, capital, moveIn, hired, farmName, reachOf, plotFits, gangway } from './rules.js';
 import { spare, reserveOf, sellable } from './village.js';
 import { step } from './upgrades.js';
 import { firstTime, spareFood } from './town.js';
@@ -71,28 +71,35 @@ export const SITES = { delta: { title: 'Weidenau', dock: [51, 96], middle: [70, 
 export const FOUNDING = { coins: 1200, wood: 40, planks: 60, food: 40 };
 /** Every further village costs more. */
 export const foundingCoins = (s) => FOUNDING.coins + 800 * (s.villages.length - 1);
+/** Every tile a building or a plot stands on, as a flat list. below: the row under a building counts as well. */
+function builtOn(s, below) {
+  const taken = new Uint8Array(W * H), fill = (x, y, w, h) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (cell(i, j) >= 0) taken[cell(i, j)] = 1; };
+  for (const b of s.buildings) { const { w, h } = sizeOf(b); fill(b.x, b.y, w, h + (below ? 1 : 0)); }
+  for (const p of s.plots) fill(p.x, p.y, p.w, p.h);
+  return (x, y) => cell(x, y) >= 0 && taken[cell(x, y)] === 1;
+}
 /** The free place closest to a point where this building fits, with some air around it. */
 export function freeSpot(s, what, cx, cy, { air = 1, far = 24, ok = null } = {}) {
-  const { w, h } = BUILDINGS[what];
+  const { w, h } = BUILDINGS[what], taken = builtOn(s, false);
   let best = null;
   for (let y = Math.max(1, Math.floor(cy - far)); y <= Math.min(H - 5, cy + far); y++) for (let x = Math.max(1, Math.floor(cx - far)); x <= Math.min(W - 7, cx + far); x++) {
     const d = Math.hypot(x + w / 2 - cx, (y + h / 2 - cy) * 1.2);
-    if (d > far || (best && d >= best.d) || !fits(s, what, x, y, { trees: false }).ok || (ok && !ok(x, y))) continue;
+    if (d > far || (best && d >= best.d)) continue;
     let free = true;
-    for (let dy = -air; free && dy < h + air + 1; dy++) for (let dx = -air; free && dx < w + air; dx++) if (buildingAt(s, x + dx, y + dy) || plotAt(s, x + dx, y + dy)) free = false;
-    if (free) best = { x, y, d };
+    for (let dy = -air; free && dy < h + air + 1; dy++) for (let dx = -air; free && dx < w + air; dx++) if (taken(x + dx, y + dy)) free = false;
+    if (free && fits(s, what, x, y, { trees: false }).ok && (!ok || ok(x, y))) best = { x, y, d };
   }
   return best;
 }
 /** The free place for a plot closest to this farm. */
 export function freePlot(s, b, w, h) {
-  const r = reachOf(b).r;
+  const r = reachOf(b).r, taken = builtOn(s, true);
   let best = null;
   for (let y = Math.floor(b.y - r); y < b.y + r; y++) for (let x = Math.floor(b.x - r); x < b.x + r + 2; x++) {
     const d = Math.hypot(x + w / 2 - b.x - 2, y + h / 2 - b.y - 2);
     if (best && d >= best.d) continue;
     let free = true;
-    for (let dy = -1; free && dy <= h; dy++) for (let dx = -1; free && dx <= w; dx++) if (plotAt(s, x + dx, y + dy) || buildingAt(s, x + dx, y + dy) || buildingAt(s, x + dx, y + dy - 1)) free = false;
+    for (let dy = -1; free && dy <= h; dy++) for (let dx = -1; free && dx <= w; dx++) if (taken(x + dx, y + dy)) free = false;
     if (free && plotFits(s, { x, y, w, h }, { farm: b.id }).ok) best = { x, y, w, h, d };
   }
   return best;

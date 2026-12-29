@@ -33,10 +33,22 @@ let asked = false;
 const needTurned = (s) => { if (asked || !s.villages.some((v) => v.buildings.some((b) => b.face))) return; asked = true; loadTurned().catch((e) => console.warn('No turned buildings', e)); };
 export async function loadArt() {
   places = await (await fetch('assets/atlas.json')).json();
-  atlas = new Image();
-  atlas.src = 'assets/atlas.webp';
-  await atlas.decode();
-  solid = painted(atlas);
+  const image = new Image();
+  image.src = 'assets/atlas.webp';
+  await image.decode();
+  solid = painted(image); atlas = sheet(image);
+}
+// Shadows, smoke and lamplight are round spots on the same sheet as all other drawings. Freshly drawn shapes, or a picture of their own,
+// made the graphics chip start over for every one of them, and a village has hundreds.
+const SPOT = 256, SHADOW = 0, SMOKE = 1, GLOW = 2;
+function sheet(image) {
+  const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height + SPOT }), c = canvas.getContext('2d');
+  c.drawImage(image, 0, 0);
+  ['rgb(48,44,10)', 'rgb(250,244,226)'].forEach((colour, n) => { c.fillStyle = colour; c.beginPath(); c.arc((n + 0.5) * SPOT, image.height + SPOT / 2, SPOT / 2 - 2, 0, 7); c.fill(); });
+  const x = (GLOW + 0.5) * SPOT, y = image.height + SPOT / 2, g = c.createRadialGradient(x, y, 0, x, y, SPOT / 2);
+  g.addColorStop(0, 'rgb(255,190,90)'); g.addColorStop(0.25, 'rgba(240,150,60,.42)'); g.addColorStop(1, 'rgba(200,100,30,0)');
+  c.fillStyle = g; c.fillRect(x - SPOT / 2, y - SPOT / 2, SPOT, SPOT);
+  return canvas;
 }
 /** A picture of one drawing for buttons and cards. */
 export function icon(name, size) {
@@ -103,6 +115,15 @@ function snow(name) {
     covers.set(name, canvas);
   }
   return covers.get(name);
+}
+
+// In winter everything is drawn from a copy of the sheet on which the snow lies already. It is given back in spring.
+let winter = null;
+const snowed = new Set();
+function wintry(name) {
+  if (!winter) { winter = Object.assign(document.createElement('canvas'), { width: atlas.width, height: atlas.height }); winter.getContext('2d').drawImage(atlas, 0, 0); }
+  if (name && !snowed.has(name)) { snowed.add(name); winter.getContext('2d').drawImage(snow(name), places[name][0], places[name][1]); covers.delete(name); }
+  return winter;
 }
 
 // Lit windows and lamps, and chimneys, as shares of the drawing's width and height.
@@ -207,6 +228,15 @@ export function view(canvas) {
     const left = Math.round((sx - (flip ? 1 - ax : ax) * w * k) * dpr) / dpr, top = Math.round((sy - h * k - lift * camera.tile) * dpr) / dpr;
     if (left > wide || top > high || left + w * k < 0 || top + h * k < 0) return null;
     if (hit) hits.push({ ...hit, left, top, k, w, h, flip, at: [px + ox, py + oy], name });
+    const far = places[name].turned, from = far ? turned : white ? wintry(cold ? name : null) : atlas;
+    // Most things are drawn just as they are, which needs no saved state.
+    if (!flip && !mark) {
+      const was = c.globalAlpha; c.globalAlpha = alpha;
+      c.drawImage(from, px + ox, py + oy, w, h, left, top, w * k, h * k);
+      if (far && cold && white) c.drawImage(snow(name), left, top, w * k, h * k);
+      c.globalAlpha = was;
+      return [left, top, w * k, h * k];
+    }
     c.save();
     c.globalAlpha = alpha;
     if (flip) { c.translate(left + w * k, top); c.scale(-1, 1); } else c.translate(left, top);
@@ -214,8 +244,8 @@ export function view(canvas) {
       const shape = silhouette(name, [ox, oy, w, h], mark), t = Math.max(2, camera.tile / 24);
       for (let i = 0; i < 12; i++) c.drawImage(shape, Math.cos(i * 0.5236) * t, Math.sin(i * 0.5236) * t, w * k, h * k);
     }
-    c.drawImage(pic(name), px + ox, py + oy, w, h, 0, 0, w * k, h * k);
-    if (cold && white) c.drawImage(snow(name), 0, 0, w * k, h * k);
+    c.drawImage(from, px + ox, py + oy, w, h, 0, 0, w * k, h * k);
+    if (far && cold && white) c.drawImage(snow(name), 0, 0, w * k, h * k);
     c.restore();
     return [left, top, w * k, h * k];
   }
@@ -230,12 +260,14 @@ export function view(canvas) {
     }
     return null;
   }
-  const shade = (x, y, rx, ry, a = 0.2) => { const [sx, sy] = toScreen(x, y); if (sx < -200 || sy < -200 || sx > wide + 200 || sy > high + 200) return; c.fillStyle = `rgba(48,44,10,${a})`; c.beginPath(); c.ellipse(sx, sy, rx * camera.tile, ry * camera.tile, 0, 0, 7); c.fill(); };
+  const shade = (x, y, rx, ry, a = 0.2) => { const [sx, sy] = toScreen(x, y); if (sx < -200 || sy < -200 || sx > wide + 200 || sy > high + 200) return; const w = rx * camera.tile, h = ry * camera.tile; spot(SHADOW, sx, sy, w, h, a); };
+  function spot(n, x, y, w, h, alpha) { c.globalAlpha = alpha; c.drawImage(white ? wintry() : atlas, n * SPOT, atlas.height - SPOT, SPOT, SPOT, x - w, y - h, w * 2, h * 2); c.globalAlpha = 1; }
 
   /** ghost: what a tool would do. select: what is selected. hover: what the pointer is on. edit: a plot being changed. */
   function draw(s, dt, look, { ghost = null, select = null, hover = null, edit = null, layer = null, guide = null } = {}) {
     needTurned(s);
     time += dt; hits = []; white = look === 'winter';
+    if (!white && winter) { winter = null; snowed.clear(); }
     eve = Math.max(0, Math.min(1, eve + (s.evening ? dt : -dt) / 2.5));
     camera.tile += (camera.want - camera.tile) * Math.min(1, dt * 14);
     if (Math.abs(camera.want - camera.tile) < 0.4) camera.tile = camera.want;
@@ -371,7 +403,7 @@ export function view(canvas) {
       const [, , w, h] = places[name], { w: bw, h: tall } = sizeOf(b), bh = b.type === 'shop' ? 2 : tall;
       for (let i = 0; i < 7; i++) {
         const t = (time * 0.16 + i / 7 + b.id * 0.13) % 1, [sx, sy] = toScreen(b.x + bw / 2 + ((at[0] - 0.5) * w) / 64 + t * 0.7 + Math.sin(t * 7 + i) * 0.08, b.y + bh + 0.12 - ((1 - at[1]) * h) / 64 - t * 1.7);
-        c.fillStyle = `rgba(250,244,226,${0.55 * (1 - t)})`; c.beginPath(); c.arc(sx, sy, (0.09 + t * 0.2) * camera.tile, 0, 7); c.fill();
+        const q = (0.09 + t * 0.2) * camera.tile; spot(SMOKE, sx, sy, q, q, 0.55 * (1 - t));
       }
     }
     // Petals in spring, leaves in autumn, snow in winter.
@@ -481,7 +513,9 @@ export function view(canvas) {
     });
   }
   function plot(s, p, put, px, point) {
-    const gate = ways(s).gate.get(p.id), t = camera.tile;
+    const gate = ways(s).gate.get(p.id), t = camera.tile, [ax, ay] = toScreen(p.x, p.y);
+    // Nothing of a plot outside the screen is drawn. Its fence and gate reach up to three tiles beyond it.
+    if (ax > wide + 3 * t || ay > high + 3 * t || ax + p.w * t < -3 * t || ay + p.h * t < -3 * t) return;
     p.cells.forEach((o, k) => {
       const x = p.x + (k % p.w), y = p.y + Math.floor(k / p.w), [sx, sy] = toScreen(x, y);
       if (sx < -t || sy < -t * 1.5 || sx > wide || sy > high + t) return;
@@ -686,7 +720,7 @@ export function view(canvas) {
     const glow = eve, col = [168, 142, 168].map((v) => Math.round(255 + (v - 255) * eve));
     c.globalCompositeOperation = 'multiply'; c.fillStyle = `rgb(${col})`; c.fillRect(0, 0, wide, high);
     c.globalCompositeOperation = 'lighter';
-    const lamp = (x, y, r, a) => { const [sx, sy] = toScreen(x, y); if (sx < -r * camera.tile || sy < -r * camera.tile || sx > wide + r * camera.tile || sy > high + r * camera.tile) return; const g = c.createRadialGradient(sx, sy, 0, sx, sy, r * camera.tile); g.addColorStop(0, `rgba(255,190,90,${a})`); g.addColorStop(0.25, `rgba(240,150,60,${a * 0.42})`); g.addColorStop(1, 'rgba(200,100,30,0)'); c.fillStyle = g; c.fillRect(sx - r * camera.tile, sy - r * camera.tile, r * 2 * camera.tile, r * 2 * camera.tile); };
+    const lamp = (x, y, r, a) => { const [sx, sy] = toScreen(x, y); if (sx < -r * camera.tile || sy < -r * camera.tile || sx > wide + r * camera.tile || sy > high + r * camera.tile) return; spot(GLOW, sx, sy, r * camera.tile, r * camera.tile, a); };
     for (const b of near.flatMap((n) => n.buildings)) if (LIGHTS[drawn(b)] && b.built >= 1 && lived(b)) {
       const name = drawn(b), [, , w, hh] = places[name], d = sizeOf(b), deep = b.type === 'shop' ? 2 : d.h;
       for (const [lx, ly] of LIGHTS[name] ?? (b.face === 2 ? [[0.3, 0.72], [0.7, 0.72]] : [[0.27, 0.74], [0.74, 0.68]])) lamp(b.x + d.w / 2 + ((b.face === 1 ? 0.5 - lx : lx - 0.5) * w) / 64, b.y + deep + 0.12 - ((1 - ly) * hh) / 64, 0.85, 0.75 * glow);
