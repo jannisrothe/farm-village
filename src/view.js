@@ -1,6 +1,6 @@
 // Draws the valley. Knows nothing about rules beyond reading the state.
 import { W, H, cell, chance, WATER, GRASS, TREES, paved, riverAt, armAt, onWater, regionAt, MARKS, ROAD_Y } from './map.js';
-import { BUILDINGS, DRY, changed, grown, reachOf, seasonOf, ways, outputsOf, sellers, LODGE_REACH, WELL_NEAR, riseOf, seen, treesOn, shapeOf, sizeOf, troubleOf, wellsOf, farmsAt } from './rules.js';
+import { BUILDINGS, DRY, changed, grown, reachOf, seasonOf, ways, outputsOf, sellers, LODGE_REACH, WELL_NEAR, riseOf, seen, treesOn, shapeOf, sizeOf, troubleOf, wellsOf, farmsAt, shopOf, doorOf } from './rules.js';
 import { PROJECTS } from './projects.js';
 import { problem, charm, canMoveUp } from './village.js';
 import { nature } from './nature.js';
@@ -347,7 +347,7 @@ export function view(canvas) {
     }
     for (const p of n.people) if (!away(p) && !p.counter) put(p.y + (['chop', 'fell'].includes(p.task?.type) && !p.way.length ? 1.2 : 0.8), () => body(dressed(n, p), { hit: { kind: 'person', ref: p }, mark: mark('person', p) }));
     }
-    for (const v of s.visitors) put(v.y + 0.8, () => { body(v, { hit: { kind: 'visitor', ref: v }, mark: mark('visitor', v) }); bubble(v); });
+    for (const v of s.visitors) put(v.y + 0.8, () => { body(v, { hit: { kind: 'visitor', ref: v }, mark: mark('visitor', v) }); bubble(s, v); });
     for (const a of wild) {
       const alpha = a.show;
       if (a.kind === 'butterfly') { if (look === 'spring' || look === 'summer') put(a.y + 1.4, () => sprite(`butterfly${Math.floor(time * 9 + a.x) % 2}`, a.x, a.y, { lift: 0.5 + 0.18 * Math.sin(time * 4 + a.y), flip: a.left, alpha })); continue; }
@@ -457,7 +457,7 @@ export function view(canvas) {
       const d = sizeOf(b), nice = charm(s, b), share = layer === 'mood' ? (b.family ? b.mood / 100 : null) : (nice + 8) / 20;
       if (share === null) continue;
       const [sx, sy] = toScreen(b.x - 0.3, b.y - 0.6); c.fillStyle = heat(share); c.fillRect(sx, sy, (d.w + 0.6) * t, (d.h + 0.8) * t);
-      const [tx, ty] = toScreen(b.x + d.w / 2, b.y + d.h / 2); tag(layer === 'mood' ? (b.mood >= 65 ? 'icon_happy' : b.mood >= 40 ? 'icon_ok' : 'icon_sad') : nice > 5 ? 'icon_flower' : nice > -4 ? 'icon_ok' : 'icon_hammer', tx, ty, Math.max(14, t * 0.34));
+      const [tx, ty] = toScreen(b.x + d.w / 2, b.y + d.h / 2); tag(layer === 'mood' ? (b.mood >= 65 ? 'icon_happy' : b.mood >= 40 ? 'icon_ok' : 'icon_sad') : nice > 5 ? 'icon_flower' : nice > -4 ? 'icon_ok' : 'icon_hammer', tx, ty);
     }
   }
 
@@ -560,15 +560,18 @@ export function view(canvas) {
   }
   /** Small signs above buildings that lack something, or homes that can be improved. */
   function signs(s) {
-    for (const p of s.plots) { const what = troubleOf(p); if (what) { const [sx, sy] = toScreen(p.x + p.w / 2, p.y + p.h / 2 + Math.sin(time * 2.4 + p.id) * 0.06); tag(what === 'dry' ? 'icon_can' : 'eq_spade', sx, sy, Math.max(13, camera.tile * 0.24)); } }
+    for (const p of s.plots) { const what = troubleOf(p); if (what) { const [sx, sy] = toScreen(p.x + p.w / 2, p.y + p.h / 2 + Math.sin(time * 2.4 + p.id) * 0.06); tag(what === 'dry' ? 'icon_can' : 'eq_spade', sx, sy); } }
     for (const b of s.buildings) {
       const up = riseOf(b.type), rise = up && s.stage >= up.stage && !b.work && canMoveUp(s, b).ok, name = rise ? 'eq_up' : problem(s, b)?.icon;
       if (!name) continue;
       const [, , , h] = places[drawn(b)], [sx, sy] = toScreen(b.x + sizeOf(b).w / 2, b.y + (b.face % 2 ? 3.1 : 2.1) - (h / 64) * 1.02 - 0.3 + Math.sin(time * 2.4 + b.id) * 0.06);
-      tag(name, sx, sy, Math.max(13, camera.tile * 0.24));
+      tag(name, sx, sy);
     }
   }
-  function tag(name, sx, sy, r, size = 1.7, dx = 0) {
+  /** Half the width of a small sign. The same everywhere: on fields, buildings and customers. */
+  const signSize = () => Math.max(13, camera.tile * 0.24);
+  function tag(name, sx, sy, size = 1.7, dx = 0) {
+    const r = signSize();
     c.fillStyle = '#4a2916'; c.fillRect(sx - r - 2, sy - r - 2, r * 2 + 4, r * 2 + 4); c.fillRect(sx - 4, sy + r, 8, 7);
     c.fillStyle = '#fdf6e6'; c.fillRect(sx - r, sy - r, r * 2, r * 2);
     const [px, py, w, h] = places[name], k = (r * size) / Math.max(w, h);
@@ -629,18 +632,22 @@ export function view(canvas) {
     if (cart && row === 1) sprite(cart, x + (flip ? -0.16 : 0.16), y + 0.02, { ax: 0.02, flip, lift: roll });
     if (cart && row === 0) { shade(x, y + 0.42, 0.5, 0.12); sprite(cart, x, y + 0.48, { lift: roll }); }
   }
-  /** What a customer wants, while they are at the shop or leaving without it. */
-  function bubble(v) {
+  /** What a customer wants, while they are at the shop or walking away without it. Further away the sign would only puzzle. */
+  const NEAR = 7;
+  function bubble(s, v) {
     const text = v.sad ? (v.why === 'dear' ? 'coin' : v.want ?? v.list?.[0]?.good) : ['buy', 'eat'].includes(v.phase) ? v.list?.[0]?.good : null;
-    if (!text || (v.sad && v.way.length < v.from.length)) return;
-    const [sx, sy] = toScreen(v.x + 0.5, v.y - 0.62), r = Math.max(15, camera.tile * 0.3);
-    const dear = v.sad && v.why === 'dear';
-    tag(`icon_${text}`, sx, sy, r, dear ? 1.2 : 1.7, dear ? -r * 0.32 : 0);
-    // Too expensive: a coin with an arrow up. Not there: what they wanted, crossed out.
+    if (!text) return;
+    if (v.sad) { const at = v.inn ? s.villages.flatMap((o) => o.buildings).find((b) => b.id === v.inn) : shopOf(s), [x, y] = at?.type ? doorOf(at) : [v.x, v.y]; if (Math.hypot(v.x - x, v.y - y) > NEAR) return; }
+    const [sx, sy] = toScreen(v.x + 0.5, v.y - 0.56), r = signSize(), dear = v.sad && v.why === 'dear';
+    // Too expensive: a coin with an exclamation mark. Not there: what they wanted, crossed out.
     if (dear) {
-      const x = sx + r * 0.58, w = r * 0.34, path = () => { c.beginPath(); c.moveTo(x, sy - r * 0.85); c.lineTo(x + w, sy - r * 0.25); c.lineTo(x + w * 0.4, sy - r * 0.25); c.lineTo(x + w * 0.4, sy + r * 0.75); c.lineTo(x - w * 0.4, sy + r * 0.75); c.lineTo(x - w * 0.4, sy - r * 0.25); c.lineTo(x - w, sy - r * 0.25); c.closePath(); };
-      path(); c.lineJoin = 'round'; c.strokeStyle = '#fdf6e6'; c.lineWidth = r * 0.2; c.stroke(); c.fillStyle = RED; c.fill();
-    } else if (v.sad) { c.strokeStyle = RED; c.lineWidth = 4; c.beginPath(); c.moveTo(sx - r * 0.75, sy + r * 0.75); c.lineTo(sx + r * 0.75, sy - r * 0.75); c.stroke(); }
+      tag('icon_coin', sx, sy, 1.25, -r * 0.27);
+      const x = sx + r * 0.62, w = r * 0.28; c.fillStyle = RED;
+      c.fillRect(x - w / 2, sy - r * 0.68, w, r * 0.86); c.fillRect(x - w / 2, sy + r * 0.38, w, w);
+      return;
+    }
+    tag(`icon_${text}`, sx, sy);
+    if (v.sad) { c.strokeStyle = RED; c.lineWidth = 4; c.beginPath(); c.moveTo(sx - r * 0.75, sy + r * 0.75); c.lineTo(sx + r * 0.75, sy - r * 0.75); c.stroke(); }
   }
 
   function ghosts({ tiles = [], what, face = 0, ok, sprite: name, box, trees, link = null }) {
