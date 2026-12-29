@@ -42,17 +42,20 @@ const yes = { ok: true };
 
 const STORED = Object.keys(GOODS).filter((k) => !OUTSIDE.includes(k));
 export const emptyGoods = () => Object.fromEntries(STORED.map((k) => [k, { n: 0, q: 70 }]));
-export function newGame() {
+/** guided: the first steps are led, and building and the first harvest go faster until they are done. */
+export function newGame(guided = false) {
   const { ground, plants, buildings } = newMap(), s = wake(single({
-    version: 19, hour: 0, coins: 320, wood: 70, planks: 0, clay: 0, bricks: 0, next: 7, order: 1, stage: 0, goal: 0,
+    version: 19, hour: 0, coins: 350, wood: 72, planks: 0, clay: 0, bricks: 0, next: 7, order: 1, stage: 0, goal: 0,
     ground, plants, buildings, plots: [], chop: {}, young: {}, stay: {}, seeds: Object.fromEntries(Object.keys(CROPS).map((k) => [k, 0])),
     goods: emptyGoods(), made: {}, prices: {}, hold: {}, points: 0, learned: {}, orders: [], trust: 30,
     people: [],
-    visitors: [], guest: 1, name: 50, served: 0, missed: 0, gift: 0, today: {}, yesterday: null, glut: {}, seen: {}, boats: [],
+    visitors: [], guest: 1, name: 50, served: 0, missed: 0, gift: 0, today: {}, yesterday: null, glut: {}, seen: {}, boats: [], taught: {}, guide: guided ? { step: 0 } : null,
   }, 'home', FIRST));
   // One family lives here already, like any other, and one of them is the builder.
   moveIn(s, s.buildings.find((b) => b.type === 'hut'), 25, 25);
   s.people[1].job = s.buildings.find((b) => b.type === 'yard').id;
+  // The first thing the guide builds is the well, so the builder waits close to it.
+  if (guided) Object.assign(s.people[1], { x: 31, y: 26 });
   return s;
 }
 export const person = (name, who, home, x, y) => ({ name, who, home, x, y, dir: 'down', way: [], task: null, left: 0, bag: null, cart: null, trip: null, job: null, inside: false });
@@ -963,7 +966,7 @@ function finish(s, p) {
 /** Moves along the way. Returns true while still walking. */
 export function walk(s, p, dt, pace = 1) {
   if (!p.way.length) return false;
-  let far = ((WALK * dt) / cost(s.ground[cell(Math.round(p.x), Math.round(p.y))])) * pace;
+  let far = ((WALK * dt) / cost(s.ground[cell(Math.round(p.x), Math.round(p.y))])) * pace * (s.guide ? 1.6 : 1); // Everyone hurries while the start is guided.
   while (far > 0 && p.way.length) {
     const [x, y] = p.way[0], dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy);
     if (d > 0.01) {
@@ -1000,7 +1003,7 @@ function act(s, p, dt) {
       return;
     }
     if (b.built < 1) {
-      b.built = Math.min(PROJECTS[b.type] ? (b.part + 1) / 3 : 1, b.built + (dt * pace) / BUILDINGS[b.type].hours);
+      b.built = Math.min(PROJECTS[b.type] ? (b.part + 1) / 3 : 1, b.built + (dt * pace) / (s.guide ? QUICK : BUILDINGS[b.type].hours));
       if (PROJECTS[b.type]) { if (advance(s, b)) p.task = null; } else if (b.built >= 1) { p.task = null; b.since = s.hour; if (b.store && outputOf(b)) b.limit ??= { wood: 120, bread: 90, clothes: 20, cake: 40, wine: 40, furniture: 10 }[outputOf(b)] ?? 60; tell(b.x + 1, b.y, `${BUILDINGS[b.type].name} finished`, 'done'); touch(); }
     } else {
       b.work += (dt * pace) / (b.turn ? riseOf(b.type).hours : works(b.type).steps[(b.level ?? 0) + 1].hours);
@@ -1036,7 +1039,19 @@ function addPorter(s, b) {
 }
 
 // Without these nothing can be sold.
-const FIRSTS = ['farm', 'barn', 'shop', 'hut'];
+const FIRSTS = ['farm', 'barn', 'shop', 'hut', 'well'];
+/** While the start is guided a building takes only so many hours: five seconds. */
+const QUICK = 0.4;
+/** What is still missing for the first sale. */
+const missing = (s) => FIRSTS.filter((k) => s.buildings.filter((b) => b.type === k || (k === 'hut' && BUILDINGS[b.type].home)).length < (k === 'hut' ? 2 : 1));
+/** What those buildings cost together, apart from the one in hand. Null once something was sold. */
+export function stillNeeds(s, what = null) {
+  if (s.served || s.stage || s.place !== 'home') return null;
+  const list = missing(s).filter((k) => k !== (BUILDINGS[what]?.home ? 'hut' : what));
+  return list.length ? { coins: list.reduce((n, k) => n + costOf(s, k).coins, 0), names: list.map((k) => (k === 'hut' ? 'second hut' : BUILDINGS[k].name.toLowerCase())) } : null;
+}
+/** A finished home that no well reaches, also none that is being built. */
+const parched = (s) => homes(s).some((b) => !b.family && !s.buildings.some((w) => w.type === 'well' && Math.hypot(w.x - b.x, w.y - b.y) <= WELL_NEAR));
 /** One small step in time for the whole valley, in hours. */
 export function tick(s, dt) {
   const before = Math.floor(s.hour / DAY + 1e-9), home = capital(s);
@@ -1053,7 +1068,7 @@ export function tick(s, dt) {
     wildNews(home); dayInTown(home); marketDay(home);
   }
   // Never stuck: a neighbour helps out when the first buildings can't be paid, or with nothing left and nothing growing.
-  const lacks = FIRSTS.find((k) => home.buildings.filter((b) => b.type === k || (k === 'hut' && BUILDINGS[b.type].home)).length < (k === 'hut' ? 2 : 1)), short = lacks ? costOf(home, lacks).coins - s.coins : 0;
+  const lacks = missing(home)[0] ?? (s.stage < 1 && parched(home) ? 'well' : null), short = lacks ? costOf(home, lacks).coins - s.coins : 0;
   if (short > 0 && s.stage < 1) { book(s, 'Gifts', short); s.gift++; tell(24, 23, `A neighbour lends a hand with ${Math.ceil(short)} coins for ${lacks === 'hut' ? 'another hut' : `the ${BUILDINGS[lacks].name.toLowerCase()}`}`, 'done'); }
   else if (s.coins < 8 && all(s, stored) + shown(s) < 1 && !s.villages.some((v) => v.plots.some((p) => p.cells.some((c) => c.crop || c.plan)) || v.people.some((p) => p.bag || p.cart?.n) || v.buildings.some((b) => BUILDINGS[b.type].fields && sum(b.store) >= 1))) { book(s, 'Gifts', 40); s.gift++; tell(24, 23, 'A neighbour lends a hand with 40 coins for soil and seeds', 'done'); }
   guests(home, dt);
@@ -1122,7 +1137,7 @@ function fieldsGrow(s, dt) {
       if (c.ripe > 0) { c.ripe += dt; if (c.ripe > 14) c.q = Math.max(15, c.q - 1.5 * dt); continue; }
       const dry = c.water < DRY / 2;
       if (dry) c.q = Math.max(15, c.q - dt);
-      c.growth += (dt * Math.max(season.grow, warm, CROPS[c.crop].hardy ? season.hardy : 0) * (dry ? 0.4 : c.water < DRY ? 0.75 : 1) * soilPace(c.soil)) / CROPS[c.crop].hours;
+      c.growth += ((s.guide && !s.guide.bare ? 4 : 1) * dt * Math.max(season.grow, warm, CROPS[c.crop].hardy ? season.hardy : 0) * (dry ? 0.4 : c.water < DRY ? 0.75 : 1) * soilPace(c.soil)) / CROPS[c.crop].hours;
       // Without any water for a day the plant is lost.
       if (c.water > 0) delete c.parched; else if ((c.parched = (c.parched ?? 0) + dt) >= WITHER) { dead[c.crop] = (dead[c.crop] ?? 0) + 1; c.own ??= c.crop; Object.assign(c, { crop: null, growth: 0 }); delete c.parched; continue; }
       if (c.growth >= 1) c.ripe = 0.01;
@@ -1134,7 +1149,7 @@ function fieldsGrow(s, dt) {
 function settlers(s) {
   for (const b of homes(s)) {
     // Where a lot of animals live, people come half a day sooner.
-    if (b.family || s.hour - (b.since ?? 0) < (wild(s).score >= LIVELY ? 1.5 - DAY / 2 : 1.5) || !wellNear(s, b.x, b.y) || !foodFor(s)) continue;
+    if (b.family || s.hour - (b.since ?? 0) < (s.guide ? 0 : wild(s).score >= LIVELY ? 1.5 - DAY / 2 : 1.5) || !wellNear(s, b.x, b.y) || !foodFor(s)) continue;
     const [x, y] = gateOf(s), family = moveIn(s, b, x, y);
     tell(x, y, `The ${family} family arrives${s.villages.length > 1 ? ` in ${s.title}` : ''}. ${familyOf(s, b).length} people are looking for work`, 'done');
   }
@@ -1507,5 +1522,11 @@ export function load(text) {
   // Hot meals moved from the shop to the inn.
   const shop = shopOf(s);
   for (const k of Object.keys(GOODS).filter((o) => GOODS[o].meal)) { if (shop.store[k]) { blend(s.goods[k], shop.store[k].n, shop.store[k].q); delete shop.store[k]; } if (s.known) delete s.known[k]; }
+  // Games from before the short cards: what stands already needs no explaining.
+  if (!s.taught) {
+    s.taught = Object.fromEntries(s.villages.flatMap((v) => v.buildings).map((b) => [BUILDINGS[b.type].home ? 'hut' : b.type, true]));
+    if (s.plots.length) s.taught.plot = s.taught.sow = true;
+    if (s.stage) s.taught.up = s.taught.clear = s.taught.path = true;
+  }
   return s;
 }

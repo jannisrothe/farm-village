@@ -10,7 +10,7 @@ const improved = (s) => s.buildings.some((b) => b.level > 0 || b.work || Object.
 const upTo = (n, max) => `${Math.min(n, max)} of ${max}`;
 // show: which button to press, or what to build. count: how far it is.
 export const GOALS = [
-  { text: 'Build a farm', why: 'Two people live here so far, and one of them builds. Choose Build, then Farm, and leave room around it for plots.', show: 'farm', done: (s) => s.buildings.some((b) => b.type === 'farm') },
+  { text: 'Build a well and a farm', why: 'Two people live here so far, and one of them builds. Homes and farms need a well close by. Leave room for plots around the farm.', show: (s) => (s.buildings.some((b) => b.type === 'well') ? 'farm' : 'well'), done: (s) => ['well', 'farm'].every((k) => s.buildings.some((b) => b.type === k)) },
   { text: 'Hire a farmer', why: 'When the farm is finished, click it and choose Hire someone. It costs nothing, but everyone works in one place only.', done: (s) => farms(s).some((b) => farmersOf(s, b).length) },
   { text: 'Draw a plot near the farm', why: 'Choose Plot and drag over free grass inside the farm\'s circle.', show: 'plot', done: (s) => s.plots.length > 0 },
   { text: 'Sow the plot', why: 'Choose Sow and drag over the soil. Your farmer waters and harvests without being asked.', show: 'fields', done: (s) => s.served > 0 || s.plots.some((p) => p.cells.some((c) => c.crop || c.plan)) },

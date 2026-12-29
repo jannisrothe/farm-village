@@ -129,6 +129,8 @@ export function guests(s, dt) {
   const known = Object.keys(s.known ?? {}).filter((k) => !s.hold[k] && !GOODS[k].meal);
   if (known.length) {
     s.wait = (s.wait ?? 1) - dt;
+    // The first customer of a guided start doesn't take long.
+    if (s.guide && !s.served && !s.visitors.length && sum(shop.store) >= 1) s.wait = Math.min(s.wait, 0.2);
     if (s.wait <= 0) {
       // Few people walk to an empty shop.
       s.wait = between(s) * (0.6 + chance(s.guest, day, 70) * 0.8) * (sum(shop.store) < 1 ? 2 : 1);

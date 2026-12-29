@@ -91,7 +91,6 @@ export function newMap() {
   }
   for (const [kind, x, y] of LANDMARKS) { for (let dy = -2; dy < 2; dy++) for (let dx = -2; dx < 3; dx++) delete plants[cell(x + dx, y + dy)]; plants[cell(x, y)] = kind; }
   const buildings = [
-    { id: 4, type: 'well', x: 33, y: 24, built: 1 },
     { id: 5, type: 'yard', x: 16, y: 22, built: 1 },
     { id: 6, type: 'hut', x: 32, y: 19, built: 1 },
   ];

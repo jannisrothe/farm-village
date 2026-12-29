@@ -1,6 +1,6 @@
 // Draws the valley. Knows nothing about rules beyond reading the state.
 import { W, H, cell, chance, WATER, GRASS, TREES, paved, riverAt, armAt, onWater, regionAt, MARKS, ROAD_Y } from './map.js';
-import { BUILDINGS, DRY, changed, grown, reachOf, seasonOf, ways, outputsOf, sellers, LODGE_REACH, riseOf, seen, treesOn, shapeOf, sizeOf, troubleOf, wellsOf, farmsAt } from './rules.js';
+import { BUILDINGS, DRY, changed, grown, reachOf, seasonOf, ways, outputsOf, sellers, LODGE_REACH, WELL_NEAR, riseOf, seen, treesOn, shapeOf, sizeOf, troubleOf, wellsOf, farmsAt } from './rules.js';
 import { PROJECTS } from './projects.js';
 import { problem, charm, canMoveUp } from './village.js';
 import { nature } from './nature.js';
@@ -233,7 +233,7 @@ export function view(canvas) {
   const shade = (x, y, rx, ry, a = 0.2) => { const [sx, sy] = toScreen(x, y); if (sx < -200 || sy < -200 || sx > wide + 200 || sy > high + 200) return; c.fillStyle = `rgba(48,44,10,${a})`; c.beginPath(); c.ellipse(sx, sy, rx * camera.tile, ry * camera.tile, 0, 0, 7); c.fill(); };
 
   /** ghost: what a tool would do. select: what is selected. hover: what the pointer is on. edit: a plot being changed. */
-  function draw(s, dt, look, { ghost = null, select = null, hover = null, edit = null, layer = null } = {}) {
+  function draw(s, dt, look, { ghost = null, select = null, hover = null, edit = null, layer = null, guide = null } = {}) {
     needTurned(s);
     time += dt; hits = []; white = look === 'winter';
     eve = Math.max(0, Math.min(1, eve + (s.evening ? dt : -dt) / 2.5));
@@ -383,6 +383,7 @@ export function view(canvas) {
     for (const n of near) signs(n);
     owners(s, ghost, select);
     if (ghost) ghosts(ghost);
+    if (guide) marked(guide, ghost);
     const chosen = select?.kind === 'plot' ? s.plots.find((p) => p.id === select.ref) : null;
     if (chosen) handles(edit?.box ?? chosen, edit ? edit.ok : true, px);
   }
@@ -521,7 +522,9 @@ export function view(canvas) {
     const ring = (b, strong) => { const r = reachOf(b), [sx, sy] = toScreen(r.x, r.y); c.beginPath(); c.arc(sx, sy, r.r * camera.tile, 0, 7); c.fillStyle = strong ? 'rgba(255,240,170,.17)' : 'rgba(255,240,170,.13)'; c.fill(); c.strokeStyle = strong ? 'rgba(255,240,180,.95)' : 'rgba(255,240,180,.8)'; c.lineWidth = strong ? 3 : 2; c.setLineDash([10, 8]); c.stroke(); c.setLineDash([]); };
     if (ghost?.reach) for (const b of s.buildings) if (BUILDINGS[b.type].fields && b.built >= 1) ring(b, ghost.farm === b.id);
     // Lodges have a circle of their own.
-    const wide2 = { lodge: LODGE_REACH, farm: works('farm').steps[0].reach, well: works('well').steps[0].pump }, round = (x, y, r) => { const [sx, sy] = toScreen(x, y); c.beginPath(); c.arc(sx, sy, r * camera.tile, 0, 7); c.fillStyle = 'rgba(190,226,255,.16)'; c.fill(); c.strokeStyle = 'rgba(220,240,255,.9)'; c.lineWidth = 3; c.setLineDash([10, 8]); c.stroke(); c.setLineDash([]); };
+    const wide2 = { lodge: LODGE_REACH, farm: works('farm').steps[0].reach, well: works('well').steps[0].pump }, round = (x, y, r) => circle(...toScreen(x, y), r * camera.tile);
+    // Homes have to lie within reach of a well. The circle is drawn for the middle of a home.
+    if (BUILDINGS[ghost?.what]?.home) for (const b of s.buildings) if (b.type === 'well') round(b.x + 2, b.y + 1, WELL_NEAR);
     if (wide2[ghost?.what] && ghost.tiles[0]) { const d = shapeOf(ghost.what, ghost.face); round(ghost.tiles[0].x + d.w / 2, ghost.tiles[0].y + 1, wide2[ghost.what]); }
     const chosen = select?.kind === 'building' ? s.buildings.find((b) => b.id === select.ref) : null;
     if (chosen && chosen.type !== 'farm' && wide2[chosen.type]) round(chosen.x + sizeOf(chosen).w / 2, chosen.y + 1, chosen.type === 'well' ? works('well').steps[chosen.level ?? 0].pump : wide2[chosen.type]);
@@ -653,6 +656,18 @@ export function view(canvas) {
     if (d) sprite(facing(what, face), t.x + d.w / 2, t.y + d.h + 0.12, { alpha: ok ? 0.8 : 0.5, flip: face === 1 });
     else if (name) for (const { x, y } of tiles) sprite(name, x + 0.5, y + 0.95, { alpha: 0.75 });
   }
+  /** What the guide points at: a circle, a field, or the outline of a building. */
+  function marked({ ring, spot, box }, ghost) {
+    const beat = 0.5 + 0.5 * Math.sin(time * 4), t = camera.tile;
+    if (ring && !ghost) { const [sx, sy] = toScreen(ring.x, ring.y); circle(sx, sy, ring.r * t); }
+    const { x, y, w, h } = box ?? (spot ? { x: spot.x, y: spot.y, ...shapeOf(spot.what) } : {});
+    if (!w) return;
+    const [sx, sy] = toScreen(x, y);
+    c.fillStyle = `rgba(255,214,90,${0.16 + 0.16 * beat})`; c.fillRect(sx, sy, w * t, h * t);
+    c.strokeStyle = GOLD; c.lineWidth = 4; c.setLineDash([12, 7]); c.strokeRect(sx, sy, w * t, h * t); c.setLineDash([]);
+    if (spot && !ghost?.ok) sprite(spot.what, x + w / 2, y + h + 0.12, { alpha: 0.45 + 0.15 * beat });
+  }
+  const circle = (sx, sy, r) => { c.beginPath(); c.arc(sx, sy, r, 0, 7); c.fillStyle = 'rgba(190,226,255,.16)'; c.fill(); c.strokeStyle = 'rgba(220,240,255,.9)'; c.lineWidth = 3; c.setLineDash([10, 8]); c.stroke(); c.setLineDash([]); };
   function light(s, near) {
     if (!eve) return;
     const glow = eve, col = [168, 142, 168].map((v) => Math.round(255 + (v - 255) * eve));
