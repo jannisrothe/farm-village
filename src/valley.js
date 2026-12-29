@@ -93,11 +93,12 @@ export function freeSpot(s, what, cx, cy, { air = 1, far = 24, ok = null } = {})
 }
 /** The free place for a plot closest to this farm. */
 export function freePlot(s, b, w, h) {
-  const r = reachOf(b).r, taken = builtOn(s, true);
+  const { x: mx, y: my, r } = reachOf(b), taken = builtOn(s, true);
   let best = null;
   for (let y = Math.floor(b.y - r); y < b.y + r; y++) for (let x = Math.floor(b.x - r); x < b.x + r + 2; x++) {
     const d = Math.hypot(x + w / 2 - b.x - 2, y + h / 2 - b.y - 2);
-    if (best && d >= best.d) continue;
+    // Too far away, or further than the best one.
+    if ((best && d >= best.d) || Math.hypot(Math.max(Math.abs(x - mx), Math.abs(x + w - mx)), Math.max(Math.abs(y - my), Math.abs(y + h - my))) > r) continue;
     let free = true;
     for (let dy = -1; free && dy <= h; dy++) for (let dx = -1; free && dx <= w; dx++) if (taken(x + dx, y + dy)) free = false;
     if (free && plotFits(s, { x, y, w, h }, { farm: b.id }).ok) best = { x, y, w, h, d };

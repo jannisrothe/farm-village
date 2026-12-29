@@ -309,7 +309,7 @@ function stepsFrom(s, nav, from, shut = null) {
   const open = shut ? openGround(s, nav) : (nav.open ??= openGround(s, nav)), steps = new Int16Array(W * H).fill(-1);
   if (shut) for (let y = shut.y; y < shut.y + shut.h; y++) for (let x = shut.x; x < shut.x + shut.w; x++) if (cell(x, y) >= 0) open[cell(x, y)] = 0;
   if (key >= 0) { trail[0] = key; steps[key] = 0; }
-  for (let at = 0, end = key >= 0 ? 1 : 0; at < end; at++) { const i = trail[at]; for (const k of beside(i)) if (open[k] && steps[k] < 0) { steps[k] = steps[i] + 1; trail[end++] = k; } }
+  for (let at = 0, end = key >= 0 ? 1 : 0; at < end; at++) { const i = trail[at]; const x = i % W, n = steps[i] + 1; if (x && open[i - 1] && steps[i - 1] < 0) { steps[i - 1] = n; trail[end++] = i - 1; } if (x < W - 1 && open[i + 1] && steps[i + 1] < 0) { steps[i + 1] = n; trail[end++] = i + 1; } if (i >= W && open[i - W] && steps[i - W] < 0) { steps[i - W] = n; trail[end++] = i - W; } if (i + W < W * H && open[i + W] && steps[i + W] < 0) { steps[i + W] = n; trail[end++] = i + W; } }
   if (!shut) kept.set(key, steps);
   return steps;
 }

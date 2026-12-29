@@ -15,15 +15,17 @@ let turned = null, turnedSolid = null;
 const pic = (name) => (places[name].turned ? turned : atlas);
 /** Which pixels are painted, for precise clicks. */
 function painted(image) {
-  const c = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d', { willReadFrequently: true });
-  c.drawImage(image, 0, 0);
-  const d = c.getImageData(0, 0, image.width, image.height).data, out = new Uint8Array(image.width * image.height);
-  for (let i = 0; i < out.length; i++) out[i] = d[i * 4 + 3] > 0 ? 1 : 0;
+  // A strip at a time: the whole picture at once would need a hundred megabytes for a moment.
+  const wide = image.width, STRIP = 256, c = Object.assign(document.createElement('canvas'), { width: wide, height: STRIP }).getContext('2d', { willReadFrequently: true }), out = new Uint8Array(wide * image.height);
+  for (let y = 0; y < image.height; y += STRIP) {
+    const n = Math.min(STRIP, image.height - y); c.clearRect(0, 0, wide, STRIP); c.drawImage(image, 0, y, wide, n, 0, 0, wide, n);
+    const d = c.getImageData(0, 0, wide, n).data; for (let i = 0; i < wide * n; i++) out[y * wide + i] = d[i * 4 + 3] > 0 ? 1 : 0;
+  }
   return out;
 }
 async function loadTurned() {
-  const more = await (await fetch('assets/turned.json')).json(), image = new Image();
-  image.src = 'assets/turned.webp';
+  const more = await (await fetch('assets/turned.json?v=2')).json(), image = new Image();
+  image.src = 'assets/turned.webp?v=2';
   await image.decode();
   turnedSolid = painted(image); turned = image;
   for (const [name, at] of Object.entries(more)) places[name] = Object.assign(at, { turned: true });
@@ -32,9 +34,9 @@ async function loadTurned() {
 let asked = false;
 const needTurned = (s) => { if (asked || !s.villages.some((v) => v.buildings.some((b) => b.face))) return; asked = true; loadTurned().catch((e) => console.warn('No turned buildings', e)); };
 export async function loadArt() {
-  places = await (await fetch('assets/atlas.json')).json();
+  places = await (await fetch('assets/atlas.json?v=2')).json();
   const image = new Image();
-  image.src = 'assets/atlas.webp';
+  image.src = 'assets/atlas.webp?v=2';
   await image.decode();
   solid = painted(image); atlas = sheet(image);
 }
@@ -48,8 +50,18 @@ function sheet(image) {
   const x = (GLOW + 0.5) * SPOT, y = image.height + SPOT / 2, g = c.createRadialGradient(x, y, 0, x, y, SPOT / 2);
   g.addColorStop(0, 'rgb(255,190,90)'); g.addColorStop(0.25, 'rgba(240,150,60,.42)'); g.addColorStop(1, 'rgba(200,100,30,0)');
   c.fillStyle = g; c.fillRect(x - SPOT / 2, y - SPOT / 2, SPOT, SPOT);
+  // Seeds in the furrows, for every crop: waiting and sown, in four ways to lie.
+  Object.keys(SEED).forEach((crop, m) => { for (const plan of [0, 1]) for (let v = 0; v < 4; v++) {
+    const [left, top] = seedAt(m, plan, v), [a, b] = SEED[crop];
+    for (let n = 0; n < 12; n++) {
+      const u = left + ((n % 6) + 0.3 + chance(m, v, 100 + n) * 0.5) * (64 / 6), w = image.height + top + (Math.floor(n / 6) * 0.5 + 0.2 + chance(m, v, 120 + n) * 0.14) * 64;
+      c.fillStyle = '#4a2a12'; c.fillRect(u - 1, w + 1.6, 5.2, 2.8);
+      c.fillStyle = n % 3 ? a : b; c.fillRect(u, w, 3.6, plan ? 3.6 : 2);
+    }
+  } });
   return canvas;
 }
+const seedAt = (m, plan, v) => { const n = m * 8 + plan * 4 + v; return [3 * SPOT + (n % 52) * 64, Math.floor(n / 52) * 64]; };
 /** A picture of one drawing for buttons and cards. */
 export function icon(name, size) {
   const [x, y, w, h] = places[name], k = Math.min(size / w, size / h, 1);
@@ -199,12 +211,32 @@ function live(s, dt) {
 
 const bits = Array.from({ length: 46 }, (_, i) => ({ x: chance(i, 1), y: chance(i, 2), s: 0.5 + chance(i, 3), c: Math.floor(chance(i, 4) * 3) }));
 const SEED = { cucumber: ['#f4ecd0', '#d9cfa2'], potato: ['#c99a5c', '#e0b878'], cherry: ['#d9b48a', '#b98a5c'], pear: ['#5b3a22', '#8a5c36'], plum: ['#a8744c', '#c9966a'], radish: ['#e8b98a', '#c98a5a'], wheat: ['#f3d98a', '#d9ae4c'], bean: ['#e9f0c4', '#b9c98a'], leek: ['#5b4a3a', '#8a745c'], cabbage: ['#6b4a3a', '#9a6e54'], strawberry: ['#f0d08a', '#d9a94c'], flax: ['#a8713c', '#d09a5c'], pumpkin: ['#fbf0d0', '#e3cf9a'], grape: ['#7a5a7c', '#a888a0'], apple: ['#6b3d22', '#96603a'], mushroom: ['#efe6d2', '#cbbfa4'], blueberry: ['#6f7fb0', '#99a6cc'] };
+const SEEDS = Object.keys(SEED);
 // The parts of a boat's picture that carry it: side view, bow right.
 const SHIP = { right: 'side', left: 'side', down: 'down', up: 'up' };
 
+/** How much the drawing is made easier for this device: 0 not at all, 1 only as many pixels as the drawings have, 2 also without petals, smoke and glints, 3 half the pixels. */
+export const ease = { level: 0 };
+const EASE = 'farm-village-ease', gaps = [];
+let began = 0;
+// The next visit starts one step finer than the last one ended, in case it was only a busy moment.
+try { ease.level = Math.max(0, Math.min(3, (+localStorage.getItem(EASE) || 0) - 1)); } catch { /* starts at 0 */ }
+/** Called with the time since the last picture. Steps down when a second or two of pictures came too slowly. */
+export function pacing(ms) {
+  // Long gaps are a page in the background or a single hitch.
+  if (ms > 900 || document.hidden) { gaps.length = 0; return; }
+  // The first moments are spent on painting the ground.
+  if ((began += ms) < 1500) return;
+  gaps.push(ms);
+  const sum = gaps.reduce((a, b) => a + b, 0);
+  if (gaps.length < 8 || sum < 1500) return;
+  const mid = [...gaps].sort((a, b) => a - b)[gaps.length >> 1]; gaps.length = 0;
+  if (mid > 38 && ease.level < 3) { ease.level++; try { localStorage.setItem(EASE, ease.level); } catch { /* only for this visit */ } }
+}
+
 export function view(canvas) {
   const c = canvas.getContext('2d', { alpha: false });
-  let wide = 0, high = 0, dpr = 1, time = 0, hits = [], eve = 0, white = false;
+  let wide = 0, high = 0, dpr = 1, fine = 1, still = null, stillOf = '', time = 0, hits = [], eve = 0, white = false;
   const toScreen = (x, y) => [(x - camera.x) * camera.tile + wide / 2, (y - camera.y) * camera.tile + high / 2];
   const toTile = (sx, sy) => [(sx - wide / 2) / camera.tile + camera.x, (sy - high / 2) / camera.tile + camera.y];
   function keep() {
@@ -213,9 +245,17 @@ export function view(canvas) {
     camera.y = Math.max(my, Math.min(H - my, camera.y));
   }
   function size() {
-    dpr = Math.min(2, window.devicePixelRatio || 1);
+    dpr = fine = sharp();
     wide = canvas.clientWidth; high = canvas.clientHeight;
     canvas.width = Math.round(wide * dpr); canvas.height = Math.round(high * dpr);
+    // Every painted pixel becomes a whole number of screen pixels, or the browser smooths them.
+    const k = (window.devicePixelRatio || 1) / dpr; canvas.style.imageRendering = k > 1 && k % 1 === 0 ? 'pixelated' : '';
+    stillOf = '';
+  }
+  /** How many pixels are painted for one of the page. Devices that can't keep up paint only as many as the drawings have, then half. */
+  function sharp() {
+    const full = Math.min(2, window.devicePixelRatio || 1);
+    return !ease.level ? full : ease.level < 3 ? Math.min(full, Math.max(1, 64 / camera.want)) : Math.min(full, Math.max(0.5, 32 / camera.want));
   }
   size();
   new ResizeObserver(size).observe(canvas);
@@ -266,6 +306,8 @@ export function view(canvas) {
   /** ghost: what a tool would do. select: what is selected. hover: what the pointer is on. edit: a plot being changed. */
   function draw(s, dt, look, { ghost = null, select = null, hover = null, edit = null, layer = null, guide = null } = {}) {
     needTurned(s);
+    if (sharp() !== fine) size();
+    const calm = ease.level > 1;
     time += dt; hits = []; white = look === 'winter';
     if (!white && winter) { winter = null; snowed.clear(); }
     eve = Math.max(0, Math.min(1, eve + (s.evening ? dt : -dt) / 2.5));
@@ -274,25 +316,36 @@ export function view(canvas) {
     keep();
     live(s, dt);
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.imageSmoothingEnabled = (camera.tile * dpr) % 64 !== 0;
-    c.imageSmoothingQuality = 'high';
-    c.fillStyle = BACK[look]; c.fillRect(0, 0, wide, high);
+    c.imageSmoothingEnabled = Math.round(camera.tile * dpr * 100) % 6400 !== 0;
+    c.imageSmoothingQuality = calm ? 'low' : 'high';
     const [x0, y0] = toTile(0, 0), [x1, y1] = toTile(wide, high);
-    const fresh = { left: 2, version: changed() };
-    for (let by = Math.max(0, Math.floor(y0 / BLOCK)); by <= Math.min(H / BLOCK - 1, Math.floor(y1 / BLOCK)); by++) for (let bx = Math.max(0, Math.floor(x0 / BLOCK)); bx <= Math.min(W / BLOCK - 1, Math.floor(x1 / BLOCK)); bx++) {
-      const [sx, sy] = toScreen(bx * BLOCK, by * BLOCK), [ex, ey] = toScreen((bx + 1) * BLOCK, (by + 1) * BLOCK), l = Math.round(sx * dpr) / dpr, t = Math.round(sy * dpr) / dpr;
-      c.drawImage(block(s.ground, look, bx, by, fresh), l, t, Math.round(ex * dpr) / dpr - l, Math.round(ey * dpr) / dpr - t);
+    // The ground stays as it is until the camera moves or something is built, so it is kept as one picture.
+    const now = [camera.x, camera.y, camera.tile, look, changed()].join();
+    if (stillOf !== now) {
+      const fresh = { left: 2, version: changed() };
+      still ??= document.createElement('canvas').getContext('2d', { alpha: false });
+      const q = still, paint = still.canvas;
+      if (paint.width !== canvas.width || paint.height !== canvas.height) { paint.width = canvas.width; paint.height = canvas.height; }
+      q.setTransform(1, 0, 0, 1, 0, 0); q.imageSmoothingEnabled = c.imageSmoothingEnabled; q.imageSmoothingQuality = 'medium';
+      q.fillStyle = BACK[look]; q.fillRect(0, 0, paint.width, paint.height);
+      for (let by = Math.max(0, Math.floor(y0 / BLOCK)); by <= Math.min(H / BLOCK - 1, Math.floor(y1 / BLOCK)); by++) for (let bx = Math.max(0, Math.floor(x0 / BLOCK)); bx <= Math.min(W / BLOCK - 1, Math.floor(x1 / BLOCK)); bx++) {
+        const [sx, sy] = toScreen(bx * BLOCK, by * BLOCK), [ex, ey] = toScreen((bx + 1) * BLOCK, (by + 1) * BLOCK), l = Math.round(sx * dpr), t = Math.round(sy * dpr);
+        q.drawImage(block(s.ground, look, bx, by, fresh), l, t, Math.round(ex * dpr) - l, Math.round(ey * dpr) - t);
+      }
+      // Only two blocks are painted anew in each frame. Until none is left, it is put together again.
+      stillOf = fresh.left < 2 ? '' : now;
     }
+    c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(still.canvas, 0, 0); c.setTransform(dpr, 0, 0, dpr, 0, 0);
     const px = camera.tile / 32;
     // Glints drifting down the river.
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < (calm ? 0 : 90); i++) {
       const y = (chance(i, 40) * H + time * 0.45 * (0.7 + chance(i, 41) * 0.6)) % H, x = riverAt(y) + (chance(i, 42) - 0.5) * 3;
       if (Math.abs(y - ROAD_Y - 0.5) < 1.3) continue;
       const [sx, sy] = toScreen(x + 0.5, y); const long = 3 + Math.floor(chance(i, 43) * 5);
       c.fillStyle = `rgba(214,240,216,${0.35 + 0.35 * Math.sin(time * 2 + i)})`; c.fillRect(sx, sy, long * px, px); c.fillRect(sx + 2 * px, sy + px, (long - 2) * px, px);
     }
     // And a few on the quiet arm and the lake.
-    for (let i = 0; i < 130; i++) {
+    for (let i = 0; i < (calm ? 0 : 130); i++) {
       const u = (chance(i, 45) * 112 + time * 0.3) % 112, x = 48 + u, y = armAt(x) + (chance(i, 46) - 0.5) * (x > 102 && x < 134 ? 17 : 3);
       if (!onWater(Math.round(x), Math.round(y)) || !seen(s, Math.floor(x), Math.floor(y))) continue;
       const [sx, sy] = toScreen(x + 0.5, y + 0.5), long = 3 + Math.floor(chance(i, 47) * 6);
@@ -301,6 +354,8 @@ export function view(canvas) {
     const things = [];
     const near = s.villages.filter((n) => n === s || n.buildings.some((b) => b.x > x0 - 14 && b.x < x1 + 14 && b.y > y0 - 14 && b.y < y1 + 14));
     const put = (y, paint) => things.push([y, paint]);
+    // Whoever walks outside the screen is not drawn, with room for a cart.
+    const onScreen = (p) => p.x > x0 - 3 && p.x < x1 + 2 && p.y > y0 - 2 && p.y < y1 + 3;
     const same = (o, kind, ref) => o && o.kind === kind && o.ref === ref;
     const mark = (kind, ref) => (same(select, kind, ref) ? GOLD : same(hover, kind, ref) ? hover.colour ?? '#fff6d8' : null);
     for (const n of near) for (const p of n.plots) plot(n, p, put, px, ['road', 'trail', 'plot'].includes(ghost?.what) || same(select, 'plot', p.id));
@@ -377,9 +432,9 @@ export function view(canvas) {
       const to = outputsOf(b).sort((x, y) => (b.store?.[y]?.n ?? 0) - (b.store?.[x]?.n ?? 0))[0], pile = PILE[to];
       if (pile && b.built >= 1 && (b.store?.[to]?.n ?? 0) >= 3) put(b.y + sizeOf(b).h + 0.4, () => sprite(pile[0], b.x + sizeOf(b).w - 0.6, b.y + sizeOf(b).h + 0.62, { grow: pile[1] }));
     }
-    for (const p of n.people) if (!away(p) && !p.counter) put(p.y + (['chop', 'fell'].includes(p.task?.type) && !p.way.length ? 1.2 : 0.8), () => body(dressed(n, p), { hit: { kind: 'person', ref: p }, mark: mark('person', p) }));
+    for (const p of n.people) if (onScreen(p) && !away(p) && !p.counter) put(p.y + (['chop', 'fell'].includes(p.task?.type) && !p.way.length ? 1.2 : 0.8), () => body(dressed(n, p), { hit: { kind: 'person', ref: p }, mark: mark('person', p) }));
     }
-    for (const v of s.visitors) put(v.y + 0.8, () => { body(v, { hit: { kind: 'visitor', ref: v }, mark: mark('visitor', v) }); bubble(s, v); });
+    for (const v of s.visitors) if (onScreen(v)) put(v.y + 0.8, () => { body(v, { hit: { kind: 'visitor', ref: v }, mark: mark('visitor', v) }); bubble(s, v); });
     for (const a of wild) {
       const alpha = a.show;
       if (a.kind === 'butterfly') { if (look === 'spring' || look === 'summer') put(a.y + 1.4, () => sprite(`butterfly${Math.floor(time * 9 + a.x) % 2}`, a.x, a.y, { lift: 0.5 + 0.18 * Math.sin(time * 4 + a.y), flip: a.left, alpha })); continue; }
@@ -401,14 +456,14 @@ export function view(canvas) {
       const name = drawn(b), share = places[name].turned ? (b.face === 1 ? 1 - places[name][4] : places[name][4]) : null, at = CHIMNEY[front(b)] && (share === null ? CHIMNEY[name] : [share, 0.02]);
       if (!at || b.built < 1 || !lived(b) || (['bakery', 'marketinn', 'orchard', 'picklehouse', 'brickworks', 'oven', 'inn'].includes(b.type) && !n.people.some((p) => p.job === b.id && p.task?.type === 'make'))) continue;
       const [, , w, h] = places[name], { w: bw, h: tall } = sizeOf(b), bh = b.type === 'shop' ? 2 : tall;
-      for (let i = 0; i < 7; i++) {
+      for (let i = 0; i < (calm ? 0 : 7); i++) {
         const t = (time * 0.16 + i / 7 + b.id * 0.13) % 1, [sx, sy] = toScreen(b.x + bw / 2 + ((at[0] - 0.5) * w) / 64 + t * 0.7 + Math.sin(t * 7 + i) * 0.08, b.y + bh + 0.12 - ((1 - at[1]) * h) / 64 - t * 1.7);
         const q = (0.09 + t * 0.2) * camera.tile; spot(SMOKE, sx, sy, q, q, 0.55 * (1 - t));
       }
     }
     // Petals in spring, leaves in autumn, snow in winter.
     const tone = { autumn: ['#d8772c', '#e9ab3a', '#b44a26'], spring: ['#ffe3e6', '#fff6ee', '#f8c8d0'], winter: ['#ffffff', '#f2f7fa', '#ffffff'] }[look];
-    if (tone) for (const b of bits) { const x = ((b.x + time * 0.012 * b.s + Math.sin(time * b.s + b.y * 9) * 0.01) % 1) * wide, y = ((b.y + time * (white ? 0.05 : 0.02) * b.s) % 1) * high, q = (look === 'spring' ? 2 : 3) * Math.max(1, camera.tile / 64); c.fillStyle = tone[b.c]; c.fillRect(x, y, white ? q : q * (1 + Math.abs(Math.sin(time * 2 * b.s))), q); }
+    if (tone && !calm) for (const b of bits) { const x = ((b.x + time * 0.012 * b.s + Math.sin(time * b.s + b.y * 9) * 0.01) % 1) * wide, y = ((b.y + time * (white ? 0.05 : 0.02) * b.s) % 1) * high, q = (look === 'spring' ? 2 : 3) * Math.max(1, camera.tile / 64); c.fillStyle = tone[b.c]; c.fillRect(x, y, white ? q : q * (1 + Math.abs(Math.sin(time * 2 * b.s))), q); }
     mist(s, x0, y0, x1, y1);
     if (layer) for (const n of near) layers(n, layer);
     light(s, near);
@@ -524,14 +579,8 @@ export function view(canvas) {
       if (o.soil < 65) { c.fillStyle = `rgba(214,188,146,${Math.min(0.5, (65 - o.soil) / 90)})`; c.fillRect(sx, sy, t, t); }
       // Seeds lie in the furrows: bright while waiting, half covered once sown.
       if (o.plan || (o.crop && o.growth < 0.12)) {
-        const [a, b] = SEED[o.plan ?? o.crop];
-        c.globalAlpha = o.plan ? 1 : 0.6;
-        for (let n = 0; n < 12; n++) {
-          const u = sx + ((n % 6) + 0.3 + chance(x, y, 100 + n) * 0.5) * (t / 6), v = sy + (Math.floor(n / 6) * 0.5 + 0.2 + chance(x, y, 120 + n) * 0.14) * t;
-          c.fillStyle = '#4a2a12'; c.fillRect(u - px * 0.5, v + px * 0.8, 2.6 * px, 1.4 * px);
-          c.fillStyle = n % 3 ? a : b; c.fillRect(u, v, 1.8 * px, (o.plan ? 1.8 : 1) * px);
-        }
-        c.globalAlpha = 1;
+        const [left, top] = seedAt(SEEDS.indexOf(o.plan ?? o.crop), o.plan ? 1 : 0, Math.floor(chance(x, y, 100) * 4));
+        c.globalAlpha = o.plan ? 1 : 0.6; c.drawImage(white ? wintry() : atlas, left, atlas.height - SPOT + top, 64, 64, sx, sy, t, t); c.globalAlpha = 1;
       } else if (o.crop) put(y + 0.92, () => { const stage = o.ripe > 0 ? 3 : Math.min(2, Math.floor(o.growth * 3)); sprite(o.crop + stage, x + 0.5, y + (stage ? 1 : 0.88)); });
     });
     // The fence, with a gap where the gate is.
@@ -592,11 +641,17 @@ export function view(canvas) {
     const side = b.face % 2 ? (b.face === 1 ? -1 : 1) : 0;
     c.save(); c.translate(sx + side * 1.05 * camera.tile, sy - 0.56 * mh * k); if (side) c.scale(0.22, 1); c.rotate(was.at); c.drawImage(atlas, px, py, w, h, (-w * k) / 2, (-h * k) / 2, w * k, h * k); c.restore();
   }
+  const lacks = new WeakMap();
   /** Small signs above buildings that lack something, or homes that can be improved. */
   function signs(s) {
     for (const p of s.plots) { const what = troubleOf(p); if (what) { const [sx, sy] = toScreen(p.x + p.w / 2, p.y + p.h / 2 + Math.sin(time * 2.4 + p.id) * 0.06); tag(what === 'dry' ? 'icon_can' : 'eq_spade', sx, sy); } }
     for (const b of s.buildings) {
-      const up = riseOf(b.type), rise = up && s.stage >= up.stage && !b.work && canMoveUp(s, b).ok, name = rise ? 'eq_up' : problem(s, b)?.icon;
+      const [bx, by] = toScreen(b.x, b.y);
+      if (bx < -6 * camera.tile || by < -4 * camera.tile || bx > wide || by > high + 6 * camera.tile) continue;
+      // What a building lacks is looked up twice a second, not for every picture.
+      let known = lacks.get(b);
+      if (!known || time > known.till) { const up = riseOf(b.type); lacks.set(b, known = { till: time + 0.4 + (b.id % 8) * 0.03, name: up && s.stage >= up.stage && !b.work && canMoveUp(s, b).ok ? 'eq_up' : problem(s, b)?.icon }); }
+      const { name } = known;
       if (!name) continue;
       const [, , , h] = places[drawn(b)], [sx, sy] = toScreen(b.x + sizeOf(b).w / 2, b.y + (b.face % 2 ? 3.1 : 2.1) - (h / 64) * 1.02 - 0.3 + Math.sin(time * 2.4 + b.id) * 0.06);
       tag(name, sx, sy);

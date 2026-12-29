@@ -8,7 +8,7 @@ import { valleyMap, landAt, neighbourAt } from './atlas.js';
 import { ANIMALS, nature, scoreOf, closeTo, loversOf, LOVERS, LIVELY, BARE } from './nature.js';
 import { works, step } from './upgrades.js';
 import * as sound from './sound.js';
-import { loadArt, icon, view, camera, ZOOMS, lookOf } from './view.js';
+import { loadArt, icon, view, camera, ZOOMS, lookOf, pacing } from './view.js';
 
 const HOUR = 12.5; // real seconds per game hour at 1x: a day lasts 5 minutes
 // ?town opens a grown example with a save of its own, so the real game stays as it is.
@@ -1432,6 +1432,7 @@ $('#event').addEventListener('cancel', (e) => e.preventDefault());
 let last = performance.now(), nextPanel = 0, nextSave = 0;
 function frame(now) {
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
+  pacing(now - last);
   last = now;
   for (const k of keys) { const [dx, dy] = MOVES[k]; move(dx * dt * 760, dy * dt * 760); }
   if (glide) { if (drag || keys.size) glide = null; else { const [x, y] = glide, k = Math.min(1, dt * 4); camera.x += (x - camera.x) * k; camera.y += (y - camera.y) * k; v.keep(); if (hover && mouse) hover = v.toTile(...hoverAt).map(Math.floor); if (Math.hypot(x - camera.x, y - camera.y) < 0.1) glide = null; } }
