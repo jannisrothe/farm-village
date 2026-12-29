@@ -649,7 +649,7 @@ function card() {
     state([p]);
     if (g.wayRound(s, p) > g.DETOUR) note(`Farmers walk ${g.wayRound(s, p)} steps around things to get here. Move the field, its gate or what stands in between.`);
     const held = [...new Set(p.cells.filter((c) => c.ripe > 0 && vil.stays(s, c.crop, farm)).map((c) => c.crop))], waits = Math.floor(Math.max(0, ...p.cells.map((c) => (c.due === undefined ? 0 : s.hour - c.due))));
-    if (held.length) note(held.some((k) => vil.barnTakes(s, k)) ? `${g.nameOf(s, farm)} is full, so ${held.map(small).join(' and ')} wait in the field until carriers of the barn have fetched some.` : `Barn and farm have enough ${held.map(small).join(' and ')}, so they wait in the field. You can raise the limit under Stock, Limits for each crop.`);
+    if (held.length) note(held.some((k) => vil.barnTakes(s, k, true)) ? `${g.nameOf(s, farm)} is full, so ${held.map(small).join(' and ')} wait in the field until carriers of the barn have fetched some.` : `Barn and farm have enough ${held.map(small).join(' and ')}, so they wait in the field. You can raise the limit under Stock, Limits for each crop.`);
     if (waits >= 24) out.push(el('p', `Work here has been waiting for ${waits} hours. ${g.nameOf(s, farm)} needs ${g.farmersOf(s, farm).length ? 'more hands, better tools or fewer fields' : 'a farmer'}.`, { className: 'bad' }));
     const guards = g.guardsOf(s, p);
     rows.push(['Keep pests away', guards.length ? listed(guards.map((k) => ANIMALS[k].name.toLowerCase())) : 'nobody']);
@@ -806,15 +806,16 @@ function parts(list) {
 }
 /** What needs a look, and what lies idle. */
 function overview(out) {
-  const o = vil.idleIn(s), problems = o.bad.length + o.empty.length + o.resting.length;
+  const o = vil.idleIn(s), problems = o.stuck.length + o.bad.length + o.empty.length + o.resting.length;
   out.push(parts([['Tasks'], ['Needs a look', problems], ['Available']]));
   if (book.tab === 'Tasks') return tasksPage(out);
   const row = (art, title, text, end) => { const n = el('div', '', { className: 'row' }), t = el('div'); t.append(el('strong', title), el('p', text)); n.append(icon(art, 40), t, end); out.push(n); };
   const show = (b) => el('button', 'Show', { onclick: () => look(b) }), field = (p) => el('button', 'Show', { onclick: () => { choose(null, null); book = null; picked = { kind: 'plot', ref: p.id }; camera.x = p.x + p.w / 2; camera.y = p.y + p.h / 2; v.keep(); holding = false; pages(); card(); } });
   const hire = (b) => { const box = el('div', '', { className: 'pair' }); if (vil.canHire(s, b).ok) box.append(hireButton(b, () => { pages(); panels(); })); box.append(show(b)); return box; };
   const bare = o.farms.reduce((n, f) => n + f.bare, 0), left = o.farms.reduce((n, f) => n + Math.max(0, f.hands ? f.left : 0), 0), name = (b) => g.nameOf(s, b);
-  const facts = el('dl'); for (const [k, n] of book.tab === 'Needs a look' ? [['Fields in trouble', o.bad.length], ['Workplaces nobody runs', o.empty.length], ['Workplaces standing still', o.resting.length]] : [['People without work', o.people.length], ['Bare tiles', bare], ['Tiles farms could still take on', left]]) facts.append(el('dt', k), el('dd', n)); out.push(facts);
+  const facts = el('dl'); for (const [k, n] of book.tab === 'Needs a look' ? [['Full farms', o.stuck.length], ['Fields in trouble', o.bad.length], ['Workplaces nobody runs', o.empty.length], ['Workplaces standing still', o.resting.length]] : [['People without work', o.people.length], ['Bare tiles', bare], ['Tiles farms could still take on', left]]) facts.append(el('dt', k), el('dd', n)); out.push(facts);
   if (book.tab === 'Needs a look') {
+    if (o.stuck.length) { out.push(el('h3', 'Full farms')); for (const { b, ripe, why } of o.stuck) row('farm', name(b), `No room left, so ${count(ripe, 'ripe tile')} ${ripe === 1 ? 'waits' : 'wait'}. ${{ nobody: 'Nobody fetches the harvest: hire a carrier at the barn.', carts: 'Carriers can\'t keep up: another carrier or a better barn helps.', limit: 'The barn has as much of it as you allow, see Village, Goods.', barn: 'The barn is full too: sell more, improve the barn, or sow something else.' }[why]}`, show(b)); }
     if (o.bad.length) { out.push(el('h3', 'Fields in trouble')); for (const { p, what } of o.bad) row(what === 'dry' ? 'icon_can' : 'eq_spade', `Plot of ${name(g.farmOf(s, p))}, ${p.w} × ${p.h}`, what === 'dry' ? `Thirsty plants. ${thirst(g.farmOf(s, p))}` : `Worn soil. ${s.stage ? 'Sow beans or let it rest.' : 'Let it rest.'}`, field(p)); }
     if (o.empty.length) { out.push(el('h3', 'Nobody works here')); for (const b of o.empty) row(b.type, name(b), vil.canHire(s, b).ok ? 'Someone is free for it' : `${vil.canHire(s, b).why}`, hire(b)); }
     if (o.resting.length) { out.push(el('h3', 'Standing still')); for (const { b, why } of o.resting) row(b.type, name(b), IDLE[why] ?? 'Nothing to do right now', show(b)); }

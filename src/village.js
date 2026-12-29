@@ -120,12 +120,12 @@ const shareOf = (b, kinds) => Math.ceil(step(b).shelf / Math.max(1.4, kinds));
 const SHORT = 6;
 /**
  * Where something can go straight away, without a stop in the barn: first to a workshop about to stand still, then to the shop, then to a workshop that runs low. Null if the barn is the right place.
- * n: how much lies here. What families, builders or stoves still lack in the barn goes there first. shop: whether the farm shop counts, only carriers of the barn go there.
+ * n: how much lies here. What families, builders or stoves still lack in the barn goes there first. shop: whether the farm shop counts, only carriers of the barn go there. any: the barn has no room for it, so any workshop that can take some will do.
  */
-export function straight(s, good, from, n, shop = false) {
+export function straight(s, good, from, n, shop = false, any = false) {
   const free = (to) => Math.floor(n - Math.max(0, keptFrom(s, good, to) - inBarn(s, good)));
   const works = s.buildings.filter((b) => b !== from && b.built >= 1 && b.store && workersOf(s, b).length && makesOf(b)).map((to) => { const o = needOf(s, to)[good]; return o && { to, n: Math.min(o.left, free(to)), load: o.load, share: o.has / o.load }; })
-    .filter((o) => o && o.n >= o.load && o.n >= 1 && o.share < SHORT).sort((x, y) => x.share - y.share || Math.hypot(x.to.x - from.x, x.to.y - from.y) - Math.hypot(y.to.x - from.x, y.to.y - from.y))[0];
+    .filter((o) => o && o.n >= o.load && o.n >= 1 && (any || o.share < SHORT)).sort((x, y) => x.share - y.share || Math.hypot(x.to.x - from.x, x.to.y - from.y) - Math.hypot(y.to.x - from.x, y.to.y - from.y))[0];
   if ((works && (works.share < 2 || !shop)) || !shop || !onOffer(s, good)) return works ?? null;
   for (const to of s.buildings) if (to.type === 'shop' && to.built >= 1) {
     const kinds = sellable.filter((k) => onOffer(s, k) && (k === good || spare(s, k, to) >= 1)).length;
@@ -207,7 +207,7 @@ export function carry(s, p, b) {
       const next = waitsAt(s, to), good = next?.good, n = good ? to.store[good].n : 0;
       if (n < 1) continue;
       const full = sum(to.store) / step(to).keep, low = s.goods[good].n < 10 || (next.to && next.share < 2);
-      if (n >= loadOf(s, p, to) / 2 || low || full > 0.5) list.push({ to, worth: 40 + 50 * Math.min(1.2, full) + (low ? 25 : 0) - Math.hypot(to.x - b.x, to.y - b.y) / 3 });
+      if (n >= loadOf(s, p, to) / 2 || low || full > 0.5) list.push({ to, worth: 40 + 50 * Math.min(1.2, full) + (low ? 25 : 0) + (swamped(to) ? 10 : 0) - Math.hypot(to.x - b.x, to.y - b.y) / 3 });
       continue;
     }
     const m = makesOf(to), parts = mixOf(to).flatMap((o) => partsOf(o.m));
@@ -335,21 +335,23 @@ export function tripWay(s, p) {
   const b = byId(s, trip.leg === 'out' ? trip.to : trip.base);
   if (!send(s, p, { load: 'load', out: 'swap', back: 'bring' }[trip.leg], b)) { if (trip.leg === 'load') p.trip = null; p.idle = 'way'; }
 }
+/** Whether a farm has hardly any room left, so that its farmers are about to stop harvesting. */
+const swamped = (b) => sum(b.store ?? {}) >= step(b).keep * 0.8;
 /** What can be taken away from a farm, a workshop or a landing stage, and whether the barn has room for it. */
 function offers(s, b) {
-  if (BUILDINGS[b.type].fields) return Object.entries(b.store ?? {}).filter(([, o]) => o.n >= 1).map(([good, { n }]) => ({ good, n, fits: barnTakes(s, good) }));
+  if (BUILDINGS[b.type].fields) return Object.entries(b.store ?? {}).filter(([, o]) => o.n >= 1).map(([good, { n }]) => ({ good, n, fits: barnTakes(s, good, swamped(b)) }));
   if (b.landed) return Object.entries(b.landed).filter(([, o]) => o.n >= 1).map(([good, { n }]) => ({ good, n, fits: OUTSIDE.includes(good) || stored(s) < room(s) - 1 }));
   return outputsOf(b).map((good) => ({ good, n: have(s, b, good), fits: OUTSIDE.includes(good) || room(s) - stored(s) > 4 })).filter((o) => o.n >= 1);
 }
 /** What is taken from here next, whatever there is most of. to: a workshop or the shop, if it goes there straight away, otherwise it goes to the barn. */
 function nextLoad(s, p, b) {
   const shop = !p || byId(s, p.job)?.type === 'barn';
-  return offers(s, b).map((o) => { const next = straight(s, o.good, b, o.n, shop); return next ? { ...next, good: o.good } : o.fits ? { good: o.good, n: o.n } : null; }).filter(Boolean)
+  return offers(s, b).map((o) => { const next = straight(s, o.good, b, o.n, shop, !o.fits); return next ? { ...next, good: o.good } : o.fits ? { good: o.good, n: o.n } : null; }).filter(Boolean)
     // Work that waits comes first.
     .sort((x, y) => (y.share < 2) - (x.share < 2) || y.n - x.n)[0] ?? null;
 }
-/** What waits at a farm, as long as no other carrier is on the way there. */
-const waitsAt = (s, b) => (s.people.some((q) => q.trip?.to === b.id && q.trip.leg !== 'back') ? null : nextLoad(s, null, b));
+/** What waits at a farm, as long as no other carrier is on the way there. A farm with hardly any room left gets two at once. */
+const waitsAt = (s, b) => (s.people.filter((q) => q.trip?.to === b.id && q.trip.leg !== 'back').length >= (swamped(b) ? 2 : 1) ? null : nextLoad(s, null, b));
 /** So many stops a carrier makes before coming back to the barn, where the next round is chosen. */
 const STOPS = 4;
 /** What can be loaded in one building for another. to: where it goes instead, if there is a better place than the one asked for. */
@@ -418,12 +420,16 @@ export const SHARE = 0.25;
 export const mostOf = (s, crop) => Math.floor(room(s) * (s.most?.[crop] ?? SHARE));
 /** From here on the fields wait, so that there is always room for what the workshops make. */
 export const FILLED = 0.85;
+/** So full it gets when a farm has no room left either. The rest is for what the workshops make. */
+const BRIM = 0.94;
 /** Whether the barn is too full for more of this crop. The last corner is for what it has run low on. */
 const crammed = (s, crop, more = 0) => stored(s) + more >= room(s) * (s.goods[crop].n < mostOf(s, crop) / 4 ? 0.96 : FILLED);
 export const enough = (s, crop) => s.goods[crop].n + s.buildings.reduce((n, b) => n + (BUILDINGS[b.type].fields ? b.store?.[crop]?.n ?? 0 : 0), 0) >= mostOf(s, crop) || crammed(s, crop);
 /** Whether carriers bring more of this crop to the barn. Without a limit of your own only a barn that is half full has enough of something you can sell. */
-export function barnTakes(s, crop) {
+export function barnTakes(s, crop, full = false) {
   const carts = s.people.filter((p) => p.trip && p.cart?.n && CROPS[p.cart.good] && p.trip.leg === 'back'), n = (list) => list.reduce((m, p) => m + p.cart.n, 0);
+  // From a full farm it takes more, or the fields there would stand still although the barn has room. A limit you set yourself always counts.
+  if (full && s.most?.[crop] === undefined) return stored(s) + n(carts) < room(s) * BRIM && s.goods[crop].n + n(carts.filter((p) => p.cart.good === crop)) < room(s) / 2;
   if (crammed(s, crop, n(carts))) return false;
   return !((s.most?.[crop] !== undefined || !GOODS[crop].sell || stored(s) > room(s) / 2) && s.goods[crop].n + n(carts.filter((p) => p.cart.good === crop)) >= mostOf(s, crop));
 }
@@ -662,6 +668,16 @@ export function sownIn(s) {
   }
   return Object.values(all).sort((a, b) => b.tiles - a.tiles || b.waits - a.waits);
 }
+/** Farms with no room left while ripe plants wait, and why nobody empties them. */
+export function stuckFarms(s) {
+  return s.buildings.filter((b) => BUILDINGS[b.type].fields && b.built >= 1).map((b) => {
+    const ripe = s.plots.filter((p) => p.farm === b.id).flatMap((p) => p.cells).filter((c) => c.ripe > 0 && stays(s, c.crop, b)).length;
+    if (!ripe) return null;
+    const kinds = Object.keys(b.store).filter((k) => b.store[k].n >= 1), barns = s.buildings.filter((o) => o.type === 'barn' && o.built >= 1), hands = barns.reduce((n, o) => n + workersOf(s, o).length, 0);
+    const why = !hands ? 'nobody' : kinds.some((k) => barnTakes(s, k, true)) ? 'carts' : kinds.some((k) => s.most?.[k] !== undefined && s.goods[k].n >= mostOf(s, k)) ? 'limit' : 'barn';
+    return { b, ripe, why };
+  }).filter(Boolean);
+}
 /** Everything that needs a look or lies idle: people without work, workplaces nobody runs or where everybody waits, bare soil, and what farms could still take on. */
 export function idleIn(s) {
   const work = s.buildings.filter((b) => placesOf(s, b));
@@ -670,6 +686,7 @@ export function idleIn(s) {
     empty: work.filter((b) => !workersOf(s, b).length),
     resting: work.map((b) => ({ b, here: workersOf(s, b) })).filter(({ b, here }) => here.length && !BUILDINGS[b.type].fields && !['shop', 'yard'].includes(b.type) && here.every((p) => p.idle && !p.task && !p.trip && !p.way.length)).map(({ b, here }) => ({ b, why: here[0].idle })),
     farms: s.buildings.filter((b) => BUILDINGS[b.type].fields && b.built >= 1).map((b) => { const plots = s.plots.filter((p) => p.farm === b.id); return { b, hands: workersOf(s, b).length, bare: plots.reduce((n, p) => n + p.cells.filter(isBare).length, 0), left: freeTiles(s, b), why: plots.map((p) => whyBare(s, p)).find(Boolean) ?? null }; }),
+    stuck: stuckFarms(s),
     bad: s.plots.map((p) => ({ p, what: troubleOf(p) })).filter((o) => o.what),
   };
 }

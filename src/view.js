@@ -568,11 +568,11 @@ export function view(canvas) {
       tag(name, sx, sy, Math.max(13, camera.tile * 0.24));
     }
   }
-  function tag(name, sx, sy, r) {
+  function tag(name, sx, sy, r, size = 1.7, dx = 0) {
     c.fillStyle = '#4a2916'; c.fillRect(sx - r - 2, sy - r - 2, r * 2 + 4, r * 2 + 4); c.fillRect(sx - 4, sy + r, 8, 7);
     c.fillStyle = '#fdf6e6'; c.fillRect(sx - r, sy - r, r * 2, r * 2);
-    const [px, py, w, h] = places[name], k = (r * 1.7) / Math.max(w, h);
-    c.drawImage(atlas, px, py, w, h, sx - (w * k) / 2, sy - (h * k) / 2, w * k, h * k);
+    const [px, py, w, h] = places[name], k = (r * size) / Math.max(w, h);
+    c.drawImage(atlas, px, py, w, h, sx + dx - (w * k) / 2, sy - (h * k) / 2, w * k, h * k);
   }
 
   function bar(x, y, share) { const w = Math.max(36, camera.tile); c.fillStyle = '#4a2916'; c.fillRect(x - w / 2 - 2, y - 2, w + 4, 10); c.fillStyle = '#f1e1c0'; c.fillRect(x - w / 2, y, w, 6); c.fillStyle = '#7d9a3a'; c.fillRect(x - w / 2, y, w * share, 6); }
@@ -631,11 +631,16 @@ export function view(canvas) {
   }
   /** What a customer wants, while they are at the shop or leaving without it. */
   function bubble(v) {
-    const text = v.sad ? (v.why === 'dear' ? 'tag' : v.want ?? v.list?.[0]?.good) : ['buy', 'eat'].includes(v.phase) ? v.list?.[0]?.good : null;
+    const text = v.sad ? (v.why === 'dear' ? 'coin' : v.want ?? v.list?.[0]?.good) : ['buy', 'eat'].includes(v.phase) ? v.list?.[0]?.good : null;
     if (!text || (v.sad && v.way.length < v.from.length)) return;
     const [sx, sy] = toScreen(v.x + 0.5, v.y - 0.62), r = Math.max(15, camera.tile * 0.3);
-    tag(`icon_${text}`, sx, sy, r);
-    if (v.sad) { c.strokeStyle = RED; c.lineWidth = 4; c.beginPath(); c.moveTo(sx - r * 0.75, sy + r * 0.75); c.lineTo(sx + r * 0.75, sy - r * 0.75); c.stroke(); }
+    const dear = v.sad && v.why === 'dear';
+    tag(`icon_${text}`, sx, sy, r, dear ? 1.2 : 1.7, dear ? -r * 0.32 : 0);
+    // Too expensive: a coin with an arrow up. Not there: what they wanted, crossed out.
+    if (dear) {
+      const x = sx + r * 0.58, w = r * 0.34, path = () => { c.beginPath(); c.moveTo(x, sy - r * 0.85); c.lineTo(x + w, sy - r * 0.25); c.lineTo(x + w * 0.4, sy - r * 0.25); c.lineTo(x + w * 0.4, sy + r * 0.75); c.lineTo(x - w * 0.4, sy + r * 0.75); c.lineTo(x - w * 0.4, sy - r * 0.25); c.lineTo(x - w, sy - r * 0.25); c.closePath(); };
+      path(); c.lineJoin = 'round'; c.strokeStyle = '#fdf6e6'; c.lineWidth = r * 0.2; c.stroke(); c.fillStyle = RED; c.fill();
+    } else if (v.sad) { c.strokeStyle = RED; c.lineWidth = 4; c.beginPath(); c.moveTo(sx - r * 0.75, sy + r * 0.75); c.lineTo(sx + r * 0.75, sy - r * 0.75); c.stroke(); }
   }
 
   function ghosts({ tiles = [], what, face = 0, ok, sprite: name, box, trees, link = null }) {
