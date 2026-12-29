@@ -1129,8 +1129,9 @@ let away = null;
 let task = null;
 function goals() {
   const home = g.capital(s), box = $('#goal'), o = s.quiet || lead || s.hide?.tasks ? null : goalNow(home), show = typeof o?.show === 'function' ? o.show(s) : o?.show;
-  if (task && o !== task && !lead && isDone(home, task)) { say(`Task done: ${task.text}`); sound.play('done'); }
-  task = o;
+  // The message fills all panels again and comes back here, so the next task has to be noted first.
+  const before = task; task = o;
+  if (before && o !== before && !lead && isDone(home, before)) { say(`Task done: ${before.text}`); sound.play('done'); }
   box.hidden = !o || !!picked || !!book || away === o.id;
   for (const b of document.querySelectorAll('.hint')) b.classList.remove('hint');
   if (!o || away === o.id) return;
@@ -1436,8 +1437,10 @@ function ask() {
   const text = box.querySelector('p'); text.textContent = o.text(s);
   buttons.replaceChildren(...o.choices.map((c, n) => el('button', c.label, { disabled: !!c.can && !c.can(s), onclick: () => {
     text.textContent = g.decide(s, n); save();
-    buttons.replaceChildren(el('button', 'Go on', { onclick: () => { box.close(); pace(was || 1); } }));
+    buttons.replaceChildren(el('button', 'Go on', { onclick: () => box.close() }));
   } })));
+  // However it is closed, time goes on.
+  box.onclose = () => pace(was || 1);
   box.showModal();
 }
 $('#event').addEventListener('cancel', (e) => e.preventDefault());
@@ -1468,7 +1471,8 @@ function trouble(e) {
   const text = `${e?.message ?? e} ${(e?.stack ?? '').split('\n').filter((l) => l.includes('/src/')).slice(0, 4).map((l) => l.trim().replace(/https?:\S*\/src\//, '')).join(' < ')}`;
   if (told.has(text)) return;
   told.add(text); console.error(e); note(text);
-  if (told.size === 1) say('Something went wrong, but the game goes on. Menu, Save and load has a report you can copy.');
+  // Without say: it fills the panels at once, and the mistake may sit there.
+  if (told.size === 1) { said = 'Something went wrong, but the game goes on. Menu, Save and load has a report you can copy.'; until = performance.now() + 8000; }
 }
 addEventListener('error', (e) => { if (e.error) trouble(e.error); });
 addEventListener('unhandledrejection', (e) => trouble(e.reason));
