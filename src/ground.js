@@ -57,7 +57,9 @@ function bank(levels, size, px, py, x, y, snow) {
 }
 
 function paint(canvas, ground, look, bx, by) {
-  const c = canvas.getContext('2d'), size = BLOCK * T, image = c.createImageData(size, size), d = image.data;
+  const c = canvas.getContext('2d');
+  if (!c) return; // no memory left for pictures
+  const size = BLOCK * T, image = c.createImageData(size, size), d = image.data;
   const { grass, blade, tip, leaf, snow } = LOOKS[look];
   // Which kinds of ground lie in or around this block. Most blocks are grass only.
   const has = { water: false, road: false, field: false, trail: false };
@@ -137,18 +139,25 @@ function paint(canvas, ground, look, bx, by) {
   c.putImageData(image, 0, 0);
 }
 
-const blocks = new Map();
+// Blocks that were not on the screen for the longest time give their picture to new ones, so a tour of the whole valley takes no more memory than this.
+const blocks = new Map(), KEPT = 120;
+export const forget = () => blocks.clear();
 /** The painted block, fresh if the ground or the look changed. fresh: how many more may be painted in this frame. */
 export function block(ground, look, bx, by, fresh) {
   const key = by * 100 + bx;
   let b = blocks.get(key);
+  if (b) { b.fresh = fresh; blocks.delete(key); blocks.set(key, b); }
   if (b && b.look === look && b.version === fresh.version) return b.canvas;
   let mark = look;
   for (let y = by * BLOCK - 1; y <= (by + 1) * BLOCK; y++) for (let x = bx * BLOCK - 1; x <= (bx + 1) * BLOCK; x++) mark += ground[cell(x, y)] ?? 0;
   if (b && b.mark === mark) { b.version = fresh.version; b.look = look; return b.canvas; }
   if (b && fresh.left <= 0) return b.canvas;
   fresh.left--;
-  b ??= { canvas: Object.assign(document.createElement('canvas'), { width: BLOCK * T, height: BLOCK * T }) };
+  if (!b) {
+    const [[old, o] = []] = blocks.size >= KEPT ? blocks : [];
+    b = { canvas: o && o.fresh !== fresh ? o.canvas : Object.assign(document.createElement('canvas'), { width: BLOCK * T, height: BLOCK * T }), fresh };
+    if (o && o.fresh !== fresh) blocks.delete(old);
+  }
   paint(b.canvas, ground, look, bx, by);
   Object.assign(b, { mark, look, version: fresh.version });
   blocks.set(key, b);

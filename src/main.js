@@ -8,7 +8,7 @@ import { valleyMap, landAt, neighbourAt } from './atlas.js';
 import { ANIMALS, nature, scoreOf, closeTo, loversOf, LOVERS, LIVELY, BARE } from './nature.js';
 import { works, step } from './upgrades.js';
 import * as sound from './sound.js';
-import { loadArt, icon, view, camera, ZOOMS, lookOf, pacing } from './view.js';
+import { loadArt, icon, view, camera, ZOOMS, lookOf, pacing, ease } from './view.js';
 
 const HOUR = 12.5; // real seconds per game hour at 1x: a day lasts 5 minutes
 // ?town opens a grown example with a save of its own, so the real game stays as it is.
@@ -1378,7 +1378,8 @@ function keep(use = null) {
     row(el('button', 'Download game file', { onclick: () => { makeFile(); tell(last()); } }), el('button', 'Open game file', { onclick: () => pickFile.click() })), pickFile, note,
     el('p', 'In Brave, open Shields in the address bar and check that "Forget me when I close this site" is off. Private windows forget everything too.'),
     el('h3', 'Save code'), el('p', 'The same as a game file, as text to copy. Or paste one here.'), code,
-    row(el('button', 'Copy', { onclick: () => { code.value = g.toCode(s); code.select(); navigator.clipboard?.writeText(code.value).then(() => tell('Copied.'), () => {}); } }), el('button', 'Use this code', { onclick: () => read(code.value) }), el('button', 'Close', { onclick: close })));
+    row(el('button', 'Copy', { onclick: () => { code.value = g.toCode(s); code.select(); navigator.clipboard?.writeText(code.value).then(() => tell('Copied.'), () => {}); } }), el('button', 'Use this code', { onclick: () => read(code.value) }), el('button', 'Close', { onclick: close })),
+    ...(troubles.length ? [el('h3', 'Problem report'), el('p', 'Something went wrong on this device. This text says what, with your browser and screen size. Send it along when you report a problem.'), Object.assign(el('textarea', '', { value: reportText(), readOnly: true, ariaLabel: 'Problem report' }), { id: 'report' }), row(el('button', 'Copy the report', { onclick: () => { $('#report').select(); navigator.clipboard?.writeText(reportText()).then(() => tell('Report copied.'), () => {}); } }))] : []));
 }
 
 /** The village has reached a new stage. */
@@ -1389,7 +1390,8 @@ function grown(n) {
   list.append(...o.opens.map((t) => el('li', t)));
   box.querySelector('div').replaceChildren(el('p', o.manors ? `In ${o.manors} manors nothing is missing. This changes:` : `${o.homes} homes have people in them. This opens up:`), list, el('p', o.asks));
   const was = speed; pace(0); sound.play('feast');
-  box.onclose = () => { pace(was); choose(null, null); };
+  // Right after another window the time may still stand, and it has to go on.
+  box.onclose = () => { pace(was || 1); choose(null, null); };
   box.showModal();
 }
 
@@ -1442,14 +1444,43 @@ $('#event').addEventListener('cancel', (e) => e.preventDefault());
 
 // ---------- time ----------
 let last = performance.now(), nextPanel = 0, nextSave = 0;
+/** Drawing the next picture is always asked for first, so that one mistake can never stop the game. */
 function frame(now) {
+  requestAnimationFrame(frame);
+  // Standing still for seconds while the page is open goes into the report as well.
+  if (now - last > 2000 && now - last < 60000 && !rested) note(`Stood still for ${((now - last) / 1000).toFixed(1)} s`);
+  rested = document.hidden;
+  try { oneFrame(now); } catch (e) { trouble(e); }
+}
+let rested = true;
+document.addEventListener('visibilitychange', () => { rested = true; });
+// What went wrong on this device, newest last. It stays here until the player copies it.
+const TROUBLE = 'farm-village-errors';
+let troubles = [];
+try { troubles = JSON.parse(localStorage.getItem(TROUBLE)) ?? []; } catch { /* none kept */ }
+const told = new Set();
+function note(text) {
+  troubles = [...troubles, `${new Date().toISOString().slice(0, 16)} day ${Math.floor(s.hour / g.DAY)}: ${text}`].slice(-12);
+  try { localStorage.setItem(TROUBLE, JSON.stringify(troubles)); } catch { /* only for this visit */ }
+}
+/** Keeps a mistake for the report, each one once. */
+function trouble(e) {
+  const text = `${e?.message ?? e} ${(e?.stack ?? '').split('\n').filter((l) => l.includes('/src/')).slice(0, 4).map((l) => l.trim().replace(/https?:\S*\/src\//, '')).join(' < ')}`;
+  if (told.has(text)) return;
+  told.add(text); console.error(e); note(text);
+  if (told.size === 1) say('Something went wrong, but the game goes on. Menu, Save and load has a report you can copy.');
+}
+addEventListener('error', (e) => { if (e.error) trouble(e.error); });
+addEventListener('unhandledrejection', (e) => trouble(e.reason));
+const reportText = () => [navigator.userAgent, `${innerWidth} x ${innerHeight}, ${devicePixelRatio} pixels, drawing step ${ease.level}`, ...troubles].join('\n');
+function oneFrame(now) {
   const dt = Math.max(0, Math.min(0.1, (now - last) / 1000));
   pacing(now - last);
   last = now;
   for (const k of keys) { const [dx, dy] = MOVES[k]; move(dx * dt * 760, dy * dt * 760); }
   if (glide) { if (drag || keys.size) glide = null; else { const [x, y] = glide, k = Math.min(1, dt * 4); camera.x += (x - camera.x) * k; camera.y += (y - camera.y) * k; v.keep(); if (hover && mouse) hover = v.toTile(...hoverAt).map(Math.floor); if (Math.hypot(x - camera.x, y - camera.y) < 0.1) glide = null; } }
   let hours = (dt * speed) / HOUR;
-  while (hours > 0) { g.tick(s, Math.min(0.05, hours)); hours -= 0.05; }
+  try { while (hours > 0) { g.tick(s, Math.min(0.05, hours)); hours -= 0.05; } } catch (e) { trouble(e); }
   here();
   for (const n of g.news.splice(0)) { if (['stage', 'found', 'wonder'].includes(n.kind) && $('#grown').open) { g.news.push(n); break; } if (n.kind === 'stage') grown(n.stage); else if (n.kind === 'found') found(n); else if (n.kind === 'wonder') finished(n); else if (n.kind === 'done') { tell(n.text); sound.play('done'); } else if (n.x !== undefined) { if (float(n.x, n.y, n.text, n.kind)) sound.play(n.kind === 'coin' ? 'coin' : n.kind === 'wood' ? 'wood' : 'pop'); } }
   if (s.event && !$('#event').open && !$('#grown').open) ask();
@@ -1463,14 +1494,13 @@ function frame(now) {
   const q = edit ? { tiles: [], text: edit.text, bad: !edit.ok } : drag?.pan || drag?.pinch || drag?.grip ? null : gate ? { tiles: [{ x: gate.edge[0] + gate.edge[2], y: gate.edge[1] + gate.edge[3], ok: gate.can.ok }], text: gate.can.ok ? 'Gate here' : gate.can.why, bad: !gate.can.ok } : quote();
   if (!tool && !drag) canvas.style.cursor = over ? 'pointer' : mouse && grip(at) ? 'move' : 'grab';
   sound.around(s, camera, speed, lookOf(s), dt);
-  v.draw(s, dt, lookOf(s), { ghost: q, select: picked, hover: over, edit, layer, guide: lead && !lead.start ? { ring: lead.ring?.(s), spots: lead.spots?.(s), box: lead.waits?.(s) ? null : lead.box?.(s), spot: lead.spot && !lead.spots ? { what: lead.tool, x: lead.spot(s)[0], y: lead.spot(s)[1] } : null } : null });
+  try { v.draw(s, dt, lookOf(s), { ghost: q, select: picked, hover: over, edit, layer, guide: lead && !lead.start ? { ring: lead.ring?.(s), spots: lead.spots?.(s), box: lead.waits?.(s) ? null : lead.box?.(s), spot: lead.spot && !lead.spots ? { what: lead.tool, x: lead.spot(s)[0], y: lead.spot(s)[1] } : null } : null }); } catch (e) { trouble(e); }
   arrow();
   $('#loading')?.remove();
   $('#cost').hidden = !q;
   if (q) { put('#cost', q.warn ? `${q.text}. ${q.warn}` : q.text); $('#cost').classList.toggle('bad', !!q.bad); $('#cost').classList.toggle('warn', !!q.warn); $('#cost').style.left = `${Math.max(0, Math.min(hoverAt[0], innerWidth - $('#cost').offsetWidth - 24))}px`; $('#cost').style.top = `${Math.max(60, hoverAt[1])}px`; }
   if (now > nextPanel) { panels(); nextPanel = now + 250; }
   if (now > nextSave) { if (nextSave) save(); nextSave = now + 10000; }
-  requestAnimationFrame(frame);
 }
 addEventListener('pagehide', save);
 $('#stock').onclick = (e) => {

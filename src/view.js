@@ -5,7 +5,7 @@ import { PROJECTS } from './projects.js';
 import { problem, charm, canMoveUp } from './village.js';
 import { nature } from './nature.js';
 import { works } from './upgrades.js';
-import { block, BLOCK } from './ground.js';
+import { block, forget as repaint, BLOCK } from './ground.js';
 
 export const ZOOMS = [24, 32, 48, 64, 96];
 export const camera = { x: 28, y: 24.6, tile: 64, want: 64 };
@@ -40,6 +40,14 @@ export async function loadArt() {
   await image.decode();
   solid = painted(image); atlas = sheet(image);
 }
+/** A device short of memory can throw its pictures away. Then all of them are made again. */
+async function revive() {
+  asked = false; turned = null; winter = null;
+  for (const kept of [shapes, posts, covers, snowed]) kept.clear();
+  repaint();
+  await loadArt();
+  for (const c of document.querySelectorAll('canvas[data-icon]')) pictured(c, c.dataset.icon, c.width / 2);
+}
 // Shadows, smoke and lamplight are round spots on the same sheet as all other drawings. Freshly drawn shapes, or a picture of their own,
 // made the graphics chip start over for every one of them, and a village has hundreds.
 const SPOT = 256, SHADOW = 0, SMOKE = 1, GLOW = 2;
@@ -64,11 +72,14 @@ function sheet(image) {
 const seedAt = (m, plan, v) => { const n = m * 8 + plan * 4 + v; return [3 * SPOT + (n % 52) * 64, Math.floor(n / 52) * 64]; };
 /** A picture of one drawing for buttons and cards. */
 export function icon(name, size) {
-  const [x, y, w, h] = places[name], k = Math.min(size / w, size / h, 1);
   const canvas = Object.assign(document.createElement('canvas'), { width: size * 2, height: size * 2 });
-  canvas.style.width = canvas.style.height = `${size}px`;
-  canvas.getContext('2d').drawImage(atlas, x, y, w, h, size - w * k, size - h * k, w * k * 2, h * k * 2);
+  canvas.style.width = canvas.style.height = `${size}px`; canvas.dataset.icon = name;
+  pictured(canvas, name, size);
   return canvas;
+}
+function pictured(canvas, name, size) {
+  const [x, y, w, h] = places[name], k = Math.min(size / w, size / h, 1);
+  canvas.getContext('2d')?.drawImage(atlas, x, y, w, h, size - w * k, size - h * k, w * k * 2, h * k * 2);
 }
 // The outline of a drawing in one colour, kept for the next time.
 const shapes = new Map();
@@ -133,7 +144,13 @@ function snow(name) {
 let winter = null;
 const snowed = new Set();
 function wintry(name) {
-  if (!winter) { winter = Object.assign(document.createElement('canvas'), { width: atlas.width, height: atlas.height }); winter.getContext('2d').drawImage(atlas, 0, 0); }
+  if (!winter) {
+    const copy = Object.assign(document.createElement('canvas'), { width: atlas.width, height: atlas.height }), c = copy.getContext('2d');
+    // A device without room for a second sheet has a winter without snow on the roofs.
+    if (c) c.drawImage(atlas, 0, 0);
+    winter = c ? copy : atlas;
+  }
+  if (winter === atlas) return atlas;
   if (name && !snowed.has(name)) { snowed.add(name); winter.getContext('2d').drawImage(snow(name), places[name][0], places[name][1]); covers.delete(name); }
   return winter;
 }
@@ -259,6 +276,7 @@ export function view(canvas) {
   }
   size();
   new ResizeObserver(size).observe(canvas);
+  canvas.addEventListener('contextrestored', () => revive().then(() => { fog = null; stillOf = ''; still = null; }));
 
   /** x, y: the point on the ground in tiles. ax: which share of the drawing stands there. mark: colour of an outline. hit: what a click on it means. */
   function sprite(name, x, y, { ax = 0.5, flip = false, alpha = 1, part = null, grow = 1, lift = 0, mark = null, hit = null, cold = false } = {}) {
@@ -307,6 +325,8 @@ export function view(canvas) {
   function draw(s, dt, look, { ghost = null, select = null, hover = null, edit = null, layer = null, guide = null } = {}) {
     needTurned(s);
     if (sharp() !== fine) size();
+    // Nothing to draw on, for example while a window is folded away.
+    if (!canvas.width || !canvas.height) return;
     const calm = ease.level > 1;
     time += dt; hits = []; white = look === 'winter';
     if (!white && winter) { winter = null; snowed.clear(); }
