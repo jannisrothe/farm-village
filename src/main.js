@@ -424,6 +424,12 @@ const listed = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and
 const NEXT = ['first', 'second', 'third', 'fourth'];
 /** The limit of a workshop that goes on as long as the barn has room. */
 const NEVER = 1e6;
+/** The green button that every workplace has. after: what is drawn anew. */
+function hireButton(b, after) {
+  const n = vil.workersOf(s, b).length, hire = el('button', '', { className: 'hire', onclick: () => { const r = vil.hire(s, b); sound.play(r.ok ? 'hire' : 'no'); say(r.ok ? `${r.p.name} works as a ${g.BUILDINGS[b.type].trade.toLowerCase()} now.` : `${r.why}.`); holding = false; after(); save(); } });
+  hire.append(icon('icon_hire', 26), n ? `Hire a ${NEXT[n]} person` : 'Hire someone');
+  return hire;
+}
 /** What someone works as. */
 const tradeOf = (p, at) => (p.lead ? 'Foreman' : g.BUILDINGS[at.type].trade);
 function card() {
@@ -443,8 +449,8 @@ function card() {
     if (text) note(text);
     const NUM = ['', 'one', 'two', 'three', 'four'];
     if (here.length >= places) note(places === 1 ? 'The only place is taken.' : `${cap(NUM[places])} people work here. That is the most${places < Math.max(...(works(b.type)?.steps ?? []).map((o) => o.jobs ?? 0)) ? ' for now, an upgrade makes room for more' : ''}.`); else {
-    const can = vil.canHire(s, b), free = g.unhired(s).length, hire = el('button', '', { className: 'hire', disabled: !can.ok, onclick: () => { const r = vil.hire(s, b); sound.play(r.ok ? 'hire' : 'no'); say(!r.ok ? r.why : `${r.p.name} works as a ${trade.toLowerCase()} now.`); holding = false; card(); panels(); save(); } });
-    hire.append(icon('icon_hire', 26), here.length ? `Hire a ${NEXT[here.length]} person` : 'Hire someone'); if (can.ok) out.push(hire);
+    const can = vil.canHire(s, b), free = g.unhired(s).length;
+    if (can.ok) out.push(hireButton(b, () => { card(); panels(); }));
     note(!can.ok ? here.length ? `One person is enough. ${can.why}.` : `${can.why}.` : `${here.length ? `${here.length} of ${places} people work here. ${g.BUILDINGS[b.type].skill > 1 && g.makesOf(b) ? 'Anyone can help, and gets more done.' : 'Another one gets more done.'}` : places === 1 ? 'It takes one person.' : 'One person is enough to run it.'} ${count(free, 'person', 'people')} without work.`);
     }
     for (const p of here) { const row = el('div', '', { className: 'job' }); const who = el('span', `${p.name} ${s.buildings.find((o) => o.id === p.home)?.family ?? ''}`); who.append(el('small', p.trek ? 'In another village' : DOING[p.task?.type] ?? IDLE[p.idle] ?? (p.way.length ? 'On the way' : 'Free right now'))); row.append(who, el('button', 'Let go', { onclick: () => { vil.assign(s, p, null); holding = false; card(); save(); } })); out.push(row); }
@@ -786,7 +792,7 @@ function pages() {
       row.append(icon(BEAST[k], 44), text, el('span', `${n} of ${a.max}`, { className: 'count' }));
       out.push(row);
     }
-    out.push(el('button', 'Plant something', { onclick: () => choose('grove', 'decor') }), el('button', 'Something for animals', { onclick: () => { tabs.decor = 'For animals'; choose(null, 'decor'); } }));
+    out.push(el('button', 'Plant something', { onclick: () => choose('grove', 'decor') }));
   }
   if (!lead?.see) lock(out, lead?.hire === 'shop' ? '.hire' : null);
   fill(box, out);
@@ -804,7 +810,7 @@ function overview(out) {
   out.push(parts([['Needs a look', problems], ['Available']]));
   const row = (art, title, text, end) => { const n = el('div', '', { className: 'row' }), t = el('div'); t.append(el('strong', title), el('p', text)); n.append(icon(art, 40), t, end); out.push(n); };
   const show = (b) => el('button', 'Show', { onclick: () => look(b) }), field = (p) => el('button', 'Show', { onclick: () => { choose(null, null); book = null; picked = { kind: 'plot', ref: p.id }; camera.x = p.x + p.w / 2; camera.y = p.y + p.h / 2; v.keep(); holding = false; pages(); card(); } });
-  const hire = (b) => { const box = el('div', '', { className: 'pair' }); if (vil.canHire(s, b).ok) box.append(el('button', 'Hire someone', { onclick: () => { const r = vil.hire(s, b); say(r.ok ? 'Hired.' : `${r.why}.`); holding = false; pages(); save(); } })); box.append(show(b)); return box; };
+  const hire = (b) => { const box = el('div', '', { className: 'pair' }); if (vil.canHire(s, b).ok) box.append(hireButton(b, () => { pages(); panels(); })); box.append(show(b)); return box; };
   const bare = o.farms.reduce((n, f) => n + f.bare, 0), left = o.farms.reduce((n, f) => n + Math.max(0, f.hands ? f.left : 0), 0), name = (b) => g.nameOf(s, b);
   const facts = el('dl'); for (const [k, n] of book.tab === 'Needs a look' ? [['Fields in trouble', o.bad.length], ['Workplaces nobody runs', o.empty.length], ['Workplaces standing still', o.resting.length]] : [['People without work', o.people.length], ['Bare tiles', bare], ['Tiles farms could still take on', left]]) facts.append(el('dt', k), el('dd', n)); out.push(facts);
   if (book.tab === 'Needs a look') {
@@ -880,8 +886,7 @@ function shopPage(out, s) {
   for (const p of here) { const line = el('div', '', { className: 'job' }), who = el('span', `${p.name} ${s.buildings.find((o) => o.id === p.home)?.family ?? ''}`); who.append(el('small', p.counter ? 'Sells here' : 'On the way')); line.append(who, el('button', 'Let go', { onclick: again(() => vil.assign(s, p, null)) })); out.push(line); }
   if (here.length < places) {
     if (!here.length) out.push(el('p', 'Nobody sells here yet, so customers leave without buying.', { className: 'bad' }));
-    const hire = el('button', '', { className: 'hire', disabled: !can.ok, onclick: again(() => { const r = vil.hire(s, b); sound.play(r.ok ? 'hire' : 'no'); say(r.ok ? `${r.p.name} works as a seller now.` : r.why); }) });
-    hire.append(icon('icon_hire', 26), here.length ? `Hire a ${NEXT[here.length]} seller` : 'Hire a seller'); if (can.ok) out.push(hire);
+    if (can.ok) out.push(hireButton(b, () => { pages(); panels(); }));
     if (!can.ok) out.push(el('p', `${can.why}.`));
   }
   /** A list of price rules. k: for this good, or for everything. */
@@ -1074,7 +1079,7 @@ function neighboursPage(out, s, again) {
   if (!b) { const site = s.buildings.find((q) => q.type === 'tradepost'); out.push(el('p', site ? 'The builders are still at work on the merchant house.' : 'Build a merchant house to send a trader there.')); if (!site) out.push(el('button', 'Build one', { onclick: () => choose('tradepost', 'homes') })); }
   const plan = b && g.planOf(b, id), used = (list) => Object.values(list).reduce((n, q) => n + (q.n ?? q), 0);
   if (b) {
-    if (!vil.workersOf(s, b).length) { const hire = vil.canHire(s, b), h = el('button', 'Hire a trader', { disabled: !hire.ok, onclick: again(() => { const r = vil.hire(s, b); say(r.ok ? `${r.p.name} works as a trader now.` : r.why); }) }); out.push(el('p', 'Nobody works at the merchant house yet.', { className: 'bad' }), h); if (!hire.ok) out.push(el('p', `${hire.why}.`)); }
+    if (!vil.workersOf(s, b).length) { const hire = vil.canHire(s, b); out.push(el('p', 'Nobody works at the merchant house yet.', { className: 'bad' })); if (hire.ok) out.push(hireButton(b, () => { pages(); panels(); })); if (!hire.ok) out.push(el('p', `${hire.why}.`)); }
     if (gone) out.push(el('p', tripNow(gone)));
   }
   /** A number with a button on each side. */

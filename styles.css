@@ -43,7 +43,7 @@ header .panel { padding: 7px 14px; display: flex; gap: 14px; align-items: center
 #book .row { display: grid; grid-template-columns: 48px 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 2px solid var(--line); }
 #book .limit { display: grid; grid-template-columns: 1fr 1fr; justify-items: center; font-weight: 700; } #book .limit span { grid-column: 1 / -1; } #book .row .limit button { min-width: 62px; padding: 6px 8px; }
 #book .row p { color: var(--muted); font-size: 14px; } #book .row p b { color: var(--ink); }
-#book .row button { min-width: 116px; margin: 3px; display: grid; justify-items: center; align-content: center; } #book .row button small { font: 500 12.5px Figtree, sans-serif; }
+#book .row button { min-width: 116px; margin: 3px; display: grid; justify-items: center; align-content: center; } #book .row button small { font: 500 12.5px Figtree, sans-serif; } #book .row .hire { display: flex; justify-content: center; } #book .row .pair:has(.hire) { display: grid; }
 #book button:disabled { cursor: default; background: var(--soft); color: var(--muted); }
 #book .steps { display: inline-flex; gap: 4px; margin-left: 8px; } #book .steps i { width: 10px; height: 10px; background: var(--soft); box-shadow: inset 0 0 0 2px var(--line); } #book .steps i.on { background: var(--green); box-shadow: none; }
 #book .row .meter { margin: 5px 0 3px; } #book .count { font: 700 20px Sora, sans-serif; min-width: 40px; text-align: right; white-space: nowrap; } #book .none canvas { opacity: .4; }
@@ -92,7 +92,7 @@ dialog::backdrop { background: rgba(40, 24, 8, .5); }
 #menu { position: fixed; right: 150px; top: 78px; display: grid; gap: 3px; background: var(--dark); z-index: 3; } #menu button { box-shadow: none; display: flex; align-items: center; gap: 8px; min-width: 190px; min-height: 44px; text-align: left; } #menu > div:not(.bar) { display: none; }
 #menu button:has([aria-pressed=true]) { background: var(--honey); }
 .hire { display: flex; align-items: center; gap: 8px; }
-#card .hire { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 6px 3px; background: var(--green); color: #fff; } #card .hire:hover { background: #48652f; } #card .hire:disabled { background: var(--soft); color: var(--muted); cursor: default; }
+:is(#card, #book) .hire { display: flex; justify-content: center; align-items: center; gap: 8px; margin: 6px 3px; background: var(--green); color: #fff; } :is(#card, #book) .hire:hover { background: #48652f; } :is(#card, #book) .hire:disabled { background: var(--soft); color: var(--muted); cursor: default; }
 .panel .job span small { display: block; font-weight: 500; }
 .panel .job b { min-width: 42px; text-align: center; align-self: center; } .panel .job.off span, .panel .job.off b { color: var(--muted); } #book .row .room { color: var(--green); font-weight: 700; }
 #goal strong { cursor: pointer; }
@@ -107,7 +107,7 @@ dialog::backdrop { background: rgba(40, 24, 8, .5); }
   #side { top: 112px; right: 10px; gap: 9px; } #side button { min-height: 44px; padding: 6px; justify-content: center; } #side b, #side [data-do=in], #side [data-do=out] { display: none; }
   #menu { right: 66px; top: 112px; } #menu > div:not(.bar) { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; } #menu > div:not(.bar) button { min-width: 0; justify-content: center; font-size: 18px; }
   #card { top: 112px; left: 10px; width: 226px; max-height: calc(100vh - 340px); }
-  #book { top: 100px; max-height: calc(100vh - 200px); z-index: 2; } #book .row { grid-template-columns: 48px 1fr auto; gap: 8px; } #book .row button { min-width: 84px; } #book .row.price { grid-template-columns: 48px 1fr; } #book .row.price > div:last-child { grid-column: 1 / -1; }
+  #book { top: 100px; max-height: calc(100vh - 200px); z-index: 2; } #book .row { grid-template-columns: 48px 1fr auto; gap: 8px; } #book .row button { min-width: 84px; } #book .row .hire canvas { display: none; } #book .row.price { grid-template-columns: 48px 1fr; } #book .row.price > div:last-child { grid-column: 1 / -1; }
   #goal { bottom: 106px; left: 10px; width: calc(100vw - 236px); padding: 8px 10px; font-size: 13px; } #goal strong { line-height: 1.25; } .open #goal { display: none; } #tip { bottom: 180px; font-size: 14px; width: max-content; }
   .open #tip { bottom: calc(166px + var(--up)); }
   nav { padding: 0 8px; } #groups { gap: 2px; } #groups button { padding: 6px 2px; min-width: 0; width: calc((100vw - 28px) / 6); max-width: 84px; font-size: 11.5px; }
