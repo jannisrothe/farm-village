@@ -712,7 +712,12 @@ export function view(canvas) {
       if (t.raw && !other) { fresh.old = false; block(s.ground, look, t.bx, t.by, fresh); if (!fresh.old) t.raw = 'here'; fresh.old = false; }
       if (!other && from < t.due && t.version === fresh.version && t.raw !== 'here') continue;
       const now = standing(s, look, t.bx, t.by);
-      if (other || t.raw === 'here' || now.sig !== t.sig) bake(t, s, look, now, fresh, calm);
+      if (other || t.raw === 'here' || now.sig !== t.sig) {
+        // Without ground to put things on, the old picture stays until the ground is there.
+        const ready = block(s.ground, look, t.bx, t.by, fresh); fresh.old = false;
+        if (!ready) { t.raw = true; continue; }
+        bake(t, s, look, now, fresh, calm);
+      }
       t.due = from + 150; t.version = fresh.version;
     }
     c.imageSmoothingEnabled = camera.tile !== camera.want;

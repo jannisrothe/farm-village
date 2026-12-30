@@ -4,7 +4,7 @@ import * as vil from './village.js';
 import { shortOf, AHEAD } from './needs.js';
 import { goalNow, taskList, isDone, later as putOff, again as takeUp } from './goals.js';
 import { guideNow, endGuide, wrongSpot, EXPLAIN, topicOf, SIGHT, PAGES, pageDue, knows, show as seenIt } from './guide.js';
-import { W, cell, paved, TREES, MARKS, placeAt, regionAt } from './map.js';
+import { W, BRIDGE, cell, paved, TREES, MARKS, placeAt, regionAt } from './map.js';
 import { valleyMap, landAt, neighbourAt } from './atlas.js';
 import { ANIMALS, nature, scoreOf, closeTo, loversOf, LOVERS, LIVELY, BARE } from './nature.js';
 import { works, step } from './upgrades.js';
@@ -169,8 +169,10 @@ const offField = (box) => (lead?.id === 'plot' && box.x !== lead.box(s).x ? 'Hol
 /** Before the first sale: a warning when too little is left for the buildings that are still missing. */
 const thin = (coins, what = null) => { const n = lead ? null : g.stillNeeds(s, what); return n && coins > 0 && s.coins >= coins && s.coins - coins < n.coins ? `Leaves too little for the ${listed(n.names)}` : null; };
 const middle = ([x, y]) => (tool === 'greatbridge' ? [Math.abs(g.bridgeX(y - 1) + 4 - x) < 9 ? g.bridgeX(y - 1) : x - 4, y - 1] : g.BUILDINGS[tool] ? [x - Math.floor(g.shapeOf(tool).w / 2), y - g.shapeOf(tool).h + 1] : [x, y]);
-/** Everything a drawn area would clear. Buildings only go with a single click on them. */
-const clearable = (tiles) => tiles.filter(([x, y]) => { const i = cell(x, y), c = g.spotAt(s, x, y); return (s.plants[i] && s.chop[i] === undefined) || c?.crop || c?.plan || paved(s.ground[i]); });
+/** Whether only a street or path can be cleared here, no plant on it. */
+const bareStreet = ([x, y]) => { const i = cell(x, y); return paved(s.ground[i]) && s.ground[i] !== BRIDGE && !s.plants[i]; };
+/** Everything a drawn area would clear. Buildings only go with a single click on them. Streets only go when the drawing starts on one, and then nothing else does, so that felling trees never takes a street along. */
+const clearable = (tiles, from = tiles[0]) => (bareStreet(from) ? tiles.filter(bareStreet) : tiles.filter(([x, y]) => { const i = cell(x, y), c = g.spotAt(s, x, y); return (s.plants[i] && s.chop[i] === undefined) || c?.crop || c?.plan; }));
 /** How carts get to a building, in words. */
 const wayTo = (s, b) => {
   if (b.type === 'barn') return paved(s.ground[cell(...g.doorOf(b))]) ? 'paved up to the door' : 'not paved up to the door';
@@ -209,7 +211,8 @@ function quote() {
   }
   if (tool === 'clear') {
     if (tiles.length === 1) return over ? { tiles: [], text: over.text } : { tiles: [{ x: hover[0], y: hover[1], ok: clearable(tiles).length > 0 }], text: clearable(tiles).length ? 'Clear this' : 'Nothing to clear here', bad: !clearable(tiles).length };
-    const list = clearable(tiles), trees = list.filter(([x, y]) => TREES.includes(s.plants[cell(x, y)])).length, rest = list.length - trees;
+    const list = clearable(tiles, from), trees = list.filter(([x, y]) => TREES.includes(s.plants[cell(x, y)])).length, rest = list.length - trees;
+    if (bareStreet(from)) return { box: boxOf(from, hover), ok: false, tiles: [], text: `Remove ${count(list.length, 'street square')}`, bad: true };
     return { box: boxOf(from, hover), ok: false, tiles: [], text: [trees && `Fell ${count(trees, 'tree')}`, rest && `clear ${count(rest, 'thing')}`].filter(Boolean).join(', ') || 'Nothing to clear here', bad: true };
   }
   const b = g.BUILDINGS[tool] ? g.costOf(s, tool) : null, price = g.costOf(s, tool).coins;
@@ -251,7 +254,7 @@ function use() {
   } else if (tool === 'clear') {
     if (tiles.length === 1) clearOne();
     else {
-      const list = clearable(tiles), trees = list.filter(([x, y]) => TREES.includes(s.plants[cell(x, y)])).length;
+      const list = clearable(tiles, drag.from), trees = list.filter(([x, y]) => TREES.includes(s.plants[cell(x, y)])).length;
       for (const [x, y] of list) g.clear(s, x, y);
       say(trees ? `${count(trees, 'tree')} marked. ${fellers().length ? `${crew()} will fell them one by one.` : noCrew().replace(' it ', ' them ')}` : list.length ? 'Cleared.' : 'Nothing to clear there.');
     }
