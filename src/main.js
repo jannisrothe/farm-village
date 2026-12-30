@@ -5,7 +5,7 @@ import { shortOf, AHEAD } from './needs.js';
 import { goalNow, taskList, isDone, later as putOff, again as takeUp } from './goals.js';
 import { guideNow, endGuide, wrongSpot, EXPLAIN, topicOf, SIGHT, PAGES, pageDue, knows, show as seenIt } from './guide.js';
 import { W, BRIDGE, cell, paved, TREES, MARKS, placeAt, regionAt } from './map.js';
-import { valleyMap, landAt, neighbourAt } from './atlas.js';
+import { valleyMap } from './atlas.js';
 import { ANIMALS, nature, scoreOf, closeTo, loversOf, LOVERS, LIVELY, BARE } from './nature.js';
 import { works, step } from './upgrades.js';
 import * as sound from './sound.js';
@@ -1043,14 +1043,16 @@ function valleyPage(out) {
   const button = (text, can, run) => { const b = el('button', text, { disabled: !can.ok, onclick: again(run) }); if (!can.ok) b.append(el('small', can.why)); return b; };
   const visit = (x, y) => el('button', 'Go there', { onclick: () => { choose(null, null); book = null; camera.x = x; camera.y = y; v.keep(); holding = false; pages(); } });
   if (book.tab === 'Map') {
-    const map = valleyMap(s, lookOf(s), camera, book.land);
-    map.onclick = (e) => { const r = map.getBoundingClientRect(), to = neighbourAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); if (to) { book.tab = 'Neighbours'; book.at = to; holding = false; pages(); return; } const land = landAt(((e.clientX - r.left) / r.width), ((e.clientY - r.top) / r.height)); if (land.id === 'home' || s.seen[land.id]) { choose(null, null); book = null; camera.x = land.x; camera.y = land.y; v.keep(); } else book.land = land.id; holding = false; pages(); };
-    out.push(map, el('p', 'Click a land you know to go there. What lies under the mist has to be explored first. The signs at the edge lead to other villages, where a trader can buy and sell.'));
+    const map = valleyMap(s, lookOf(s), camera, book.land, {
+      go: (land) => { if (land.id === 'home' || s.seen[land.id]) { choose(null, null); book = null; camera.x = land.x; camera.y = land.y; v.keep(); } else book.land = land.id; holding = false; pages(); },
+      visit: (id) => { book.tab = 'Neighbours'; book.at = id; holding = false; pages(); },
+    });
+    out.push(map, el('p', 'Click a place to go there. Light brown land has to be explored first. The blue signs above lead to other villages, where a trader can buy and sell.'));
     for (const id of Object.keys(g.LANDS).sort((a, b) => (b === book.land) - (a === book.land))) {
       const l = g.LANDS[id], known = s.seen[id], gone = g.explorers(s).find((p) => p.trek.land === id);
       if (known) { row('icon_map', l.name, l.site ? (s.villages.some((n) => n.place === id) ? `${s.villages.find((n) => n.place === id).title} stands here.` : 'Explored. A village could stand here.') : 'Explored.', visit(...l.at)); continue; }
       if (gone) { row('icon_boots', l.name, `${gone.name} is on the way and comes back in about ${Math.max(1, Math.round(gone.trek.back - s.hour))} hours.`, el('span', `${Math.round((s.hour - gone.trek.from) / (gone.trek.back - gone.trek.from) * 100)}%`, { className: 'count' })); continue; }
-      row('icon_compass', l.name, `Still under the mist. Takes ${l.days === 1 ? 'a day' : `${l.days} days`} and ${l.food} food.`, button('Explore', g.canExplore(s, id), () => { const r = g.explore(s, id); say(r.ok ? `${r.who.name} packs food and sets off.` : r.why); }));
+      row('icon_compass', l.name, `Not explored yet. Takes ${l.days === 1 ? 'a day' : `${l.days} days`} and ${l.food} food.`, button('Explore', g.canExplore(s, id), () => { const r = g.explore(s, id); say(r.ok ? `${r.who.name} packs food and sets off.` : r.why); }));
     }
   } else if (book.tab === 'Neighbours') neighboursPage(out, g.capital(s), again);
   else if (book.tab === 'Villages') {

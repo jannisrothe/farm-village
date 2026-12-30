@@ -79,7 +79,7 @@ export const PAGES = {
   menu: { title: 'Menu', at: '#b-menu', when: (s) => s.hour > 24, call: 'The game saves by itself in this browser. Under Menu, Save and load, you can also keep a copy as a file. Layers colours the land by soil, water, moods or surroundings.' },
   decor: { title: 'Decorate', at: '#groups [data-id=decor]', when: (s) => s.stage > 0, call: 'Flowers, trees and benches make families happier, and wild animals like them too.' },
   wildlife: { title: 'Wildlife', at: '#b-wildlife', when: (s) => s.stage > 0 && s.hour > 72, call: 'Wild animals come by themselves when they like a place. This page shows which ones live here.', text: 'Trees, flowers, nest boxes and ponds raise the score. Felling woods and building over flowers lowers it. A high score brings more customers and happier families, and robins and hedgehogs keep pests off the fields.' },
-  valley: { title: 'The valley', at: '#b-valley', when: (s) => s.stage > 2, call: 'There is more land beyond the mist, and neighbours to trade with.', text: 'The map shows all lands. Send someone to explore them, found new villages, and write your trader a list for the neighbours.' },
+  valley: { title: 'The valley', at: '#b-valley', when: (s) => s.stage > 2, call: 'There is more land to explore, and neighbours to trade with.', text: 'The map shows all lands. Send someone to explore them, found new villages, and write your trader a list for the neighbours.' },
 };
 /** The next part of the screen worth showing, or null. */
 export const pageDue = (s) => (s.guide || s.quiet ? null : Object.keys(PAGES).find((k) => !knows(s, k) && PAGES[k].when(s)) ?? null);

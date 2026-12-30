@@ -186,6 +186,13 @@ const front = (b) => (b.type === 'shop' ? ['shop', 'shop2', 'market'][b.level ??
 const facing = (name, face) => { const side = face ? `${name}${face === 2 ? '_back' : '_side'}` : name; return places[side] ? side : name; };
 const drawn = (b) => facing(front(b), b.face);
 
+/** Drawings for the map of the valley, always from the front. x, y: where they stand. */
+export const small = {
+  tree: (kind, look) => [`${kind}_${look}`, kind].find((name) => places[name]),
+  house: (b) => (b.built >= 1 ? front(b) : 'site'),
+  draw(c, name, x, y, k, white) { const at = places[name]; if (!at) return; const [u, v, w, h] = at; c.drawImage(white ? wintry(name) : atlas, u, v, w, h, x - (w * k) / 2, y - h * k, w * k, h * k); },
+};
+
 // ---------- wild animals: the rules say how many live here, the screen lets them roam ----------
 const SPEED = { rabbit: 2.4, deer: 1.3, butterfly: 1.2, robin: 5, squirrel: 3, hedgehog: 0.5, fox: 1.7, duck: 0.35 };
 const REST = { rabbit: 6, deer: 9, butterfly: 1, robin: 6, squirrel: 5, hedgehog: 4, fox: 7, duck: 4 };
