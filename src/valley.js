@@ -158,10 +158,15 @@ const target = (to, good) => (GOODS[good].far ? 24 : to.place === 'home' ? 160 :
 const rank = (s, to, good) => wanted(s, to, good) / target(to, good) + (GOODS[good]?.price ?? 0) / 100;
 /** The other end of every boat route from this village, with the goods that go there. */
 const ends = (s) => (s.place === 'home' ? s.villages.slice(1).map((v) => [v, v.route.in]) : [[capital(s), s.route.out]]).filter(([to]) => dockOf(to));
+/** What the other villages still want from here. */
+export function asked(s) {
+  const need = {};
+  if (dockOf(s)) for (const [to, list] of ends(s)) for (const k of Object.keys(list)) if (list[k]) need[k] = (need[k] ?? 0) + wanted(s, to, k);
+  return need;
+}
 /** What a landing stage wants from the barn. */
 export function shipments(s, dock) {
-  const left = Math.floor(step(dock).shelf - sum(dock.store)), need = {};
-  for (const [to, list] of ends(s)) for (const k of Object.keys(list)) if (list[k]) need[k] = (need[k] ?? 0) + wanted(s, to, k);
+  const left = Math.floor(step(dock).shelf - sum(dock.store)), need = asked(s);
   const carried = (k) => s.people.reduce((n, p) => n + (p.trip?.to === dock.id && p.cart?.good === k ? p.cart.n : 0), 0);
   const goods = Object.entries(need).map(([good, n]) => ({ good, n: Math.floor(Math.min(left, n - (dock.store[good]?.n ?? 0) - carried(good), spare(s, good, dock))) })).filter((o) => o.n >= 1).sort((a, b) => b.n * (GOODS[b.good]?.price ?? 2) - a.n * (GOODS[a.good]?.price ?? 2));
   return { room: Math.max(0, left), goods };

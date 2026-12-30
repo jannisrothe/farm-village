@@ -1,6 +1,7 @@
 // Pointer, keys, panels and time.
 import * as g from './rules.js';
 import * as vil from './village.js';
+import { shortOf, AHEAD } from './needs.js';
 import { goalNow, taskList, isDone, later as putOff, again as takeUp } from './goals.js';
 import { guideNow, endGuide, wrongSpot, EXPLAIN, topicOf, SIGHT, PAGES, pageDue, knows, show as seenIt } from './guide.js';
 import { W, cell, paved, TREES, MARKS, placeAt, regionAt } from './map.js';
@@ -470,10 +471,15 @@ function card() {
   /** Which crop the foreman orders again. */
   const again = (text, now, can, set) => {
     const label = el('label', text), pick = el('select');
-    pick.append(...(now === 'mixed' ? [el('option', 'Different crops', { value: 'mixed' })] : []), el('option', 'The same again', { value: 'same' }), el('option', 'Best for the season', { value: 'auto' }), el('option', 'No, I decide', { value: '' }), ...Object.keys(g.CROPS).filter((k) => k === now || (g.open(s, k) && can(k))).map((k) => el('option', g.CROPS[k].name, { value: k })));
+    pick.append(...(now === 'mixed' ? [el('option', 'Different crops', { value: 'mixed' })] : []), el('option', 'The same again', { value: 'same' }), el('option', 'Best for the season', { value: 'auto' }), el('option', 'What is needed', { value: 'need' }), el('option', 'No, I decide', { value: '' }), ...Object.keys(g.CROPS).filter((k) => k === now || (g.open(s, k) && can(k))).map((k) => el('option', g.CROPS[k].name, { value: k })));
     for (const o of pick.options) if (o.value === now) o.setAttribute('selected', '');
     pick.onchange = () => { if (pick.value !== 'mixed') set(pick.value || null); holding = false; card(); save(); };
     label.append(pick); out.push(label);
+  };
+  /** What the foreman goes by when plots grow what is needed. */
+  const shortage = (plots) => {
+    const list = shortOf(s, plots).slice(0, 4).map((o) => `${small(o.crop)} (${Math.floor(o.has)} of ${Math.ceil(o.need)})`);
+    note(`The foreman sows what families, workshops, customers and orders use up in ${AHEAD} days, and stops when there is twice as much. ${list.length ? `Too little so far: ${list.join(', ')}.` : 'There is enough of everything that grows here.'}`);
   };
   /** Water, soil and what they do to the harvest, for some plots. */
   const state = (plots) => {
@@ -610,6 +616,7 @@ function card() {
         if (vil.foremanOf(s, b.id)) {
           const own = s.plots.filter((p) => p.farm === b.id), orders = new Set(own.map((p) => vil.orderOf(p) ?? ''));
           again('Sow again', orders.size > 1 ? 'mixed' : [...orders][0] ?? vil.orderOf(b) ?? '', (k) => own.some((p) => vil.growsOn(p, k)), (k) => { const n = vil.orderFarm(s, b, k); if (own.length) say(`${k ? 'Order given' : 'Order taken back'} for ${n} of ${count(own.length, 'plot')}.`); });
+          const needs = own.filter((p) => vil.orderOf(p) === 'need'); if (needs.length) shortage(needs);
           const why = own.map((p) => vil.whyBare(s, p)).find(Boolean); if (why) note(why);
         }
         staff(b, 'Farmers from here only work the plots of this farm. The names on the map show which plot belongs to which farm. Click a plot to give it to another one.');
@@ -667,6 +674,7 @@ function card() {
     table();
     if (vil.foremanOf(s, p.farm)) {
       again('Sow again', vil.orderOf(p) ?? '', (k) => vil.growsOn(p, k), (k) => { p.again = k; });
+      if (vil.orderOf(p) === 'need') shortage([p]);
       const why = vil.whyBare(s, p); if (why) note(why);
     }
     const sorts = bare ? Object.keys(g.CROPS).filter((k) => g.open(s, k) && p.cells.some((_, i) => g.takes(k, p.x + (i % p.w), p.y + Math.floor(i / p.w)))) : [];

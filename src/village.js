@@ -4,6 +4,7 @@ import { cartOf, step } from './upgrades.js';
 import { CROPS, STAGES, GOODS, OUTSIDE, BUILDINGS, NEEDS, EXTRAS, PRETTY, LODGE_REACH, ABROAD, PINCH, FINER, makesOf, mixOf, outputsOf, partsOf, addsOf, riseOf } from './data.js';
 import { knows } from './town.js';
 import { is, shipments } from './valley.js';
+import { needed } from './needs.js';
 import { wild, closeTo, BARE } from './nature.js';
 import { lay as pile, ageOf } from './fresh.js';
 import { toSell, traderWork, cartRoom } from './trade.js';
@@ -454,7 +455,7 @@ export function bestCrop(s, p, purse = s.coins, always = false) {
   const worth = (k) => (asked.has(k) && s.goods[k].n < 40 ? 30 : 0) + CROPS[k].price * 4 - s.goods[k].n - (coming[k] ?? 0) + (CROPS[k].best === season ? 25 : 0) + (soil < 60 ? CROPS[k].soil * 8 : 0);
   return Object.keys(CROPS).filter((k) => open(s, k) && (always || !enough(s, k)) && CROPS[k].seed <= purse && growsOn(p, k) && !tooCold(s, p, k) && (k !== 'flax' || (ready(s, 'weaver').length && s.goods.flax.n < 60)) && (k !== 'wheat' || (ready(s, 'handmill').length + ready(s, 'mill').length && s.goods.wheat.n < 90))).sort((a, b) => worth(b) - worth(a))[0] ?? null;
 }
-/** The order for a plot: a crop, 'auto', 'same' for what you sowed there last, or null for none. A foreman sows the same again unless told otherwise. */
+/** The order for a plot: a crop, 'auto' for the best of the season, 'need' for what the village is short of, 'same' for what you sowed there last, or null for none. A foreman sows the same again unless told otherwise. */
 export const orderOf = (p) => (p.again === undefined ? 'same' : p.again);
 const isBare = (c) => !c.crop && !c.plan;
 /** What is sown next on this tile of a plot with an order, or null while it has to wait. An order counts even when the barn is full. */
@@ -463,6 +464,7 @@ export function nextCrop(s, p, c = p.cells.find(isBare)) {
   if (!order) return null;
   if (CROPS[order]) return fits(order) ? order : null;
   if (order === 'same' && fits(c?.own)) return c.own;
+  if (order === 'need') return needed(s, p)?.crop ?? null;
   // Tiles next to fresh seeds get the same crop.
   const fresh = p.cells.find((o) => o.plan || (o.crop && !o.ripe && o.growth < 0.5)), here = fresh && (fresh.plan ?? fresh.crop);
   return fits(here) ? here : bestCrop(s, p) ?? bestCrop(s, p, s.coins, true);
@@ -477,6 +479,7 @@ export function whyBare(s, p) {
   if (!foremanOf(s, p.farm)) return s.stage < LEAD ? null : 'This farm has no foreman, so nothing is sown again.';
   if (s.coins < SEED_MONEY) return `The foreman waits until you have ${SEED_MONEY} coins for seeds.`;
   if (CROPS[p.again] && !growsOn(p, p.again)) return `${CROPS[p.again].name} don't grow here.`;
+  if (p.again === 'need' && !needed(s, p) && Object.keys(CROPS).some((k) => open(s, k) && growsOn(p, k) && !tooCold(s, p, k))) return 'There is plenty of everything that grows here, so the soil rests until something is needed.';
   if (!nextCrop(s, p)) return 'Too cold for it now. The foreman waits until it grows again.';
   return null;
 }
@@ -487,12 +490,18 @@ export function orderFarm(s, b, again) {
   for (const p of list) p.again = again;
   return list.length;
 }
+// Plots that rest because there is plenty, until when. Looked at again every hour.
+const rests = new WeakMap();
 /** On farms with a foreman, seeds are ordered the moment a tile is harvested. */
 export function planOrders(s) {
   for (const p of s.plots) {
-    if (!foremanOf(s, p.farm) || !dueFor(s, p)) continue;
+    const need = orderOf(p) === 'need';
+    if (!foremanOf(s, p.farm) || (need && s.hour < rests.get(p))) continue;
+    if (!dueFor(s, p)) { if (need && p.cells.some(isBare)) rests.set(p, s.hour + 1); continue; }
     let coins = 0;
-    p.cells.forEach((c, i) => { if (isBare(c)) coins += sow(s, nextCrop(s, p, c), [[p.x + (i % p.w), p.y + Math.floor(i / p.w)]], true).coins; });
+    // As many tiles as it takes, then the next crop that is missing.
+    if (need) for (let next; p.cells.some(isBare) && (next = needed(s, p)); ) { const paid = sow(s, next.crop, plotTiles(p).filter(([x, y], i) => isBare(p.cells[i]) && takes(next.crop, x, y)).slice(0, next.tiles), true).coins; if (!paid) break; coins += paid; }
+    else p.cells.forEach((c, i) => { if (isBare(c)) coins += sow(s, nextCrop(s, p, c), [[p.x + (i % p.w), p.y + Math.floor(i / p.w)]], true).coins; });
     if (coins) tell(p.x + p.w / 2, p.y, `−${coins}`, 'coin');
   }
 }
