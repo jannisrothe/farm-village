@@ -180,7 +180,7 @@ const HANDS = { sow: 0.34, water: 0.36, dig: 0.42, hammer0: 0.5, hammer1: 0.36, 
 const GOLD = '#ffe9a0', RED = '#e2452c';
 const BACK = { spring: '#4f6420', summer: '#47621f', autumn: '#6d5c22', winter: '#c9d4da' };
 export const lookOf = (s, forced) => forced ?? seasonOf(s).id;
-const front = (b) => (b.type === 'shop' ? ['shop', 'shop2', 'market'][b.level ?? 0] : ['barn', 'well', 'dock', 'farm'].includes(b.type) && b.level ? `${b.type}2` : b.type);
+const front = (b) => (b.type === 'shop' ? ['shop', 'shop2', 'market'][Math.min(2, b.level ?? 0)] : ['barn', 'well', 'dock', 'farm'].includes(b.type) && b.level ? `${b.type}2` : b.type);
 
 /** The drawing for the side that shows. Left is the right side mirrored. */
 const facing = (name, face) => { const side = face ? `${name}${face === 2 ? '_back' : '_side'}` : name; return places[side] ? side : name; };

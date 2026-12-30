@@ -23,7 +23,7 @@ const onOffer = (s, good) => (GOODS[good].meal ? inns(s).map((b) => b.table?.[go
 export const sellers = (s) => workersOf(capital(s), shopOf(s));
 /** Share of the usual price people still pay. It falls when much of one thing was sold lately, and recovers by itself. */
 export const demand = (s, good) => 1 - 0.5 * Math.min(1, s.glut?.[good] ?? 0);
-const sold = (s, good, n) => { s.glut ??= {}; s.glut[good] = Math.min(1.2, (s.glut[good] ?? 0) + (n * Math.sqrt(GOODS[good].price)) / (320 + 200 * s.stage)); };
+const sold = (s, good, n) => { s.glut ??= {}; s.glut[good] = Math.min(1.2, (s.glut[good] ?? 0) + (n * Math.sqrt(GOODS[good].price)) / ((320 + 200 * s.stage) * (step(shopOf(s)).market ?? 1))); };
 /** What customers think is a fair price right now. */
 export const usual = (s, good, q = (onOffer(s, good)?.n >= 1 ? onOffer(s, good) : capital(s).goods[good]).q) => GOODS[good].price * (GOODS[good].meal ? MEAL : 1) * worth(q) * demand(s, good) * seasonOf(s).pay * (knows(s, 'scales') ? 1.1 : 1) * (s.wish?.good === good && s.hour < s.wish.until ? 1.6 : 1);
 const LOWEST = 0.1;
@@ -44,8 +44,13 @@ export function setPrice(s, good, coins) { delete s.asks?.[good]; s.prices[good]
 /** How many of ten customers would pay your price. */
 export const buyers = (s, good) => Math.round(10 * Math.max(0, Math.min(1, (MOST - priceOf(s, good) / usual(s, good)) / (MOST - LEAST))));
 
-/** Hours between two customers. A good name, a bigger shop and a lively valley bring more. */
-export const between = (s) => (1.55 - s.name / 140) / ((1 + 0.45 * (shopOf(s).level ?? 0) + 0.004 * wild(s).score + 0.12 * s.stage + 0.12 * wonders(s) + (s.wonders?.greatbridge ? 0.12 : 0) + 0.03 * all(s, (v) => contentHomes(v, 2)) + 0.05 * all(s, (v) => contentHomes(v, 3)) + 0.08 * all(s, (v) => contentHomes(v, 4))) * seasonOf(s).come * (knows(s, 'fame') ? 1.25 : 1) * (during(s, 'crowd') ? 2 : 1) * (s.villages.some((v) => tended(v, 'bath').length) ? 1.25 : 1));
+/** Goods on sale at a fixed price that few people pay by now, because the usual price has fallen since. */
+export const stale = (s) => sellable.filter((k) => s.prices[k] !== undefined && !s.hold[k] && (GOODS[k].meal ? served(s, k) : shopOf(s).store[k]?.n ?? 0) >= 1 && buyers(s, k) <= 5);
+
+/** Hours between two customers at the farm shop. The last levels of the shop bring more to the counter only. */
+export const between = (s) => pace(s) / (step(shopOf(s)).draw ?? 1);
+/** Hours between two people on the way here. A good name, a bigger shop and a lively valley bring more. */
+const pace = (s) => (1.55 - s.name / 140) / ((1 + 0.45 * (shopOf(s).level ?? 0) + 0.004 * wild(s).score + 0.12 * s.stage + 0.12 * wonders(s) + (s.wonders?.greatbridge ? 0.12 : 0) + 0.03 * all(s, (v) => contentHomes(v, 2)) + 0.05 * all(s, (v) => contentHomes(v, 3)) + 0.08 * all(s, (v) => contentHomes(v, 4))) * seasonOf(s).come * (knows(s, 'fame') ? 1.25 : 1) * (during(s, 'crowd') ? 2 : 1) * (s.villages.some((v) => tended(v, 'bath').length) ? 1.25 : 1));
 
 /** Someone comes to the shop or an inn. They stand side by side. */
 export function visit(s, who, more, to = shopOf(s)) {
@@ -96,17 +101,19 @@ function dine(s, v, dt) {
   earn(s, { x: v.x, y: v.y - 1 }, v.pays, 'Inn'); s.served++;
   leave();
 }
-/** Whoever is hungry goes to an inn where someone works and a meal is ready. */
+/** Every inn where someone works and a meal is ready has guests of its own. A market inn brings more of them. */
 function hungry(s, dt, day) {
   // Nobody sets out for a bowl that someone on the way will eat.
   const promised = (b, k) => s.visitors.reduce((n, v) => n + (v.inn === b.id && v.phase === 'come' && v.list[0].good === k ? v.list[0].n : 0), 0);
-  const list = inns(s).filter((b) => workersOf(capital(s), b).length).flatMap((b) => MEALS.filter((k) => !s.hold[k] && (b.table?.[k]?.n ?? 0) - promised(b, k) >= 3).map((good) => ({ b, good })));
-  if (!list.length) return;
-  s.innWait = (s.innWait ?? 1) - dt;
-  if (s.innWait > 0) return;
-  s.innWait = between(s) * 1.6 * (0.6 + chance(s.guest, day, 84) * 0.8);
-  const { b, good } = list[Math.floor(chance(s.guest, day, 85) * list.length)];
-  visit(s, chance(s.guest, day, 86) < 0.5 ? 'visitor1' : 'visitor2', { inn: b.id, list: [{ good, n: 1 + Math.floor(chance(s.guest, day, 87) * 3) }], limit: LEAST + chance(s.guest, day, 88) * (MOST - LEAST) }, b);
+  for (const b of inns(s)) {
+    const list = workersOf(capital(s), b).length ? MEALS.filter((k) => !s.hold[k] && (b.table?.[k]?.n ?? 0) - promised(b, k) >= 3) : [];
+    if (!list.length) continue;
+    b.guestIn = (b.guestIn ?? 1) - dt;
+    if (b.guestIn > 0) continue;
+    b.guestIn = ((pace(s) * 1.6) / (BUILDINGS[b.type].draw ?? 1)) * (0.6 + chance(s.guest, day, 84) * 0.8);
+    const good = list[Math.floor(chance(s.guest, day, 85) * list.length)];
+    visit(s, chance(s.guest, day, 86) < 0.5 ? 'visitor1' : 'visitor2', { inn: b.id, list: [{ good, n: 1 + Math.floor(chance(s.guest, day, 87) * 3) }], limit: LEAST + chance(s.guest, day, 88) * (MOST - LEAST) }, b);
+  }
 }
 /** People who come for the animals pay a quarter more. */
 const TIP = 1.25;

@@ -898,6 +898,12 @@ function shopPage(out, s) {
   out.push(el('p', 'Your coins come from here and from the inn. Customers walk in from other villages and buy what lies on the counter, if your price seems fair to them.'));
   if (b.work) out.push(el('p', `Being improved, ${Math.round(b.work * 100)}% done.`));
   if (s.wish && s.hour < s.wish.until) out.push(el('p', `The village across the hills asks for ${small(s.wish.good)} and pays much more than usual.`, { className: 'good' }));
+  const old = g.stale(s);
+  if (old.length) {
+    const names = old.map((k) => small(k)), few = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
+    out.push(el('p', `Your fixed ${old.length > 1 ? 'prices' : 'price'} for ${few.length > 1 ? `${few.slice(0, -1).join(', ')} and ${few.at(-1)}` : few[0]} ${old.length > 1 ? 'are' : 'is'} too high by now, and half of the customers or more leave without buying.`, { className: 'bad' }));
+    const box = el('div', '', { className: 'tabs' }); box.append(el('button', 'Use usual prices', { onclick: again(() => old.forEach((k) => g.askUsual(s, k))) })); out.push(box);
+  }
   const facts = el('dl'), fact = (k, val) => facts.append(el('dt', k), el('dd', val)), why = s.why ?? {};
   fact('On the counter', `${Math.round(g.shown(s))} of ${step(b).shelf}`); fact('Reputation', g.word(s.name));
   fact('Earned today', `${Math.round(s.today.Shop ?? 0)} coins${s.today.Inn ? `, and ${Math.round(s.today.Inn)} at the inn` : ''}`);

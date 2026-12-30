@@ -48,7 +48,7 @@ header .panel { padding: 7px 14px; display: flex; gap: 14px; align-items: center
 #book button:disabled { cursor: default; background: var(--soft); color: var(--muted); }
 #book .steps { display: inline-flex; gap: 4px; margin-left: 8px; } #book .steps i { width: 10px; height: 10px; background: var(--soft); box-shadow: inset 0 0 0 2px var(--line); } #book .steps i.on { background: var(--green); box-shadow: none; }
 #book .row .meter { margin: 5px 0 3px; } #book .count { font: 700 20px Sora, sans-serif; min-width: 40px; text-align: right; white-space: nowrap; } #book .none canvas { opacity: .4; }
-#card .bad { color: var(--red); font-weight: 600; } #card .mood { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+#card .bad, #book .bad { color: var(--red); font-weight: 600; } #card .mood { display: flex; align-items: center; gap: 8px; font-weight: 700; }
 select { font: 600 14px Figtree, sans-serif; min-height: 36px; padding: 4px 8px; border: 2px solid var(--dark); border-radius: 0; background: var(--cream); color: var(--ink); flex: 1; min-width: 0; }
 #book dl { display: grid; grid-template-columns: 1fr auto; gap: 6px 14px; } #book dd { margin: 0; font-weight: 700; } #book .minus { color: var(--red); }
 #date .part { display: block; height: 5px; margin-top: 3px; background: var(--soft); box-shadow: inset 0 0 0 1px var(--line); } #date .part i { display: block; height: 100%; background: var(--honey); } #clock { white-space: nowrap; }
@@ -115,7 +115,7 @@ dialog::backdrop { background: rgba(40, 24, 8, .5); }
   #side { top: 112px; right: 10px; gap: 9px; } #side button { min-height: 44px; padding: 6px; justify-content: center; } #side b, #side [data-do=in], #side [data-do=out] { display: none; }
   #menu { right: 66px; top: 112px; max-height: calc(100vh - 124px); overflow-y: auto; } #menu .show button { width: 142px; } #menu > div:not(.bar) { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; } #menu > div:not(.bar) button { min-width: 0; justify-content: center; font-size: 18px; }
   #card { top: 112px; left: 10px; width: 226px; max-height: calc(100vh - 340px); }
-  #book { top: 100px; max-height: calc(100vh - 200px); z-index: 2; } #book .row { grid-template-columns: 48px 1fr auto; gap: 8px; } #book .row button { min-width: 84px; } #book .row .hire canvas { display: none; } #book .row.price { grid-template-columns: 48px 1fr; } #book .row.price > div:last-child { grid-column: 1 / -1; }
+  #book { top: 100px; max-height: calc(100vh - 200px); z-index: 2; } #book .row { grid-template-columns: 48px 1fr auto; gap: 8px; } #book .row button { min-width: 84px; } #book .row .hire canvas { display: none; } #book .row.up { grid-template-columns: 48px 1fr; } #book .row.up > button { grid-column: 2; justify-self: start; } #book .row.price { grid-template-columns: 48px 1fr; } #book .row.price > div:last-child { grid-column: 1 / -1; }
   #goal { bottom: 106px; left: 10px; width: calc(100vw - 236px); padding: 8px 10px; font-size: 13px; } #goal strong { line-height: 1.25; } .open #goal { display: none; } #tip { bottom: 180px; font-size: 14px; width: max-content; }
   .open #tip { bottom: calc(166px + var(--up)); }
   nav { padding: 0 8px; } #groups { gap: 2px; } #groups button { padding: 6px 2px; min-width: 0; width: calc((100vw - 28px) / 6); max-width: 84px; font-size: 11.5px; }
