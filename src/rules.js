@@ -45,7 +45,7 @@ export const emptyGoods = () => Object.fromEntries(STORED.map((k) => [k, { n: 0,
 /** guided: the first steps are led, and building and the first harvest go faster until they are done. */
 export function newGame(guided = false) {
   const { ground, plants, buildings } = newMap(), s = wake(single({
-    version: 20, hour: 0, coins: 370, wood: 72, planks: 0, clay: 0, bricks: 0, next: 7, order: 1, stage: 0, goal: 0,
+    version: 21, hour: 0, coins: 370, wood: 72, planks: 0, clay: 0, bricks: 0, next: 7, order: 1, stage: 0, goal: 0,
     ground, plants, buildings, plots: [], chop: {}, young: {}, stay: {}, seeds: Object.fromEntries(Object.keys(CROPS).map((k) => [k, 0])),
     goods: emptyGoods(), made: {}, prices: {}, hold: {}, points: 0, learned: {}, orders: [], trust: 30,
     people: [],
@@ -385,7 +385,7 @@ function harmless(s, tiles) {
 const blocks = (s, box, own, door) => { const cut = cutsOff(s, box, own, door); return cut && no(cut.lost ? 'Nobody can get there' : cut.b ? `That blocks the way to the ${BUILDINGS[cut.b.type].name.toLowerCase()}` : 'That blocks the way to a plot'); };
 
 /** Why nobody from here can build or work there, or null. */
-function outside(s, x, y) {
+export function outside(s, x, y) {
   if (cell(x, y) < 0) return 'That is outside the valley';
   if (!seen(s, x, y)) return 'Nobody has explored this land yet';
   return placeAt(x, y) === s.place ? null : `Too far from ${s.title}`;
@@ -851,6 +851,15 @@ export function go(s, p, x, y, near) {
   p.way = way;
   return true;
 }
+/** Like go, up to a tree that is to be felled. Between trees and bushes a woodcutter always slips through, or the young trees planted at the edge of a wood would shut off all behind them. */
+export function goFell(s, p, x, y) {
+  if (go(s, p, x, y, true)) return true;
+  const nav = ways(s), woods = (nav.woods ??= { ...nav, grid: null, walls: new Set([...nav.walls].filter((i) => !(TREES.includes(s.plants[i]) || s.plants[i] === 'bush') || buildingAt(s, i % W, Math.floor(i / W)))) });
+  const way = route(s.ground, woods, [Math.round(p.x), Math.round(p.y)], [x, y], true);
+  if (!way) return false;
+  p.way = way;
+  return true;
+}
 /** Like go, for ways people have to be able to walk. If something shuts them in, they climb over fences and plants, or squeeze past houses. */
 export function reach(s, p, x, y) {
   if (go(s, p, x, y)) return true;
@@ -877,7 +886,7 @@ function choose(s, p) {
   if (!p.bag && at?.type === 'yard') {
     for (const c of builderChores(s)) {
       if (taken.has(c.key) || s.lost.has(c.key)) continue;
-      if (!(c.type === 'chop' ? go(s, p, c.x, c.y, true) : reach(s, p, c.x, c.y))) { s.lost.add(c.key); continue; }
+      if (!(c.type === 'chop' ? goFell(s, p, c.x, c.y) : reach(s, p, c.x, c.y))) { s.lost.add(c.key); continue; }
       p.task = c; p.left = WORK.chop * slow(home);
       return;
     }
@@ -1028,7 +1037,7 @@ function act(s, p, dt) {
     }
     if (b.built < 1) {
       b.built = Math.min(PROJECTS[b.type] ? (b.part + 1) / 3 : 1, b.built + (dt * pace) / (s.guide ? QUICK : BUILDINGS[b.type].hours));
-      if (PROJECTS[b.type]) { if (advance(s, b)) p.task = null; } else if (b.built >= 1) { p.task = null; b.since = s.hour; if (b.store && outputOf(b)) b.limit ??= { wood: 120, bread: 90, clothes: 20, cake: 40, wine: 40, furniture: 10 }[outputOf(b)] ?? 60; tell(b.x + 1, b.y, `${BUILDINGS[b.type].name} finished`, 'done'); touch(); }
+      if (PROJECTS[b.type]) { if (advance(s, b)) p.task = null; } else if (b.built >= 1) { p.task = null; b.since = s.hour; if (b.store && outputOf(b)) b.limit ??= { wood: 400, bread: 90, clothes: 20, cake: 40, wine: 40, furniture: 10 }[outputOf(b)] ?? 60; tell(b.x + 1, b.y, `${BUILDINGS[b.type].name} finished`, 'done'); touch(); }
     } else {
       b.work += (dt * pace) / (b.turn ? riseOf(b.type).hours : works(b.type).steps[(b.level ?? 0) + 1].hours);
       if (b.work >= 1 && b.turn) {
@@ -1083,7 +1092,7 @@ export function tick(s, dt) {
   for (const k in s.glut) s.glut[k] *= Math.exp(-0.012 * dt);
   for (const [i, at] of Object.entries(s.young)) if (s.hour - at >= GROWN) delete s.young[i];
   for (const v of s.villages) { fieldsGrow(v, dt); settlers(v); planOrders(v); }
-  if (Math.floor(s.hour) > Math.floor(s.hour - dt)) for (const v of s.villages) { perish(v); wear(v); wellsFill(v); for (const k of v.lost) if (!k.startsWith('fell')) v.lost.delete(k); } // What one person could not reach is tried again every hour. Woodcutters have other trees.
+  if (Math.floor(s.hour) > Math.floor(s.hour - dt)) for (const v of s.villages) { perish(v); wear(v); wellsFill(v); for (const k of v.lost) if (!k.startsWith('fell') || Math.floor(s.hour) % DAY === 0) v.lost.delete(k); } // What one person could not reach is tried again every hour. Woodcutters have other trees, so for them once a day is enough.
   if (nextStage(s)?.ready) { s.stage++; news.push({ kind: 'stage', stage: s.stage }); }
   if (Math.floor(s.hour / DAY + 1e-9) > before) {
     for (const v of s.villages) { fade(v); newDay(v); thrownAway(v); for (const b of ready(v, 'well')) { b.usedBefore = b.used ?? {}; b.used = {}; } }
@@ -1462,7 +1471,7 @@ export function load(text) {
   if (s?.version === 2) { enlarge(s, 64, 48); carryOver(s); } else if (s?.version === 3 || s?.version === 4) enlarge(s, HOME_W, HOME_H);
   if (s?.version === 3) openShop(s);
   if (s?.version === 4) s = openValley(s);
-  if (![5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].includes(s?.version)) return null;
+  if (![5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21].includes(s?.version)) return null;
   const old = s.version < 6, raw = s.version < 7;
   touch();
   s = wake(s);
@@ -1541,6 +1550,11 @@ export function load(text) {
   }
   // The guide got a few steps that cost something, so whoever is in the middle of it gets the coins for them.
   if (s.version < 20) { for (const v of s.villages) paveDoors(v); if (s.guide) s.coins += 20; s.version = 20; }
+  if (s.version < 21) {
+    // Woodcutters used to stop at 120 wood, too little for one winter in a bigger village. Any other limit was chosen and stays.
+    for (const v of s.villages) for (const b of v.buildings) if (b.type === 'lodge' && b.limit === 120) b.limit = 400;
+    s.version = 21;
+  }
   // Grapes and apples once grew on the flat land between the hills too. Orders for them there would never be carried out.
   for (const v of s.villages) for (const p of v.plots) if (CROPS[p.again]?.land === 'hills' && !growsOn(p, p.again)) p.again = 'auto';
   // Buildings always look to the front now. One without room for that stays as it is, with a button on its card.

@@ -8,7 +8,7 @@ import { needed } from './needs.js';
 import { wild, closeTo, BARE } from './nature.js';
 import { lay as pile, ageOf } from './fresh.js';
 import { toSell, traderWork, cartRoom } from './trade.js';
-import { DAY, WORK, book, seasonOf, ready, room, stored, sum, homes, familyOf, cartsOf, nameOf, wellNear, doorOf, besideDoor, plotTiles, ways, grown, hired, go, reach, send, barnFor, tell, slow, sow, livedIn, foodFor, open, takes, underGlass, linkOf, treesOn, freeTiles, troubleOf } from './rules.js';
+import { DAY, WORK, book, seasonOf, ready, room, stored, sum, homes, familyOf, cartsOf, nameOf, wellNear, doorOf, besideDoor, plotTiles, ways, grown, hired, go, reach, send, barnFor, tell, slow, sow, livedIn, foodFor, open, takes, underGlass, linkOf, treesOn, freeTiles, troubleOf, goFell, outside } from './rules.js';
 
 export const sellable = Object.keys(GOODS).filter((k) => GOODS[k].sell);
 /** Meals are served at the inn, everything else is sold at the farm shop. */
@@ -249,7 +249,7 @@ export function jobWork(s, p, b) {
     const marked = Object.keys(s.chop).filter((i) => placeAt(i % W, Math.floor(i / W)) === s.place && !taken.has(`chop${i}`) && !s.lost.has(`chop${i}`)).sort((x, y) => s.chop[x] - s.chop[y]);
     for (const i of marked.slice(0, 4)) {
       const x = i % W, y = Math.floor(i / W);
-      if (!go(s, p, x, y, true)) { s.lost.add(`chop${i}`); continue; }
+      if (!goFell(s, p, x, y)) { s.lost.add(`chop${i}`); continue; }
       p.task = { type: 'chop', x, y, key: `chop${i}` };
       p.left = WORK.chop * (step(b).speed ?? 1) * slow(byId(s, p.home));
       return;
@@ -259,7 +259,7 @@ export function jobWork(s, p, b) {
       const trees = treesNear(s, b).filter((i) => !taken.has(`fell${i}`) && !s.lost.has(`fell${i}`)).map((i) => ({ i, x: i % W, y: Math.floor(i / W) }))
         .sort((x, y) => Math.hypot(x.x - p.x, x.y - p.y) - Math.hypot(y.x - p.x, y.y - p.y));
       for (const t of trees.slice(0, 4)) {
-        if (!go(s, p, t.x, t.y, true)) { s.lost.add(`fell${t.i}`); continue; }
+        if (!goFell(s, p, t.x, t.y)) { s.lost.add(`fell${t.i}`); continue; }
         p.task = { type: 'fell', x: t.x, y: t.y, key: `fell${t.i}` };
         p.left = WORK.fell * (step(b).speed ?? 1) * slow(byId(s, p.home));
         return;
@@ -305,7 +305,7 @@ export function treesNear(s, b) {
   const out = [], cx = b.x + 2, cy = b.y + 1, sites = new Set(s.buildings.filter((o) => o.built < 1 && o.type !== 'greatbridge').flatMap((o) => treesOn(s, o.type, o.x, o.y, o.face)));
   for (let y = Math.max(0, cy - LODGE_REACH); y <= Math.min(H - 1, cy + LODGE_REACH); y++) for (let x = Math.max(0, cx - LODGE_REACH); x <= Math.min(W - 1, cx + LODGE_REACH); x++) {
     const i = cell(x, y);
-    if (TREES.includes(s.plants[i]) && !s.stay[i] && !sites.has(i) && s.chop[i] === undefined && grown(s, i) === 1 && Math.hypot(x - cx, y - cy) <= LODGE_REACH) out.push(i);
+    if (TREES.includes(s.plants[i]) && !s.stay[i] && !sites.has(i) && s.chop[i] === undefined && grown(s, i) === 1 && Math.hypot(x - cx, y - cy) <= LODGE_REACH && !outside(s, x, y)) out.push(i);
   }
   return out;
 }

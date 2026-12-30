@@ -127,7 +127,7 @@ export const BUILDINGS = {
   inn: { name: 'Village inn', w: 5, h: 2, door: 2, coins: 90, wood: 18, hours: 7, stage: 1, jobs: 2, inn: true, trade: 'Innkeeper', recipes: STEWS, adds: 'spice', output: 'stew', note: 'Cooks vegetables into stew. In your first village guests eat and drink here and pay for it. Can grow into a market inn', next: 'marketinn',
     rise: { name: 'Market inn', coins: 200, planks: 30, hours: 9, stage: 3, does: 'Market inn: soup for townhouses as well as stew, a quarter faster' } },
   marketinn: { name: 'Market inn', w: 5, h: 2, door: 2, planks: 30, hours: 10, stage: 3, jobs: 2, skill: 2, inn: true, trade: 'Innkeeper', recipes: [...STEWS, ...[['cabbage', 'Cabbage', 3, 2], ['leek', 'Leek', 3, 2], ['pumpkin', 'Pumpkin', 2, 3], ['mushroom', 'Mushroom', 2, 2]].map(([from, name, n, gives]) => ({ name: `${name} soup`, from, n, to: 'soup', gives, hours: 0.7 })), { name: 'Dried mushroom soup', from: 'dried', n: 1, to: 'soup', gives: 3, hours: 0.7 }], adds: 'spice', output: 'stew', note: 'Cooks vegetables into stew and soup. In your first village guests eat and drink here and pay for it' },
-  lodge: { name: 'Woodcutter\'s lodge', w: 4, h: 2, door: 1, coins: 40, wood: 6, hours: 4, jobs: 2, trade: 'Woodcutter', output: 'wood', note: 'Fells grown trees within 12 tiles and plants new ones. Trees you mark with Clear come first, wherever they stand' },
+  lodge: { name: 'Woodcutter\'s lodge', w: 4, h: 2, door: 1, coins: 40, wood: 6, hours: 4, jobs: 2, trade: 'Woodcutter', output: 'wood', note: 'Fells grown trees within 18 tiles and plants new ones. Trees you mark with Clear come first, wherever they stand' },
   sawmill: { name: 'Sawmill', w: 5, h: 2, door: 2, coins: 110, wood: 24, hours: 8, stage: 1, jobs: 2, trade: 'Sawyer', makes: { from: 'wood', n: 3, to: 'planks', gives: 2, hours: 0.9 }, output: 'planks', note: 'Cuts wood into planks' },
   mill: { name: 'Windmill', w: 4, h: 2, door: 1, planks: 24, hours: 10, stage: 2, jobs: 2, skill: 2, trade: 'Miller', makes: { from: 'wheat', n: 4, to: 'flour', gives: 3, hours: 0.6 }, output: 'flour', note: 'Grinds wheat into flour' },
   bakery: { name: 'Bakery', w: 5, h: 2, door: 1, planks: 20, hours: 9, stage: 2, jobs: 2, skill: 2, trade: 'Baker', recipes: [{ name: 'Bread', from: 'flour', n: 2, to: 'bread', gives: 3, hours: 0.6 }, { name: 'Flatbread', from: 'flour', n: 2, to: 'flatbread', gives: 5, hours: 0.4 }], output: 'bread', note: 'Bakes flour into bread' },
@@ -242,7 +242,7 @@ export const PRETTY = 6;
 export const IMPORTS = { wood: { n: 10, coins: 50 }, planks: { n: 10, coins: 130 }, bricks: { n: 10, coins: 130, stage: 3 } };
 // Every further home costs this much more.
 export const HOME_MORE = 10;
-export const WELL_NEAR = 14, LODGE_REACH = 12, RIVER_NEAR = 13;
+export const WELL_NEAR = 14, LODGE_REACH = 18, RIVER_NEAR = 13;
 
 const SHE = ['Rosa', 'Marta', 'Ida', 'Clara', 'Greta', 'Nora', 'Lena', 'Hedwig', 'Frieda', 'Emma', 'Paula', 'Johanna', 'Lotte', 'Wilma', 'Anna', 'Elsa', 'Thea', 'Mina', 'Alma', 'Berta', 'Luise', 'Selma'];
 const HE = ['Henrik', 'Anton', 'Jakob', 'Emil', 'Paul', 'Felix', 'Ludwig', 'Oskar', 'Theo', 'Gustav', 'Fritz', 'Hannes', 'Leo', 'August', 'Moritz', 'Konrad', 'Willi', 'Arthur', 'Franz', 'Erich', 'Julius'];
