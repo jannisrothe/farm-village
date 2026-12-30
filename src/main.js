@@ -1276,7 +1276,8 @@ const MESSAGES = { tasks: 'Next task', notices: 'Notices', guides: 'Explanations
 const tell = (text) => { if (!s.hide?.notices) say(text); };
 function say(text) { if (!text) return; said = text; until = performance.now() + 4000; panels(); }
 const put = (q, text) => { const n = $(q); if (n.textContent !== text) n.textContent = text; };
-function panels() {
+/** quick: an open page keeps its numbers for now. Building one anew takes long, so it happens once a second. */
+function panels(quick = false) {
   guide();
   put('#season', g.seasonOf(s).name);
   $('#place').hidden = s.villages.length < 2; put('#place', s.title);
@@ -1298,7 +1299,7 @@ function panels() {
   const have = [s.coins, s.wood, s.planks, s.bricks, s.goods.glass.n, g.homes(s).length, s.stage, group, tool].map((n) => (typeof n === 'number' ? Math.floor(n) : n)).join();
   if (have !== had && !$('#items').hidden) { had = have; refill(); goals(); }
   if (picked) card();
-  if (book) pages();
+  if (book && !quick) pages();
 }
 function float(x, y, text, kind) {
   const [sx, sy] = v.toScreen(x + 0.5, y);
@@ -1454,7 +1455,7 @@ function ask() {
 $('#event').addEventListener('cancel', (e) => e.preventDefault());
 
 // ---------- time ----------
-let last = performance.now(), nextPanel = 0, nextSave = 0;
+let last = performance.now(), nextPanel = 0, nextPage = 0, nextSave = 0;
 /** Drawing the next picture is always asked for first, so that one mistake can never stop the game. */
 function frame(now) {
   requestAnimationFrame(frame);
@@ -1511,7 +1512,7 @@ function oneFrame(now) {
   $('#loading')?.remove();
   $('#cost').hidden = !q;
   if (q) { put('#cost', q.warn ? `${q.text}. ${q.warn}` : q.text); $('#cost').classList.toggle('bad', !!q.bad); $('#cost').classList.toggle('warn', !!q.warn); $('#cost').style.left = `${Math.max(0, Math.min(hoverAt[0], innerWidth - $('#cost').offsetWidth - 24))}px`; $('#cost').style.top = `${Math.max(60, hoverAt[1])}px`; }
-  if (now > nextPanel) { panels(); nextPanel = now + 250; }
+  if (now > nextPanel) { const full = now > nextPage; panels(!full); nextPanel = now + 250; if (full) nextPage = now + 1000; }
   if (now > nextSave) { if (nextSave) save(); nextSave = now + 10000; }
 }
 addEventListener('pagehide', save);

@@ -32,6 +32,11 @@ export function heightAt(x, y) {
   for (const [cx, cy, rx, ry] of HILLS) top = Math.max(top, 1 - Math.hypot((x - cx) / rx, (y - cy) / ry));
   return top;
 }
+/** The same for one piece of the map, which asks only the hills that reach into it. Null where there are none. */
+export function heightsIn(x0, y0, x1, y1) {
+  const list = HILLS.filter(([cx, cy, rx, ry]) => cx + rx * 1.2 > x0 && cx - rx * 1.2 < x1 && cy + ry * 1.2 > y0 && cy - ry * 1.2 < y1);
+  return list.length ? (x, y) => { let top = 0; for (const [cx, cy, rx, ry] of list) { const a = (x - cx) / rx, b = (y - cy) / ry, h = 1 - Math.sqrt(a * a + b * b); if (h > top) top = h; } return top; } : null;
+}
 /** Whether a tile lies on a hill. */
 const SLOPES = Uint8Array.from({ length: W * H }, (_, i) => heightAt((i % W) + 0.5, Math.floor(i / W) + 0.5) > 0);
 export const onHill = (x, y) => SLOPES[cell(x, y)] === 1;

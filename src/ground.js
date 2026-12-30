@@ -1,5 +1,5 @@
 // Paints the ground in blocks of 8 by 8 tiles, so that only changed blocks are painted again.
-import { W, H, cell, chance, WATER, FIELD, BRIDGE, TRAIL, paved, regionAt, heightAt } from './map.js';
+import { W, H, cell, chance, WATER, FIELD, BRIDGE, TRAIL, paved, regionAt, heightsIn } from './map.js';
 
 const T = 32; // painted pixels per tile
 export const BLOCK = 8;
@@ -31,14 +31,13 @@ const isWater = (g) => g === WATER || g === BRIDGE, isRoad = paved, isTrail = (g
 const BANK = 24;
 export const terrace = (h) => (h <= 0 ? 0 : h < 0.34 ? 1 : h < 0.66 ? 2 : 3);
 /** The terrace of every pixel of a block, with some rows above and below it. Null on flat land. */
-function terraces(bx, by) {
+function terraces(bx, by, height) {
   const size = BLOCK * T, rows = size + BANK * 2;
-  if (regionAt(bx * BLOCK + BLOCK - 1, by * BLOCK) !== 'hills') return null;
+  if (!height || regionAt(bx * BLOCK + BLOCK - 1, by * BLOCK) !== 'hills') return null;
   const out = new Uint8Array(size * rows); let any = false;
   for (let j = 0; j < rows; j++) for (let i = 0; i < size; i++) {
-    const x = (bx * size + i), y = (by * size + j - BANK), wob = (noise(x, y, 30, 41) - 0.5) * 0.09 + (noise(x, y, 7, 42) - 0.5) * 0.03;
-    const h = heightAt(x / T, y / T);
-    if (h > -0.1 && (out[j * size + i] = terrace(h > 0 ? h + wob : 0))) any = true;
+    const x = (bx * size + i), y = (by * size + j - BANK), h = height(x / T, y / T);
+    if (h > 0 && (out[j * size + i] = terrace(h + (noise(x, y, 30, 41) - 0.5) * 0.09 + (noise(x, y, 7, 42) - 0.5) * 0.03))) any = true;
   }
   return any ? out : null;
 }
@@ -56,10 +55,9 @@ function bank(levels, size, px, py, x, y, snow) {
   return y % 5 === 1 ? c.map((n) => n + 16) : c;
 }
 
-function paint(canvas, ground, look, bx, by) {
-  const c = canvas.getContext('2d');
-  if (!c) return; // no memory left for pictures
-  const size = BLOCK * T, image = c.createImageData(size, size), d = image.data;
+/** The colours of one block. ground: at least the fields of the block and those around it. */
+export function pixels(ground, look, bx, by) {
+  const size = BLOCK * T, d = new Uint8ClampedArray(size * size * 4);
   const { grass, blade, tip, leaf, snow } = LOOKS[look];
   // Which kinds of ground lie in or around this block. Most blocks are grass only.
   const has = { water: false, road: false, field: false, trail: false };
@@ -68,9 +66,9 @@ function paint(canvas, ground, look, bx, by) {
   const n4 = size / 4, swell = new Float32Array(n4 * n4);
   for (let j = 0; j < n4; j++) for (let i = 0; i < n4; i++) swell[j * n4 + i] = noise(bx * size + i * 4, by * size + j * 4, 46, 1) * 0.6 + noise(bx * size + i * 4, by * size + j * 4, 13, 2) * 0.4;
   const land = Array.from(swell, (n, k) => SHADE[regionAt(bx * BLOCK + (k % n4) * 4 / T + (n - 0.5) * 5, by * BLOCK + Math.floor(k / n4) * 4 / T + (n - 0.5) * 5)]);
-  const levels = terraces(bx, by);
+  const height = heightsIn(bx * BLOCK - 2, by * BLOCK - 2, (bx + 1) * BLOCK + 2, (by + 1) * BLOCK + 2), levels = terraces(bx, by, height);
   // Light comes from the upper left, so slopes to the lower right lie in shade.
-  const light = levels && Float32Array.from(swell, (_, k) => { const x = bx * BLOCK + (k % n4) * 4 / T, y = by * BLOCK + Math.floor(k / n4) * 4 / T; return 1 + Math.max(-0.2, Math.min(0.16, (heightAt(x + 0.7, y) - heightAt(x - 0.7, y)) * 0.7 + (heightAt(x, y + 0.7) - heightAt(x, y - 0.7)) * 0.8)); });
+  const light = levels && Float32Array.from(swell, (_, k) => { const x = bx * BLOCK + (k % n4) * 4 / T, y = by * BLOCK + Math.floor(k / n4) * 4 / T; return 1 + Math.max(-0.2, Math.min(0.16, (height(x + 0.7, y) - height(x - 0.7, y)) * 0.7 + (height(x, y + 0.7) - height(x, y - 0.7)) * 0.8)); });
   for (let py = 0; py < size; py++) for (let px = 0; px < size; px++) {
     const x = bx * size + px, y = by * size + py;
     let col = null;
@@ -136,30 +134,57 @@ function paint(canvas, ground, look, bx, by) {
     const k = (py * size + px) * 4;
     d[k] = col[0]; d[k + 1] = col[1]; d[k + 2] = col[2]; d[k + 3] = 255;
   }
-  c.putImageData(image, 0, 0);
+  return d;
+}
+function paint(canvas, d) {
+  // Without memory for pictures there is no context.
+  canvas.getContext('2d')?.putImageData(new ImageData(d, BLOCK * T, BLOCK * T), 0, 0);
 }
 
 // Blocks that were not on the screen for the longest time give their picture to new ones, so a tour of the whole valley takes no more memory than this.
-const blocks = new Map(), KEPT = 120;
-export const forget = () => blocks.clear();
-/** The painted block, fresh if the ground or the look changed. fresh: how many more may be painted in this frame. */
-export function block(ground, look, bx, by, fresh) {
-  const key = by * 100 + bx;
+const blocks = new Map(), asked = new Map(), AT_ONCE = 6;
+export const KEPT = 120;
+export const forget = () => { blocks.clear(); asked.clear(); };
+// Painting takes a while, so a helper does it in the background. Browsers without one paint here, one block for each picture.
+let helper = null, alone = typeof Worker === 'undefined';
+function send(job) {
+  if (alone) return false;
+  try {
+    if (!helper) {
+      helper = new Worker(new URL('./ground-worker.js', import.meta.url), { type: 'module' });
+      helper.onmessage = ({ data: { key, mark, look, d } }) => { if (asked.get(key) !== mark) return; asked.delete(key); lay(key, mark, look, d); };
+      helper.onerror = () => { alone = true; helper = null; asked.clear(); };
+    }
+    helper.postMessage(job); return true;
+  } catch { alone = true; helper = null; asked.clear(); return false; }
+}
+/** Puts finished colours into the picture of a block. */
+function lay(key, mark, look, d) {
   let b = blocks.get(key);
-  if (b) { b.fresh = fresh; blocks.delete(key); blocks.set(key, b); }
+  if (!b) {
+    const old = blocks.size >= KEPT ? blocks.keys().next().value : undefined;
+    b = { canvas: blocks.get(old)?.canvas ?? Object.assign(document.createElement('canvas'), { width: BLOCK * T, height: BLOCK * T }) };
+    blocks.delete(old);
+  }
+  paint(b.canvas, d);
+  Object.assign(b, { mark, look, version: null });
+  blocks.set(key, b);
+  return b;
+}
+/** The painted block, or null when there is none yet. fresh.left: how many may be painted right here in this frame, fresh.now: without the helper. fresh.old: what comes back is out of date, ask again. */
+export function block(ground, look, bx, by, fresh) {
+  const key = by * 100 + bx, b = blocks.get(key);
+  if (b) { blocks.delete(key); blocks.set(key, b); }
   if (b && b.look === look && b.version === fresh.version) return b.canvas;
   let mark = look;
-  for (let y = by * BLOCK - 1; y <= (by + 1) * BLOCK; y++) for (let x = bx * BLOCK - 1; x <= (bx + 1) * BLOCK; x++) mark += ground[cell(x, y)] ?? 0;
+  const tiles = {};
+  for (let y = by * BLOCK - 1; y <= (by + 1) * BLOCK; y++) for (let x = bx * BLOCK - 1; x <= (bx + 1) * BLOCK; x++) { const i = cell(x, y), n = ground[i] ?? 0; mark += n; if (i >= 0) tiles[i] = n; }
   if (b && b.mark === mark) { b.version = fresh.version; b.look = look; return b.canvas; }
-  if (b && fresh.left <= 0) return b.canvas;
+  if (!fresh.now && (asked.get(key) === mark || (!alone && asked.size >= AT_ONCE))) { fresh.old = true; return b?.canvas ?? null; }
+  if (!fresh.now && send({ key, mark, tiles, look, bx, by })) { asked.set(key, mark); fresh.old = true; return b?.canvas ?? null; }
+  if (!fresh.now && fresh.left <= 0) { fresh.old = true; return b?.canvas ?? null; }
   fresh.left--;
-  if (!b) {
-    const [[old, o] = []] = blocks.size >= KEPT ? blocks : [];
-    b = { canvas: o && o.fresh !== fresh ? o.canvas : Object.assign(document.createElement('canvas'), { width: BLOCK * T, height: BLOCK * T }), fresh };
-    if (o && o.fresh !== fresh) blocks.delete(old);
-  }
-  paint(b.canvas, ground, look, bx, by);
-  Object.assign(b, { mark, look, version: fresh.version });
-  blocks.set(key, b);
-  return b.canvas;
+  const done = lay(key, mark, look, pixels(ground, look, bx, by));
+  done.version = fresh.version;
+  return done.canvas;
 }
