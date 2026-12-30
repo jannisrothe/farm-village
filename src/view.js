@@ -400,7 +400,6 @@ export function view(canvas) {
     const mark = (kind, ref) => (same(select, kind, ref) ? GOLD : same(hover, kind, ref) ? hover.colour ?? '#fff6d8' : null);
     // Plots, trees, fences and finished buildings lie in the tiles already. Here comes what moves, what is marked, and what is being built.
     if (['road', 'trail', 'plot'].includes(ghost?.what) || select?.kind === 'plot') for (const n of near) for (const p of n.plots) if (ghost?.what || select.ref === p.id) pointer(ways(n).gate.get(p.id), put);
-    put(-8, () => reaches(s, ghost, select));
     // A boat passes under a bridge, so it is painted first.
     for (const b of s.boats) if (b.dock) put(Math.abs(b.y - ROAD_Y) < 4 || s.villages[0].buildings.some((o) => o.type === 'greatbridge' && Math.abs(b.y - o.y - 1) < 4) ? -7 : b.y + 0.9, () => boat(b));
     // The great bridge too: its deck lies on the ground, and people walk over it.
@@ -442,6 +441,8 @@ export function view(canvas) {
     for (const { x, y, on } of ghost?.doors ?? []) put(-5, () => { const [sx, sy] = toScreen(x, y), k = camera.tile; c.fillStyle = on ? 'rgba(255,205,70,.75)' : 'rgba(255,255,255,.3)'; c.fillRect(sx + 3, sy + 3, k - 6, k - 6); c.strokeStyle = on ? GOLD : '#fff6d8'; c.lineWidth = 3; c.strokeRect(sx + 3, sy + 3, k - 6, k - 6); room(sx, sy, k, k); });
     things.sort((a, b) => a[0] - b[0]);
     for (const [y, paint] of things) { depth = y; box = null; paint(); if (box) inFront(box, y); }
+    // Over the scenery: on the ground, everything inside such a circle would have to be painted again in every picture.
+    reaches(s, ghost, select);
     // Smoke from every chimney with someone living below. From far away a few puffs do.
     const puffs = camera.tile < 40 ? 4 : 7;
     for (const n of near) for (const b of n.buildings) {
@@ -754,10 +755,10 @@ export function view(canvas) {
   }
   /** How far the people of a farm go to work. */
   function reaches(s, ghost, select) {
-    const ring = (b, strong) => { const r = reachOf(b), [sx, sy] = toScreen(r.x, r.y), q = r.r * camera.tile + 2; room(sx - q, sy - q, q * 2, q * 2); c.beginPath(); c.arc(sx, sy, r.r * camera.tile, 0, 7); c.fillStyle = strong ? 'rgba(255,240,170,.17)' : 'rgba(255,240,170,.13)'; c.fill(); c.strokeStyle = strong ? 'rgba(255,240,180,.95)' : 'rgba(255,240,180,.8)'; c.lineWidth = strong ? 3 : 2; c.setLineDash([10, 8]); c.stroke(); c.setLineDash([]); };
+    const farms = [], rounds = [], ring = (b, strong) => { const r = reachOf(b); farms.push([...toScreen(r.x, r.y), r.r * camera.tile, strong]); };
     if (ghost?.reach) for (const b of s.buildings) if (BUILDINGS[b.type].fields && b.built >= 1) ring(b, ghost.farm === b.id);
     // Lodges have a circle of their own.
-    const wide2 = { lodge: LODGE_REACH, farm: works('farm').steps[0].reach, well: works('well').steps[0].pump }, round = (x, y, r) => circle(...toScreen(x, y), r * camera.tile);
+    const wide2 = { lodge: LODGE_REACH, farm: works('farm').steps[0].reach, well: works('well').steps[0].pump }, round = (x, y, r) => rounds.push([...toScreen(x, y), r * camera.tile]);
     // Homes have to lie within reach of a well. The circle is drawn for the middle of a home.
     if (BUILDINGS[ghost?.what]?.home) for (const b of s.buildings) if (b.type === 'well') round(b.x + 2, b.y + 1, WELL_NEAR);
     if (wide2[ghost?.what] && ghost.tiles[0]) { const d = shapeOf(ghost.what, ghost.face); round(ghost.tiles[0].x + d.w / 2, ghost.tiles[0].y + 1, wide2[ghost.what]); }
@@ -765,9 +766,11 @@ export function view(canvas) {
     if (chosen && chosen.type !== 'farm' && wide2[chosen.type]) round(chosen.x + sizeOf(chosen).w / 2, chosen.y + 1, chosen.type === 'well' ? works('well').steps[chosen.level ?? 0].pump : wide2[chosen.type]);
     // Which wells and farms belong together.
     const pairs = chosen?.type === 'well' && chosen.built >= 1 ? farmsAt(s, chosen).map((b) => [chosen, b]) : chosen && BUILDINGS[chosen.type].fields && chosen.built >= 1 ? wellsOf(s, chosen).map((b) => [chosen, b]) : [];
-    for (const [a, b] of pairs) { const mid = (o) => toScreen(o.x + sizeOf(o).w / 2, o.y + sizeOf(o).h), [ax, ay] = mid(a), [zx, zy] = mid(b); room(Math.min(ax, zx) - 2, Math.min(ay, zy) - 2, Math.abs(ax - zx) + 4, Math.abs(ay - zy) + 4); c.beginPath(); c.moveTo(...mid(a)); c.lineTo(...mid(b)); c.strokeStyle = 'rgba(150,215,255,.95)'; c.lineWidth = 4; c.setLineDash([4, 8]); c.stroke(); c.setLineDash([]); }
+    for (const [a, b] of pairs) { const mid = (o) => toScreen(o.x + sizeOf(o).w / 2, o.y + sizeOf(o).h); c.beginPath(); c.moveTo(...mid(a)); c.lineTo(...mid(b)); c.strokeStyle = 'rgba(150,215,255,.95)'; c.lineWidth = 4; c.setLineDash([4, 8]); c.stroke(); c.setLineDash([]); }
     const owner = select?.kind === 'building' ? s.buildings.find((b) => b.id === select.ref) : select?.kind === 'plot' ? s.buildings.find((b) => b.id === s.plots.find((p) => p.id === select.ref)?.farm) : null;
     if (!ghost?.reach && owner && BUILDINGS[owner.type].fields && owner.built >= 1) ring(owner, true);
+    circles(farms, 'rgba(255,240,170,.1)', 'rgba(255,240,180,.8)');
+    circles(rounds);
   }
   /** Which farm works which plot, written on every plot while a farm or a plot is chosen or a new one is drawn. */
   function owners(s, ghost, select) {
@@ -923,7 +926,7 @@ export function view(canvas) {
   /** What the guide points at: a circle, a field, or the outline of a building. */
   function marked({ ring, spot, box, spots }, ghost) {
     const beat = 0.5 + 0.5 * Math.sin(time * 4), t = camera.tile;
-    if (ring && !ghost) for (const o of [ring].flat()) { const [sx, sy] = toScreen(o.x, o.y); circle(sx, sy, o.r * t); }
+    if (ring && !ghost) circles([ring].flat().map((o) => [...toScreen(o.x, o.y), o.r * t]));
     for (const [x, y] of spots ?? []) { const [sx, sy] = toScreen(x, y); c.fillStyle = `rgba(255,214,90,${0.35 + 0.25 * beat})`; c.fillRect(sx, sy, t, t); c.strokeStyle = GOLD; c.lineWidth = 3; c.strokeRect(sx, sy, t, t); }
     const { x, y, w, h } = box ?? (spot ? { x: spot.x, y: spot.y, ...(BUILDINGS[spot.what] ? shapeOf(spot.what) : { w: 1, h: 1 }) } : {});
     if (!w) return;
@@ -932,7 +935,15 @@ export function view(canvas) {
     c.strokeStyle = GOLD; c.lineWidth = 4; c.setLineDash([12, 7]); c.strokeRect(sx, sy, w * t, h * t); c.setLineDash([]);
     if (spot && !ghost?.ok) sprite(spot.what, x + w / 2, y + h + 0.12, { alpha: 0.45 + 0.15 * beat });
   }
-  const circle = (sx, sy, r) => { room(sx - r - 2, sy - r - 2, r * 2 + 4, r * 2 + 4); c.beginPath(); c.arc(sx, sy, r, 0, 7); c.fillStyle = 'rgba(190,226,255,.16)'; c.fill(); c.strokeStyle = 'rgba(220,240,255,.9)'; c.lineWidth = 3; c.setLineDash([10, 8]); c.stroke(); c.setLineDash([]); };
+  /** Circles in one light tint, so that it does not add up where they overlap. A strong one has a thicker line. */
+  function circles(list, tint = 'rgba(190,226,255,.12)', line = 'rgba(220,240,255,.9)') {
+    if (!list.length) return;
+    c.beginPath(); for (const [x, y, r] of list) { c.moveTo(x + r, y); c.arc(x, y, r, 0, 7); }
+    c.fillStyle = tint; c.fill();
+    c.strokeStyle = line; c.setLineDash([10, 8]);
+    for (const [x, y, r, strong = true] of list) { c.lineWidth = strong ? 3 : 2; c.beginPath(); c.arc(x, y, r, 0, 7); c.stroke(); }
+    c.setLineDash([]);
+  }
   let lanterns = { till: -1, list: [] };
   function light(s, near) {
     if (!eve) return;
