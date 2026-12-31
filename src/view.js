@@ -1,6 +1,6 @@
 // Draws the valley. Knows nothing about rules beyond reading the state.
 import { W, H, cell, chance, WATER, GRASS, TREES, paved, riverAt, armAt, onWater, regionAt, MARKS, ROAD_Y } from './map.js';
-import { BUILDINGS, DRY, changed, grown, reachOf, seasonOf, ways, outputsOf, sellers, LODGE_REACH, WELL_NEAR, riseOf, seen, treesOn, shapeOf, sizeOf, troubleOf, wellsOf, farmsAt, shopOf, doorOf } from './rules.js';
+import { BUILDINGS, DRY, changed, grown, reachOf, seasonOf, ways, outputsOf, sellers, LODGE_REACH, WELL_NEAR, riseOf, seen, treesOn, shapeOf, sizeOf, troubleOf, spent, wellsOf, farmsAt, shopOf, doorOf } from './rules.js';
 import { PROJECTS } from './projects.js';
 import { problem, charm, canMoveUp } from './village.js';
 import { nature } from './nature.js';
@@ -187,6 +187,8 @@ const facing = (name, face) => { const side = face ? `${name}${face === 2 ? '_ba
 const drawn = (b) => facing(front(b), b.face);
 
 /** Drawings for the map of the valley, always from the front. x, y: where they stand. */
+// Cracks in the soil on a grid of 16 by 16: left, top, width, height.
+const CRACKS = [[2, 3, 3, 1], [5, 4, 2, 1], [6, 5, 1, 3], [7, 8, 3, 1], [10, 9, 1, 3], [11, 12, 3, 1], [10, 6, 3, 1], [9, 7, 1, 1], [13, 5, 1, 1], [3, 10, 1, 3], [4, 9, 3, 1]];
 export const small = {
   tree: (kind, look) => [`${kind}_${look}`, kind].find((name) => places[name]),
   house: (b) => (b.built >= 1 ? front(b) : 'site'),
@@ -588,11 +590,13 @@ export function view(canvas) {
       const x = p.x + (k % p.w), y = p.y + Math.floor(k / p.w);
       if (!inside(x, y, 1)) return;
       // Wet soil is dark, worn soil is pale, both in a few steps.
-      const wet = o.water >= DRY ? Math.ceil((o.water - DRY) / 12) : 0, worn = o.soil < 65 ? Math.ceil((65 - o.soil) / 8) : 0;
-      if (wet || worn) put(-9, `${x},${y}w${wet}s${worn}`, () => {
+      const wet = o.water >= DRY ? Math.ceil((o.water - DRY) / 12) : 0, worn = o.soil < 65 ? Math.ceil((65 - o.soil) / 8) : 0, dead = spent(o);
+      if (wet || worn) put(-9, `${x},${y}w${wet}s${worn}${dead ? 'x' : ''}`, () => {
         const [sx, sy] = toScreen(x, y), t = camera.tile;
         if (wet) { c.fillStyle = `rgba(40,20,8,${wet * 0.06})`; c.fillRect(sx, sy, t, t); }
         if (worn) { c.fillStyle = `rgba(214,188,146,${Math.min(0.5, (worn * 8) / 90)})`; c.fillRect(sx, sy, t, t); }
+        // Exhausted soil has cracks.
+        if (dead) { const q = t / 16, flip = chance(x, y, 101) > 0.5; c.fillStyle = 'rgba(74,41,22,.75)'; for (const [a, b, w, h] of CRACKS) c.fillRect(sx + (flip ? 16 - a - w : a) * q, sy + b * q, w * q, h * q); }
       });
       // Seeds lie in the furrows: bright while waiting, half covered once sown.
       if (o.plan || (o.crop && o.growth < 0.12)) put(-9, `${x},${y}${o.plan ? 'p' : 'c'}${o.plan ?? o.crop}`, () => {

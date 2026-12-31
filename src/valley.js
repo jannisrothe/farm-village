@@ -105,11 +105,22 @@ export function freePlot(s, b, w, h) {
   }
   return best;
 }
+/** Everything a new village takes, and whether it is there. */
+export function foundingNeeds(s) {
+  const home = capital(s), coins = foundingCoins(s), food = Math.floor(spareFood(home));
+  return [
+    { text: `A landing stage in ${home.title}${ready(home, 'dock').length ? '' : ', under Build, Farm and trade. It stands half in the water'}`, ok: ready(home, 'dock').length > 0 },
+    { text: `${coins} coins, you have ${Math.floor(s.coins)}`, ok: s.coins >= coins },
+    { text: `${FOUNDING.wood} wood, you have ${Math.floor(home.wood)}`, ok: home.wood >= FOUNDING.wood },
+    { text: `${FOUNDING.planks} planks, you have ${Math.floor(home.planks)}`, ok: home.planks >= FOUNDING.planks },
+    { text: `${FOUNDING.food} food the families can spare, you have ${food}`, ok: food >= FOUNDING.food },
+  ];
+}
 export function canFound(s, id) {
   const home = capital(s);
   if (s.villages.some((v) => v.place === id)) return no('A village stands here');
   if (!s.seen[id]) return no('Not explored yet');
-  if (s.stage < 4) return no('From the valley stage, with 30 homes and 4 townhouses');
+  if (s.stage < 3) return no('From market town');
   if (!ready(home, 'dock').length) return no(`${home.title} needs a landing stage`);
   if (s.coins < foundingCoins(s)) return no(`Needs ${foundingCoins(s)} coins`);
   if (home.wood < FOUNDING.wood || home.planks < FOUNDING.planks) return no(`Needs ${FOUNDING.wood} wood and ${FOUNDING.planks} planks`);

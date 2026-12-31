@@ -1,7 +1,7 @@
 // A steward runs a village by your rules and never spends more a day than you allow.
-import { DAY, CROPS, BUILDINGS, RISE, homes, ready, familyOf, farms, farmersOf, unhired, tilesOf, doorOf, go, open, sow, place, addPlot, plotTiles, livedIn, foodFor, wellNear, costOf, moveUp, person, tell, touch, hired, stored, room, grown, markTree, tilesPer, upgrades, buy } from './rules.js';
+import { DAY, CROPS, BUILDINGS, RISE, homes, ready, familyOf, farms, farmersOf, unhired, tilesOf, doorOf, go, open, sow, place, addPlot, plotTiles, livedIn, foodFor, wellNear, costOf, moveUp, person, tell, touch, hired, stored, room, grown, markTree, tilesPer, upgrades, buy, spent } from './rules.js';
 import { W, TREES, placeAt } from './map.js';
-import { hire, bestCrop, nextCrop, canMoveUp, placesOf, workersOf, problem } from './village.js';
+import { hire, bestCrop, nextCrop, cure, canMoveUp, placesOf, workersOf, problem } from './village.js';
 import { freeSpot, freePlot } from './valley.js';
 
 const no = (why) => ({ ok: false, why });
@@ -54,7 +54,7 @@ function round(s, r) {
     for (const p of s.plots) {
       const bare = p.cells.filter((c) => !c.crop && !c.plan).length;
       if (bare < p.cells.length / 2) continue;
-      const crop = p.again ? nextCrop(s, p) : bestCrop(s, p, forSeeds());
+      const help = cure(s, p, p.cells.find(spent)), crop = help !== undefined ? help : p.again ? nextCrop(s, p) : bestCrop(s, p, forSeeds());
       if (crop && left() >= bare * CROPS[crop].seed) { r.seeds = (r.seeds ?? 0) + pay(() => sow(s, crop, plotTiles(p))).coins; }
     }
   }

@@ -4,7 +4,7 @@ import { wake, single, forget } from './world.js';
 import { route, cost, gridOf } from './path.js';
 import { TOOLS, SEEDS, CARTS, tool, cartOf, manages, works, step } from './upgrades.js';
 import { guests, sellerWork, shopOf, sellers } from './shop.js';
-import { is, sailing, gateOf, seen, tended, comeBack, freeSpot } from './valley.js';
+import { LANDS, is, sailing, gateOf, seen, tended, comeBack, freeSpot } from './valley.js';
 import { stewardWork } from './steward.js';
 import { ANIMALS, wild, closeTo, LIVELY, POLLEN } from './nature.js';
 import { knows, during, firstTime, dayInTown } from './town.js';
@@ -109,13 +109,19 @@ export const plotAt = (s, x, y) => s.plots.find((p) => x >= p.x && y >= p.y && x
 export const spotAt = (s, x, y) => { const p = plotAt(s, x, y); return p ? p.cells[(y - p.y) * p.w + x - p.x] : null; };
 export const builders = (s) => { const at = ready(s, 'yard').map((b) => b.id); return s.people.filter((p) => at.includes(p.job)); };
 export const busy = (s) => builders(s).filter((p) => p.task && ['build', 'chop'].includes(p.task.type)).length;
-export const open = (s, id) => (CROPS[id]?.stage ?? BUILDINGS[id]?.stage ?? PATHS[id]?.stage ?? DECOR[id]?.stage ?? 0) <= s.stage;
+/** Crops of another land open once someone has explored it. */
+export const open = (s, id) => (!CROPS[id]?.land || CROPS[id].land === 'home' || !!s.seen[CROPS[id].land] || s.villages.some((v) => v.place === CROPS[id].land)) && (CROPS[id]?.stage ?? BUILDINGS[id]?.stage ?? PATHS[id]?.stage ?? DECOR[id]?.stage ?? 0) <= s.stage;
 const flat = (kind) => !kind || FLAT.includes(kind);
 export const yieldOf = (s, crop) => CROPS[crop].yields * SEEDS[s.seeds[crop]].more * (knows(s, 'harvest') ? 1.2 : 1) * ((crop === 'grape' && is(s, 'wine')) || (crop === 'mushroom' && is(s, 'forest')) ? 1.25 : 1);
 /** How much of a harvest a plant of this quality gives. Poor soil and thirst lower the quality, so they cost harvest as well. */
 export const bounty = (q) => (q >= 70 ? 1 + (Math.min(100, q) - 70) / 200 : Math.max(0.35, 1 - (70 - q) / 80));
 /** Plants on tired soil grow more slowly. */
 export const POOR = 40, TIRED = 65;
+// Bare soil below the first number is exhausted. Until a rest or beans bring it back to the second, nothing but beans can be sown.
+export const SPENT = 20, FIT = 40;
+export const spent = (c) => !c.crop && !c.plan && (!!c.spent || c.soil < SPENT);
+/** Whether the soil of this tile lets a crop be sown. */
+export const bears = (c, crop) => !spent(c) || CROPS[crop].soil > 0;
 export const soilPace = (soil) => (soil < POOR ? 0.6 : soil < TIRED ? 0.85 : 1);
 // ---------- water ----------
 /** How much water a well has now. */
@@ -156,7 +162,9 @@ export const WITHER = 24;
 export function troubleOf(p) {
   const grow = p.cells.filter((c) => c.crop && !c.ripe), dry = grow.filter((c) => c.water < DRY / 2).length;
   if (dry && dry * 3 >= grow.length) return 'dry';
-  return soilOf(p) < POOR ? 'poor' : null;
+  // Where beans grow already, help is on the way.
+  if (p.cells.filter((c) => CROPS[c.crop ?? c.plan]?.soil > 0).length * 2 >= p.cells.length) return null;
+  return soilOf(p) < POOR || p.cells.filter(spent).length * 3 >= p.cells.length ? 'poor' : null;
 }
 export const soilOf = (p) => p.cells.reduce((n, c) => n + c.soil, 0) / p.cells.length;
 export const waterOf = (p) => p.cells.reduce((n, c) => n + c.water, 0) / p.cells.length;
@@ -388,7 +396,10 @@ const blocks = (s, box, own, door) => { const cut = cutsOff(s, box, own, door); 
 export function outside(s, x, y) {
   if (cell(x, y) < 0) return 'That is outside the valley';
   if (!seen(s, x, y)) return 'Nobody has explored this land yet';
-  return placeAt(x, y) === s.place ? null : `Too far from ${s.title}`;
+  const place = placeAt(x, y), other = s.villages.find((v) => v.place === place);
+  if (place === s.place) return null;
+  if (!place) return 'Nobody can live here. This land stays wild';
+  return other ? `This land belongs to ${other.title}` : `${LANDS[place].name}: start a village here first. Open Valley, then Villages`;
 }
 
 // ---------- plots ----------
@@ -496,7 +507,7 @@ export function sow(s, crop, tiles, foreman = false) {
   for (const [x, y] of tiles) {
     const c = spotAt(s, x, y);
     if (s.coins < CROPS[crop].seed) break;
-    if (!c || c.crop || c.plan || !takes(crop, x, y)) continue;
+    if (!c || c.crop || c.plan || !takes(crop, x, y) || !bears(c, crop)) continue;
     book(s, 'Fields and seeds', -CROPS[crop].seed);
     c.plan = crop;
     if (!foreman) c.own = crop;
@@ -1166,7 +1177,7 @@ function fieldsGrow(s, dt) {
     const warm = underGlass(s, p, glass) ? 1 : 0;
     for (const c of p.cells) {
       c.water = Math.max(0, c.water - season.dries * dt * (during(s, 'dry') ? 2 : 1));
-      if (!c.crop) { c.soil = Math.min(90, c.soil + 0.2 * dt * (knows(s, 'compost') ? 2 : 1)); continue; }
+      if (!c.crop) { c.soil = Math.min(90, c.soil + 0.2 * dt * (knows(s, 'compost') ? 2 : 1)); if (c.soil >= FIT) delete c.spent; else if (c.soil < SPENT) c.spent = true; continue; }
       if (c.ripe > 0) { c.ripe += dt; if (c.ripe > 14) c.q = Math.max(15, c.q - 1.5 * dt); continue; }
       const dry = c.water < DRY / 2;
       if (dry) c.q = Math.max(15, c.q - dt);
@@ -1236,7 +1247,7 @@ export function advice(s) {
   if (idle && vacant.some((b) => canWork(s, unhired(s)[0], b))) return say(`Someone is looking for work, and nobody works at the ${nameOf(s, vacant.find((b) => canWork(s, unhired(s)[0], b))).toLowerCase()}. Click it and hire someone.`, vacant.find((b) => canWork(s, unhired(s)[0], b)).id);
   const hurt = (kind) => { const found = s.plots.filter((p) => troubleOf(p) === kind), list = found.filter((p) => p.farm === found[0].farm); return list.length && { list, at: s.buildings.find((b) => b.id === list[0].farm) }; }, dry = hurt('dry'), poor = hurt('poor');
   if (dry) return say(`${dry.list.length === 1 ? 'A field' : `${dry.list.length} fields`} of ${nameOf(s, dry.at)} ${dry.list.length === 1 ? 'is' : 'are'} drying out. ${waterFor(s, dry.at) ? 'The farmers can\'t keep up: more hands or a better can help.' : wellsOf(s, dry.at).length ? 'Its wells give too little water. Improve one or build another.' : 'It has no well close by, so water comes from far away. Build one near the farm.'}`, dry.at?.id);
-  if (poor) return say(`The soil of ${poor.list.length === 1 ? 'a field' : `${poor.list.length} fields`} of ${nameOf(s, poor.at)} is worn out, so little grows there. ${s.stage ? 'Sow beans, or let it rest for a few days.' : 'Let it rest for a few days.'}`, poor.at?.id);
+  if (poor) return say(`The soil of ${poor.list.length === 1 ? 'a field' : `${poor.list.length} fields`} of ${nameOf(s, poor.at)} is worn out, so little grows there. Below ${SPENT} of 100 nothing but beans can be sown. ${s.stage ? 'Sow beans, or let it rest for a few days.' : 'Let it rest for a few days.'}`, poor.at?.id);
   if (idle > 5) return say(`${idle} people have no work. A second person makes any workplace faster, or build another one.`);
   if (s.wood < 10 && !s.buildings.some((b) => b.type === 'lodge')) return say('Wood is running low. A woodcutter\'s lodge near the trees brings more, or mark trees with Clear.');
   // A woodcutter who can't get to one tree takes the next, so that is no news.

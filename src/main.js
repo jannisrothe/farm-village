@@ -193,6 +193,7 @@ function doors(more = null, paths = false) {
   const net = g.streets(s, more, paths);
   return s.buildings.filter((b) => b.type === 'barn' || g.carted(b.type)).map((b) => { const at = g.doorOf(b); return { x: at[0], y: at[1], on: g.onStreet(s, at, net) }; });
 }
+const EXHAUSTED = `Exhausted soil: only beans, or a rest until it is back at ${g.FIT}`;
 /** What the tool would do right now: tiles with their state, the sum and why not. */
 function quote() {
   if (!tool || !hover) return null;
@@ -205,9 +206,9 @@ function quote() {
   if (tool === 'grove') { const trees = g.grove(s, tiles), n = Math.min(trees.length, Math.floor(s.coins / g.GROVE_COST)); return { tiles: tiles.map(([x, y]) => ({ x, y, ok: g.fits(s, 'oak', x, y).ok })), trees: trees.slice(0, n), warn: n && thin(n * g.GROVE_COST), bad: !n, text: n ? `${count(n, 'tree')}, ${n * g.GROVE_COST} coins` : drag ? 'No room for trees' : 'Drag to plant a grove' }; }
   if (g.CROPS[tool]) {
     const seed = g.CROPS[tool].seed; let n = 0;
-    const list = tiles.map(([x, y]) => { const c = g.spotAt(s, x, y), ok = !!c && !c.crop && !c.plan && g.takes(tool, x, y) && (n + 1) * seed <= s.coins; if (ok) n++; return { x, y, ok }; });
+    const list = tiles.map(([x, y]) => { const c = g.spotAt(s, x, y), ok = !!c && !c.crop && !c.plan && g.takes(tool, x, y) && g.bears(c, tool) && (n + 1) * seed <= s.coins; if (ok) n++; return { x, y, ok }; });
     if (!n && tiles.length === 1 && g.spotAt(s, ...tiles[0])?.crop) return null;
-    return { tiles: list, warn: n && thin(n * seed), text: n ? `${count(n, 'tile')}, ${n * seed} coins` : s.coins < seed ? 'Not enough coins' : list.some((t) => g.plotAt(s, t.x, t.y)) ? (list.some((t) => g.plotAt(s, t.x, t.y) && !g.takes(tool, t.x, t.y)) ? (g.CROPS[tool].land ? g.CROPS[tool].note.split('.')[0] : 'Only grows near water') : 'Already sown') : 'Seeds need a plot. Draw one first', bad: !n };
+    return { tiles: list, warn: n && thin(n * seed), text: n ? `${count(n, 'tile')}, ${n * seed} coins` : s.coins < seed ? 'Not enough coins' : list.some((t) => { const c = g.spotAt(s, t.x, t.y); return c && !g.bears(c, tool); }) ? EXHAUSTED : list.some((t) => g.plotAt(s, t.x, t.y)) ? (list.some((t) => g.plotAt(s, t.x, t.y) && !g.takes(tool, t.x, t.y)) ? (g.CROPS[tool].land ? g.CROPS[tool].note.split('.')[0] : 'Only grows near water') : 'Already sown') : 'Seeds need a plot. Draw one first', bad: !n };
   }
   if (tool === 'clear') {
     if (tiles.length === 1) return over ? { tiles: [], text: over.text } : { tiles: [{ x: hover[0], y: hover[1], ok: clearable(tiles).length > 0 }], text: clearable(tiles).length ? 'Clear this' : 'Nothing to clear here', bad: !clearable(tiles).length };
@@ -487,7 +488,7 @@ function card() {
   /** Water, soil and what they do to the harvest, for some plots. */
   const state = (plots) => {
     const mean = (of) => plots.reduce((n, p) => n + of(p) * p.cells.length, 0) / plots.reduce((n, p) => n + p.cells.length, 0), water = mean(g.waterOf), soil = mean(g.soilOf);
-    rows.push(['Water', `${Math.round(water)} of 100, ${water < g.DRY / 2 ? 'dry' : water < g.DRY ? 'low' : 'good'}`], ['Soil', `${Math.round(soil)} of 100, ${soil < g.POOR ? 'worn out' : soil < g.TIRED ? 'tired' : 'rich'}`], ['Harvest to expect', `${Math.round(g.hopeOf(plots) * 100)}%`]);
+    rows.push(['Water', `${Math.round(water)} of 100, ${water < g.DRY / 2 ? 'dry' : water < g.DRY ? 'low' : 'good'}`], ['Soil', `${Math.round(soil)} of 100, ${soil < g.SPENT ? 'exhausted' : soil < g.POOR ? 'worn out' : soil < g.TIRED ? 'tired' : 'rich'}`], ['Harvest to expect', `${Math.round(g.hopeOf(plots) * 100)}%`]);
     const poor = plots.filter((p) => g.soilOf(p) < g.TIRED).length;
     if (plots.some((p) => g.troubleOf(p) === 'dry')) { table(); out.push(el('p', `The plants are thirsty. They grow less than half as fast and lose quality, and after a day without any water they die. ${thirst(g.farmOf(s, plots[0]))}`, { className: 'bad' })); }
     if (poor) { table(); note(`${plots.length > 1 ? `${count(poor, 'plot')} ${poor === 1 ? 'has' : 'have'} tired soil` : 'The soil is tired'}: plants grow more slowly and give less. ${s.stage ? 'Beans make it rich again, and so does a rest.' : 'It recovers while nothing grows on it.'}`); }
@@ -682,8 +683,10 @@ function card() {
     }
     const sorts = bare ? Object.keys(g.CROPS).filter((k) => g.open(s, k) && p.cells.some((_, i) => g.takes(k, p.x + (i % p.w), p.y + Math.floor(i / p.w)))) : [];
     if (bare) {
+      const gone = p.cells.filter(g.spent).length;
+      if (gone) out.push(el('p', `The soil of ${count(gone, 'tile')} is exhausted. ${g.open(s, 'bean') ? 'Only beans grow there' : 'Nothing grows there'} until it has recovered to ${g.FIT} of 100. ${g.open(s, 'bean') ? 'Beans bring it back fastest, a rest takes a few days.' : 'It recovers by itself in a few days.'}`, { className: 'bad' }));
       note('Fill the whole plot with one crop:');
-      pair(...sorts.map((k) => [`Sow ${small(k)}, ${bare * g.CROPS[k].seed}`, () => { const r = g.sow(s, k, g.plotTiles(p)); if (r.n) float(p.x + p.w / 2, p.y, `−${r.coins}`, 'coin'); else say('Not enough coins'); }]));
+      pair(...sorts.map((k) => [`Sow ${small(k)}, ${p.cells.filter((c) => !c.crop && !c.plan && g.bears(c, k)).length * g.CROPS[k].seed}`, () => { const r = g.sow(s, k, g.plotTiles(p)); if (r.n) float(p.x + p.w / 2, p.y, `−${r.coins}`, 'coin'); else say(s.coins < g.CROPS[k].seed ? 'Not enough coins' : EXHAUSTED); }]));
       out.at(-1).querySelectorAll('button').forEach((b, i) => { b.dataset.sow = sorts[i]; });
     }
     pair([picked.sure ? 'Yes, remove it' : 'Remove plot', () => { if (picked.sure || (!grows && !ripe)) { g.removePlot(s, p); picked = null; } else picked.sure = true; }]);
@@ -1045,7 +1048,7 @@ function valleyPage(out) {
   const again = (run) => () => { run(); holding = false; pages(); save(); }, tabs = el('div', '', { className: 'tabs' });
   for (const name of ['Map', 'Neighbours', 'Villages', 'Boats']) { const b = el('button', name, { onclick: again(() => { book.tab = name; }) }); b.setAttribute('aria-pressed', name === book.tab); tabs.append(b); }
   out.push(tabs);
-  const row = (art, title, text, end) => { const r = el('div', '', { className: 'row' }), t = el('div'); t.append(el('strong', title), ...[text].flat().map((o) => el('p', o))); r.append(icon(art, 44), t, end ?? ''); out.push(r); return r; };
+  const row = (art, title, text, end) => { const r = el('div', '', { className: 'row' }), t = el('div'); t.append(el('strong', title), ...[text].flat().map((o) => (o instanceof Node ? o : el('p', o)))); r.append(icon(art, 44), t, end ?? ''); out.push(r); return r; };
   const button = (text, can, run) => { const b = el('button', text, { disabled: !can.ok, onclick: again(run) }); if (!can.ok) b.append(el('small', can.why)); return b; };
   const visit = (x, y) => el('button', 'Go there', { onclick: () => { choose(null, null); book = null; camera.x = x; camera.y = y; v.keep(); holding = false; pages(); } });
   if (book.tab === 'Map') {
@@ -1056,7 +1059,7 @@ function valleyPage(out) {
     out.push(map, el('p', 'Click a place to go there. Light brown land has to be explored first. The blue signs above lead to other villages, where a trader can buy and sell.'));
     for (const id of Object.keys(g.LANDS).sort((a, b) => (b === book.land) - (a === book.land))) {
       const l = g.LANDS[id], known = s.seen[id], gone = g.explorers(s).find((p) => p.trek.land === id);
-      if (known) { row('icon_map', l.name, l.site ? (s.villages.some((n) => n.place === id) ? `${s.villages.find((n) => n.place === id).title} stands here.` : 'Explored. A village could stand here.') : 'Explored.', visit(...l.at)); continue; }
+      if (known) { row('icon_map', l.name, l.site ? (s.villages.some((n) => n.place === id) ? `${s.villages.find((n) => n.place === id).title} stands here.` : 'Explored. To build here, start a village first.') : 'Explored.', l.site && !s.villages.some((n) => n.place === id) ? el('button', 'Start a village', { onclick: again(() => { book.tab = 'Villages'; }) }) : visit(...l.at)); continue; }
       if (gone) { row('icon_boots', l.name, `${gone.name} is on the way and comes back in about ${Math.max(1, Math.round(gone.trek.back - s.hour))} hours.`, el('span', `${Math.round((s.hour - gone.trek.from) / (gone.trek.back - gone.trek.from) * 100)}%`, { className: 'count' })); continue; }
       row('icon_compass', l.name, `Not explored yet. Takes ${l.days === 1 ? 'a day' : `${l.days} days`} and ${l.food} food.`, button('Explore', g.canExplore(s, id), () => { const r = g.explore(s, id); say(r.ok ? `${r.who.name} packs food and sets off.` : r.why); }));
     }
@@ -1066,9 +1069,10 @@ function valleyPage(out) {
       const list = g.homes(n).filter((b) => b.family), mood = list.reduce((m, b) => m + b.mood, 0) / Math.max(1, list.length), wrong = vil.problems(n)[0], at = n.buildings.find((b) => b.type === 'barn');
       row(n.character ? g.CHARACTERS[n.character].own : 'icon_home', n.title, [`${count(g.livedIn(n), 'home')}, ${mood >= 65 || !list.length ? 'content' : mood >= 40 ? 'gets by' : 'unhappy'}. ${n.character ? g.CHARACTERS[n.character].name : 'No character yet'}. ${g.stewardOf(n) ? `Steward: ${g.stewardOf(n).name} ${g.stewardOf(n).family}` : 'No steward'}.`, wrong ? `${wrong.text}.` : `${Math.round(g.stored(n))} of ${g.room(n)} goods in the barn.`], visit(at.x + 2, at.y + 3));
     }
-    for (const [id, o] of Object.entries(g.SITES)) if (!s.villages.some((n) => n.place === id)) {
+    for (const [id, o] of Object.entries(g.SITES).sort(([a], [b]) => !!s.seen[b] - !!s.seen[a])) if (!s.villages.some((n) => n.place === id)) {
       const can = g.canFound(s, id);
-      row('icon_map', s.seen[id] ? `Found ${o.title}` : g.LANDS[id].name, s.seen[id] ? `In the ${g.LANDS[id].name.toLowerCase()}. ${g.foundingCoins(s)} coins, ${g.FOUNDING.wood} wood, ${g.FOUNDING.planks} planks and ${g.FOUNDING.food} food pay for a landing stage, a barn, a builders\' yard, a well, a farm, two huts with families and a boat.` : 'Not explored yet.', button('Found it', can, () => { const r = g.found(s, id); if (!r.ok) return say(r.why); const b = r.village.buildings.find((q) => q.type === 'barn'); camera.x = b.x + 2; camera.y = b.y + 3; v.keep(); book = null; }));
+      const list = el('ul', '', { className: 'checks' }); for (const c of g.foundingNeeds(s)) list.append(el('li', c.text, { className: c.ok ? 'done' : '' }));
+      row('icon_map', s.seen[id] ? `New village in the ${g.LANDS[id].name.toLowerCase()}` : g.LANDS[id].name, s.seen[id] ? [`It will be called ${o.title}. A boat brings two families, and a landing stage, a barn, a builders\' yard, a well, a farm and two huts are ready when they arrive. Then you can build here as you do at home. This takes:`, list] : 'Not explored yet. Send someone there from the Map tab.', button('Start village', can, () => { const r = g.found(s, id); if (!r.ok) return say(r.why); const b = r.village.buildings.find((q) => q.type === 'barn'); camera.x = b.x + 2; camera.y = b.y + 3; v.keep(); book = null; })).classList.toggle('up', !!s.seen[id]);
     }
   } else {
     if (!s.boats.length) return out.push(el('p', 'Boats sail as soon as there is a second village. Every new village brings its own.'));
@@ -1434,6 +1438,8 @@ function found({ land, who }) {
   const box = $('#grown'), l = g.LANDS[land], was = speed;
   box.querySelector('h2').textContent = l.name;
   box.querySelector('div').replaceChildren(el('p', `${who} is back. ${l.text}`), el('p', `${l.gives}.`));
+  // The first step to building here is a village of its own.
+  if (l.site && !s.villages.some((n) => n.place === land)) box.querySelector('div').append(el('p', 'To build here, start a village first. It needs a landing stage at home and goods for the first boat.'), el('button', 'What it takes', { onclick: () => { box.close(); book = { page: 'valley', tab: 'Villages' }; pages(); } }));
   pace(0);
   choose(null, null); book = null; camera.x = l.at[0]; camera.y = l.at[1]; v.keep(); pages();
   box.onclose = () => pace(was || 1);
@@ -1441,7 +1447,9 @@ function found({ land, who }) {
 }
 /** The village under the middle of the screen is the one all panels and tools work on. */
 function here() {
-  if (tool || drag || book) return;
+  // Whoever moves on to another village with a building in hand wants to build it there.
+  const carries = tool && !lead && (g.BUILDINGS[tool] || g.PATHS[tool] || g.DECOR[tool]);
+  if ((tool && !carries) || drag || book) return;
   const place = placeAt(Math.floor(camera.x), Math.floor(camera.y)), close = (n) => Math.min(...n.buildings.map((b) => Math.hypot(b.x - camera.x, b.y - camera.y)));
   // On the lake and the far shore the closest village counts.
   const next = place ? s.villages.find((n) => n.place === place) : s.villages.length > 1 ? s.villages.reduce((a, b) => (close(b) < close(a) ? b : a)) : null;
