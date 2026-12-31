@@ -34,10 +34,10 @@ async function loadTurned() {
 let asked = false;
 const needTurned = (s) => { if (asked || !s.villages.some((v) => v.buildings.some((b) => b.face))) return; asked = true; loadTurned().catch((e) => console.warn('No turned buildings', e)); };
 export async function loadArt() {
-  places = await (await fetch('assets/atlas.json?v=2')).json();
+  places = await (await fetch('assets/atlas.json?v=3')).json();
   places.farmersmarket = places.market;
   const image = new Image();
-  image.src = 'assets/atlas.webp?v=2';
+  image.src = 'assets/atlas.webp?v=3';
   await image.decode();
   solid = painted(image); atlas = sheet(image);
 }
@@ -190,8 +190,6 @@ const drawn = (b) => facing(front(b), b.face);
 /** Drawings for the map of the valley, always from the front. x, y: where they stand. */
 // Cracks in the soil on a grid of 16 by 16: left, top, width, height.
 const CRACKS = [[2, 3, 3, 1], [5, 4, 2, 1], [6, 5, 1, 3], [7, 8, 3, 1], [10, 9, 1, 3], [11, 12, 3, 1], [10, 6, 3, 1], [9, 7, 1, 1], [13, 5, 1, 1], [3, 10, 1, 3], [4, 9, 3, 1]];
-// Until a drawing of its own is there, this stands in the middle of a festival.
-const STANDIN = { spring: 'blossom', summer: 'logs', autumn: 'cone', winter: 'pine_winter' };
 export const small = {
   tree: (kind, look) => [`${kind}_${look}`, kind].find((name) => places[name]),
   house: (b) => (b.built >= 1 ? front(b) : 'site'),
@@ -900,16 +898,15 @@ export function view(canvas) {
   /** The place of a festival: what stands in the middle, tables, musicians, lanterns and flags. The guests are people like any other. */
   function feastOn(f, put, calm) {
     const middle = FEASTS[f.season].middle, x = f.x + MIDDLE[0] + 0.5, y = f.y + MIDDLE[1], flags = FLAGS[f.season], lamp = ([a, b]) => [f.x + a + 0.5, f.y + b + 0.9 - HIGH];
-    put(y + 0.86, () => { shade(x, y + 0.86, 0.8, 0.26); sprite(places[middle] ? middle : STANDIN[f.season], x, y + 1); });
+    put(y + 0.86, () => { shade(x, y + 0.86, 0.8, 0.26); sprite(middle, x, y + 1); });
     for (const [a, b] of TABLES) put(f.y + b + 0.86, () => {
       const mx = f.x + a + 1.5, base = f.y + b;
       shade(mx, base + 0.84, 1.5, 0.2);
-      if (places[`table_${f.season}`]) sprite(`table_${f.season}`, mx, base + 1);
-      else for (const [n, k] of ['bread', 'apple', 'cake'].entries()) sprite(`crate_${k}`, mx + n - 1, base + 0.95);
+      sprite(`table_${f.season}`, mx, base + 1);
     });
     for (const [n, [who, at]] of BAND.entries()) {
       const mx = f.x + at + 0.5, base = f.y + 0.95, beat = Math.floor(time * 3 + n * 0.5) % 2;
-      put(f.y + 0.8, () => { shade(mx, f.y + 0.86, 0.3, 0.1); if (places[`${who}0`]) sprite(`${who}${beat}`, mx, base); else sprite(['visitor2', 'merchant', 'visitor1'][n], mx, base + beat * 0.03, { part: [0, 0, 64, 92] }); });
+      put(f.y + 0.8, () => { shade(mx, f.y + 0.86, 0.3, 0.1); sprite(`${who}${beat}`, mx, base); });
       if (!calm) put(f.y + 1.2, () => { const t = (time * 0.45 + n / 3) % 1; note(mx + 0.3 + Math.sin(t * 6 + n) * 0.15, f.y - 0.5 - t * 0.9, 1 - t, flags[n]); });
     }
     for (const [a, b] of POLES) put(f.y + b + 0.84, () => { shade(f.x + a + 0.5, f.y + b + 0.86, 0.25, 0.1); sprite('lantern', f.x + a + 0.5, f.y + b + 0.98); });
