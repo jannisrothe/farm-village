@@ -1,6 +1,6 @@
 // Draws the valley. Knows nothing about rules beyond reading the state.
 import { W, H, cell, chance, WATER, GRASS, TREES, paved, riverAt, armAt, onWater, regionAt, MARKS, ROAD_Y } from './map.js';
-import { BUILDINGS, DRY, changed, grown, reachOf, seasonOf, ways, outputsOf, sellers, LODGE_REACH, WELL_NEAR, riseOf, seen, treesOn, shapeOf, sizeOf, troubleOf, spent, wellsOf, farmsAt, shopOf, doorOf } from './rules.js';
+import { BUILDINGS, DRY, changed, grown, reachOf, seasonOf, ways, outputsOf, sellers, isShop, customersAt, HALL, STALLS, LODGE_REACH, WELL_NEAR, riseOf, seen, treesOn, shapeOf, sizeOf, troubleOf, spent, wellsOf, farmsAt, shopOf, doorOf, FEASTS, MIDDLE, TABLES, lampsLit } from './rules.js';
 import { PROJECTS } from './projects.js';
 import { problem, charm, canMoveUp } from './village.js';
 import { nature } from './nature.js';
@@ -35,6 +35,7 @@ let asked = false;
 const needTurned = (s) => { if (asked || !s.villages.some((v) => v.buildings.some((b) => b.face))) return; asked = true; loadTurned().catch((e) => console.warn('No turned buildings', e)); };
 export async function loadArt() {
   places = await (await fetch('assets/atlas.json?v=2')).json();
+  places.farmersmarket = places.market;
   const image = new Image();
   image.src = 'assets/atlas.webp?v=2';
   await image.decode();
@@ -171,7 +172,7 @@ const PILE = { clay: ['crate_clay', 1], jars: ['crate_jars', 1], bricks: ['crate
 const CRATES = ['salt', 'glass', 'tea', 'nutcake', 'lemon', 'spice', 'jars', 'cucumber', 'pickles', 'juice', 'potato', 'flatbread', 'stew', 'cherry', 'pear', 'plum', 'radish', 'wheat', 'bean', 'leek', 'cabbage', 'strawberry', 'pumpkin', 'flax', 'bread', 'soup', 'jam', 'linen', 'clothes', 'grape', 'apple', 'mushroom', 'blueberry', 'cake', 'wine', 'furniture', 'dried'];
 // People who work indoors are not drawn.
 /** Work clothes for builders, sellers and carriers. Whoever has none in their size keeps their own. */
-const CLOTHES = { yard: { man: 'builder' }, shop: { woman: 'seller' }, barn: { man: 'porter' }, dock: { man: 'porter' } };
+const CLOTHES = { yard: { man: 'builder' }, shop: { woman: 'seller' }, farmersmarket: { woman: 'seller' }, barn: { man: 'porter' }, dock: { man: 'porter' } };
 const dressed = (n, p) => { const at = n.buildings.find((b) => b.id === p.job), who = CLOTHES[p.lead ? 'yard' : at?.type]?.[p.who], load = p.bag ? { basketSize: at?.tools?.cart ?? 0 } : null; return who || load ? { ...p, ...load, ...(who ? { who, look: who === 'seller' ? (p.look ?? 0) % 3 : 0 } : {}) } : p; };
 const away = (p) => p.inside || p.trek || (['make', 'teach', 'tend'].includes(p.task?.type) && !p.way.length);
 const lived = (b) => !BUILDINGS[b.type].tier || b.family;
@@ -180,7 +181,7 @@ const HANDS = { sow: 0.34, water: 0.36, dig: 0.42, hammer0: 0.5, hammer1: 0.36, 
 const GOLD = '#ffe9a0', RED = '#e2452c';
 const BACK = { spring: '#4f6420', summer: '#47621f', autumn: '#6d5c22', winter: '#c9d4da' };
 export const lookOf = (s, forced) => forced ?? seasonOf(s).id;
-const front = (b) => (b.type === 'shop' ? ['shop', 'shop2', 'market'][Math.min(2, b.level ?? 0)] : ['barn', 'well', 'dock', 'farm'].includes(b.type) && b.level ? `${b.type}2` : b.type);
+const front = (b) => (b.type === 'shop' ? ['shop', 'shop2', 'market'][Math.min(2, b.level ?? 0)] : b.type === 'farmersmarket' ? 'market' : ['barn', 'well', 'dock', 'farm'].includes(b.type) && b.level ? `${b.type}2` : b.type);
 
 /** The drawing for the side that shows. Left is the right side mirrored. */
 const facing = (name, face) => { const side = face ? `${name}${face === 2 ? '_back' : '_side'}` : name; return places[side] ? side : name; };
@@ -189,6 +190,8 @@ const drawn = (b) => facing(front(b), b.face);
 /** Drawings for the map of the valley, always from the front. x, y: where they stand. */
 // Cracks in the soil on a grid of 16 by 16: left, top, width, height.
 const CRACKS = [[2, 3, 3, 1], [5, 4, 2, 1], [6, 5, 1, 3], [7, 8, 3, 1], [10, 9, 1, 3], [11, 12, 3, 1], [10, 6, 3, 1], [9, 7, 1, 1], [13, 5, 1, 1], [3, 10, 1, 3], [4, 9, 3, 1]];
+// Until a drawing of its own is there, this stands in the middle of a festival.
+const STANDIN = { spring: 'blossom', summer: 'logs', autumn: 'cone', winter: 'pine_winter' };
 export const small = {
   tree: (kind, look) => [`${kind}_${look}`, kind].find((name) => places[name]),
   house: (b) => (b.built >= 1 ? front(b) : 'site'),
@@ -375,7 +378,7 @@ export function view(canvas) {
     const calm = ease.level > 1;
     time += dt; hits = []; white = look === 'winter';
     if (!white && winter) { winter = null; snowed.clear(); }
-    eve = Math.max(0, Math.min(1, eve + (s.evening ? dt : -dt) / 2.5));
+    eve = Math.max(0, Math.min(1, eve + (s.evening || lampsLit(s) ? dt : -dt) / 2.5));
     camera.tile += (camera.want - camera.tile) * Math.min(1, dt * 14);
     if (Math.abs(camera.want - camera.tile) < 0.4) camera.tile = camera.want;
     keep();
@@ -426,6 +429,7 @@ export function view(canvas) {
       if (b.type === 'greatbridge') continue;
       const { w, h } = sizeOf(b), base = b.y + h, colour = mark('building', b.id), own = { hit: { kind: 'building', ref: b.id }, mark: colour };
       if (b.x > x1 + 3 || b.x + w < x0 - 3 || b.y > y1 + 6 || base < y0 - 2) continue;
+      if (b.type === 'farmersmarket') { stalls(n, b, put, mark, own, colour); continue; }
       if (b.type === 'shop' && b.built >= 1) { behind(n, b, put, mark); if (colour || b.work) shop(n, b, (y, _, paint) => put(y + 0.01, paint), own); continue; }
       if (colour || !rests(b)) put(base - 0.14, () => house(b, own));
       if (b.type === 'mill' && b.built >= 1) put(base - (b.face === 2 ? 0.16 : 0.13), () => sails(n, b, b.x + w / 2, base));
@@ -433,6 +437,7 @@ export function view(canvas) {
     }
     for (const p of n.people) if (onScreen(p) && !away(p) && !p.counter) put(p.y + (['chop', 'fell'].includes(p.task?.type) && !p.way.length ? 1.2 : 0.8), () => body(dressed(n, p), { hit: { kind: 'person', ref: p }, mark: mark('person', p) }));
     }
+    if (s.party && s.party.x < x1 + 3 && s.party.x + 12 > x0 && s.party.y < y1 + 4 && s.party.y + 11 > y0) feastOn(s.party, put, calm);
     for (const v of s.visitors) if (onScreen(v)) put(v.y + 0.8, () => { body(v, { hit: { kind: 'visitor', ref: v }, mark: mark('visitor', v) }); bubble(s, v); });
     for (const a of wild) {
       const alpha = a.show;
@@ -457,7 +462,7 @@ export function view(canvas) {
     for (const n of near) for (const b of n.buildings) {
       const name = drawn(b), share = places[name].turned ? (b.face === 1 ? 1 - places[name][4] : places[name][4]) : null, at = CHIMNEY[front(b)] && (share === null ? CHIMNEY[name] : [share, 0.02]);
       if (!at || b.built < 1 || !lived(b) || (['bakery', 'marketinn', 'orchard', 'picklehouse', 'brickworks', 'oven', 'inn'].includes(b.type) && !n.people.some((p) => p.job === b.id && p.task?.type === 'make'))) continue;
-      const [, , w, h] = places[name], { w: bw, h: tall } = sizeOf(b), bh = b.type === 'shop' ? 2 : tall;
+      const [, , w, h] = places[name], { w: bw, h: tall } = sizeOf(b), bh = isShop(b) ? 2 : tall;
       for (let i = 0; i < (calm ? 0 : puffs); i++) {
         const t = (time * 0.16 + i / puffs + b.id * 0.13) % 1, [sx, sy] = toScreen(b.x + bw / 2 + ((at[0] - 0.5) * w) / 64 + t * 0.7 + Math.sin(t * 7 + i) * 0.08, b.y + bh + 0.12 - ((1 - at[1]) * h) / 64 - t * 1.7);
         const q = (0.09 + t * 0.2) * camera.tile; spot(SMOKE, sx, sy, q, q, 0.55 * (1 - t));
@@ -522,7 +527,7 @@ export function view(canvas) {
   const placesAt = [[3], [2, 4], [1, 3, 5]], spotsOf = (all) => placesAt[Math.min(all.length, 3) - 1] ?? [];
   /** The house behind, the counter with the goods in front. The sellers stand between them. */
   function shop(s, b, put, own) {
-    const mx = b.x + BUILDINGS.shop.w / 2, y = b.y + 2, spots = spotsOf(sellers(s));
+    const mx = b.x + BUILDINGS.shop.w / 2, y = b.y + 2, spots = spotsOf(sellers(s, b));
     put(y - 0.15, `shop${drawn(b)}`, () => { shade(mx, y - 0.4, 3, 0.7); const box = sprite(drawn(b), mx, y + 0.12, { ...own, cold: true }); if (box && b.work) bar(box[0] + box[2] / 2, box[1] - 10, b.work); });
     // What lies on the counter is what can be bought. Seven places: the sellers have theirs, goods lie on the others.
     const free = [0, 1, 2, 3, 4, 5, 6].filter((n) => !spots.includes(n)), goods = Object.entries(b.store).filter(([k, o]) => o.n >= 1 && places[`crate_${k}`]).sort((p, q) => q[1].n - p[1].n).slice(0, free.length).map(([k]) => k);
@@ -532,8 +537,25 @@ export function view(canvas) {
     });
   }
   function behind(s, b, put, mark) {
-    const mx = b.x + BUILDINGS.shop.w / 2, y = b.y + 2, all = sellers(s), spots = spotsOf(all), busy = s.visitors.some((v) => v.phase === 'buy');
+    const mx = b.x + BUILDINGS.shop.w / 2, y = b.y + 2, all = sellers(s, b), spots = spotsOf(all), busy = customersAt(s, b).some((v) => v.phase === 'buy');
     all.forEach((p, n) => { if (p.counter && spots[n] !== undefined) put(y + 0.6, () => body({ ...dressed(s, p), x: mx + (spots[n] - 3) * 0.68 - 0.5, y: y - 0.52 + (busy ? Math.abs(Math.sin(time * 4 + n)) * 0.04 : 0), dir: 'down', way: [] }, { hit: { kind: 'person', ref: p }, mark: mark('person', p) })); });
+  }
+
+  // ---------- the farmers market ----------
+  /** The hall at the back and the stalls around the square. While it is being built only the hall stands. */
+  function square(b, put, own) {
+    const mx = b.x + HALL[0] + HALL[2] / 2, y = b.y + HALL[1] + HALL[3];
+    put(y - 0.15, `market${b.level}`, () => { shade(mx, y - 0.4, 3, 0.7); const box = sprite('market', mx, y + 0.12, { ...own, cold: true }); if (box && b.work) bar(box[0] + box[2] / 2, box[1] - 10, b.work); });
+    STALLS.forEach((o, n) => {
+      const x = b.x + o.x + 1.5, base = b.y + o.y + 1;
+      if (b.level) put(base - 0.14, `stall${n}`, () => { shade(x, base - 0.3, 1.6, 0.5); sprite(o.art, x, base + 0.1, { ...own, cold: true, grow: 0.95 }); });
+      else put(base - 0.14, `site${n}`, () => sprite(n % 2 ? 'stack' : 'logs', x, base + 0.1, own));
+    });
+  }
+  /** The sellers of the market, and the whole square again while it is chosen or being built. */
+  function stalls(s, b, put, mark, own, colour) {
+    if (colour || b.work) square(b, (y, _, paint) => put(y + 0.01, paint), own);
+    for (const p of sellers(s, b)) if (p.counter) put(p.y + 0.8, () => body({ ...dressed(s, p), dir: 'down', way: [] }, { hit: { kind: 'person', ref: p }, mark: mark('person', p) }));
   }
 
   // ---------- layers ----------
@@ -671,6 +693,7 @@ export function view(canvas) {
       const { w, h } = sizeOf(b), y = b.y + h;
       if (b.built < 1 || b.type === 'greatbridge' || b.x > x1 + 2 || b.x + w < x0 - 2 || b.y > y1 + 5 || y < y0 - 2) continue;
       const own = { hit: { kind: 'building', ref: b.id } };
+      if (b.type === 'farmersmarket') { if (!b.work) square(b, put, own); continue; }
       if (b.type === 'shop') { if (!b.work) shop(n, b, put, own); continue; }
       if (rests(b)) put(y - 0.15, `b${b.id}${drawn(b)}${b.x},${b.y},${b.face}`, () => house(b, own));
       // Goods and logs stand beside the barn, and so does what went bad today.
@@ -857,6 +880,48 @@ export function view(canvas) {
     else if (!at(-1, 0)) sprite('post', x + 0.5, y + 0.85, { grow: 0.72, ...own });
   }
 
+  // ---------- festivals ----------
+  const FLAGS = { spring: ['#f2a7b8', '#fff6d8', '#8fbf5a'], summer: ['#e9533a', '#f6c445', '#fff6d8'], autumn: ['#d8772c', '#e9ab3a', '#8a3b22'], winter: ['#c0392b', '#fff6ee', '#4f7f4a'] };
+  const POLES = [[0, 0], [4, 0], [8, 0], [0, 5], [8, 5]], BAND = [['fiddler', 2], ['drummer', 3], ['piper', 5]], HIGH = 1.05;
+  /** A string of flags from one lantern to the next, hanging through a little. */
+  function garland([ax, ay], [bx, by], colours) {
+    const [x0, y0] = toScreen(ax, ay), [x1, y1] = toScreen(bx, by), px = camera.tile / 32, n = Math.max(3, Math.round(Math.hypot(bx - ax, by - ay) * 2.6)), sag = 0.42 * camera.tile;
+    const at = (t) => [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + sag * 4 * t * (1 - t)];
+    room(Math.min(x0, x1), Math.min(y0, y1), Math.abs(x1 - x0) + px, Math.abs(y1 - y0) + sag + 9 * px);
+    clipped(() => {
+      c.fillStyle = '#4a2916';
+      for (let i = 0, steps = n * 5; i <= steps; i++) { const [x, y] = at(i / steps); c.fillRect(Math.round(x), Math.round(y), Math.ceil(px * 2), Math.ceil(px)); }
+      for (let i = 0; i < n; i++) {
+        const [x, y] = at((i + 0.5) / n), sway = Math.sin(time * 2 + i) * px * 0.6;
+        for (const [wide, dy, tone] of [[8, 0, '#4a2916'], [6, 1, colours[i % 3]], [4, 3, colours[i % 3]], [2, 5, colours[i % 3]]]) { c.fillStyle = tone; c.fillRect(x - (wide / 2) * px + (sway * dy) / 5, y + (1 + dy) * px, wide * px, 2 * px); }
+      }
+    });
+  }
+  /** The place of a festival: what stands in the middle, tables, musicians, lanterns and flags. The guests are people like any other. */
+  function feastOn(f, put, calm) {
+    const middle = FEASTS[f.season].middle, x = f.x + MIDDLE[0] + 0.5, y = f.y + MIDDLE[1], flags = FLAGS[f.season], lamp = ([a, b]) => [f.x + a + 0.5, f.y + b + 0.9 - HIGH];
+    put(y + 0.86, () => { shade(x, y + 0.86, 0.8, 0.26); sprite(places[middle] ? middle : STANDIN[f.season], x, y + 1); });
+    for (const [a, b] of TABLES) put(f.y + b + 0.86, () => {
+      const mx = f.x + a + 1.5, base = f.y + b;
+      shade(mx, base + 0.84, 1.5, 0.2);
+      if (places[`table_${f.season}`]) sprite(`table_${f.season}`, mx, base + 1);
+      else for (const [n, k] of ['bread', 'apple', 'cake'].entries()) sprite(`crate_${k}`, mx + n - 1, base + 0.95);
+    });
+    for (const [n, [who, at]] of BAND.entries()) {
+      const mx = f.x + at + 0.5, base = f.y + 0.95, beat = Math.floor(time * 3 + n * 0.5) % 2;
+      put(f.y + 0.8, () => { shade(mx, f.y + 0.86, 0.3, 0.1); if (places[`${who}0`]) sprite(`${who}${beat}`, mx, base); else sprite(['visitor2', 'merchant', 'visitor1'][n], mx, base + beat * 0.03, { part: [0, 0, 64, 92] }); });
+      if (!calm) put(f.y + 1.2, () => { const t = (time * 0.45 + n / 3) % 1; note(mx + 0.3 + Math.sin(t * 6 + n) * 0.15, f.y - 0.5 - t * 0.9, 1 - t, flags[n]); });
+    }
+    for (const [a, b] of POLES) put(f.y + b + 0.84, () => { shade(f.x + a + 0.5, f.y + b + 0.86, 0.25, 0.1); sprite('lantern', f.x + a + 0.5, f.y + b + 0.98); });
+    for (const n of [0, 1]) put(f.y + 0.7, () => garland(lamp(POLES[n]), lamp(POLES[n + 1]), flags));
+  }
+  /** A note of music that floats up and fades. */
+  function note(x, y, alpha, tone) {
+    const [sx, sy] = toScreen(x, y), q = camera.tile / 24;
+    c.globalAlpha = alpha; for (const [colour, o] of [['#4a2916', 0.6], [tone, 0]]) { c.fillStyle = colour; c.fillRect(sx - o * q, sy + (5 - o) * q, (4 + 2 * o) * q, (3 + 2 * o) * q); c.fillRect(sx + (3 - o) * q, sy - o * q, (1 + 2 * o) * q, (6 + o) * q); c.fillRect(sx + (3 - o) * q, sy - o * q, (4 + 2 * o) * q, (2 + 2 * o) * q); }
+    c.globalAlpha = 1;
+  }
+
   // ---------- people ----------
   /** A swinging hammer, held at its handle. */
   function hammer(x, y, flip) {
@@ -867,7 +932,7 @@ export function view(canvas) {
     c.restore();
   }
   function body(p, own) {
-    const moving = p.way.length > 0, t = moving ? null : p.task?.type, x = p.x + 0.5, y = p.y + 0.92;
+    const dances = !p.way.length && p.task?.type === 'party' && p.task.act === 'dance', moving = p.way.length > 0 || dances, t = moving ? null : p.task?.type, x = p.x + 0.5, y = p.y + 0.92;
     const who = `${p.who}${p.look || ''}`;
     shade(x, p.y + 0.86, 0.3, 0.1);
     const side = p.dir === 'left' || p.dir === 'right', flip = p.dir === 'left', beat = Math.floor(time * 3.2) % 2;
@@ -882,7 +947,7 @@ export function view(canvas) {
     if (t === 'water' || t === 'fill') { sprite(`${who}_water`, x - 0.15, y - 0.05, { ax: HANDS.water, ...own }); return; }
     if (t === 'sow' || t === 'harvest') { sprite(`${who}_sow`, x - 0.15, y - 0.05 + Math.sin(time * 6) * 0.02, { ax: HANDS.sow, ...own }); return; }
     const row = p.dir === 'up' ? 2 : side ? 1 : 0, step = moving ? Math.floor(time * 8) % 4 : 0;
-    const walk = () => sprite(who, x, y, { part: [step * 64, row * 92, 64, 92], flip: row === 1 && flip, ...own });
+    const walk = () => sprite(who, x, y, { lift: dances ? Math.abs(Math.sin(time * 7 + p.task.n)) * 0.12 : t === 'party' && p.task.act === 'watch' && Math.sin(time * 0.8 + p.task.n * 2) > 0.3 ? Math.abs(Math.sin(time * 6)) * 0.08 : 0, part: [step * 64, row * 92, 64, 92], flip: row === 1 && flip, ...own });
     // The cart is always there, pushed ahead: beside, below or above the person.
     const cart = p.cart ? `cart_${side ? 'side' : row === 2 ? 'back' : 'front'}_${p.cart.n ? (p.who === 'merchant' ? 'sacks' : p.cart.good === 'wood' ? 'wood' : CART[p.cart.good] ?? p.cart.good) : 'empty'}` : null;
     const roll = moving ? Math.abs(Math.sin(time * 10)) * 0.015 : 0;
@@ -903,7 +968,7 @@ export function view(canvas) {
   function bubble(s, v) {
     const text = v.sad ? (v.why === 'dear' ? 'coin' : v.want ?? v.list?.[0]?.good) : ['buy', 'eat'].includes(v.phase) ? v.list?.[0]?.good : null;
     if (!text) return;
-    if (v.sad) { const at = v.inn ? s.villages.flatMap((o) => o.buildings).find((b) => b.id === v.inn) : shopOf(s), [x, y] = at?.type ? doorOf(at) : [v.x, v.y]; if (Math.hypot(v.x - x, v.y - y) > NEAR) return; }
+    if (v.sad) { const at = v.inn ? s.villages.flatMap((o) => o.buildings).find((b) => b.id === v.inn) : s.villages.flatMap((o) => o.buildings).find((b) => b.id === v.shop) ?? shopOf(s), [x, y] = at?.type === 'farmersmarket' ? [v.x, v.y] : at?.type ? doorOf(at) : [v.x, v.y]; if (Math.hypot(v.x - x, v.y - y) > NEAR) return; }
     const [sx, sy] = toScreen(v.x + 0.5, v.y - 0.56), r = signSize(), dear = v.sad && v.why === 'dear';
     // Too expensive: a coin with an exclamation mark. Not there: what they wanted, crossed out.
     if (dear) {
@@ -931,7 +996,8 @@ export function view(canvas) {
     const d = BUILDINGS[what] && shapeOf(what, face), t = tiles[0];
     // Where a street should end, only for buildings that carts go to. Coloured like the other doors.
     if (d && link !== null) { const [sx, sy] = toScreen(t.x + d.door[0], t.y + d.door[1]), k = camera.tile; c.fillStyle = !ok ? 'rgba(196,52,32,.42)' : link ? 'rgba(255,205,70,.75)' : 'rgba(255,255,255,.3)'; c.fillRect(sx + 3, sy + 3, k - 6, k - 6); c.strokeStyle = !ok ? RED : link ? GOLD : '#fff6d8'; c.lineWidth = 3; c.strokeRect(sx + 3, sy + 3, k - 6, k - 6); c.lineWidth = 1; }
-    if (d) sprite(facing(what, face), t.x + d.w / 2, t.y + d.h + 0.12, { alpha: ok ? 0.8 : 0.5, flip: face === 1 });
+    if (what === 'farmersmarket') { sprite('market', t.x + 7, t.y + 2.12, { alpha: ok ? 0.8 : 0.5 }); for (const o of STALLS) sprite(o.art, t.x + o.x + 1.5, t.y + o.y + 1.1, { alpha: ok ? 0.8 : 0.5 }); }
+    else if (d) sprite(facing(what, face), t.x + d.w / 2, t.y + d.h + 0.12, { alpha: ok ? 0.8 : 0.5, flip: face === 1 });
     else if (name) for (const { x, y } of tiles) sprite(name, x + 0.5, y + 0.95, { alpha: 0.75 });
   }
   /** What the guide points at: a circle, a field, or the outline of a building. */
@@ -963,12 +1029,18 @@ export function view(canvas) {
     c.globalCompositeOperation = 'lighter';
     const lamp = (x, y, r, a) => { const [sx, sy] = toScreen(x, y); if (sx < -r * camera.tile || sy < -r * camera.tile || sx > wide + r * camera.tile || sy > high + r * camera.tile) return; spot(GLOW, sx, sy, r * camera.tile, r * camera.tile, a); };
     for (const b of near.flatMap((n) => n.buildings)) if (LIGHTS[drawn(b)] && b.built >= 1 && lived(b)) {
-      const name = drawn(b), [, , w, hh] = places[name], d = sizeOf(b), deep = b.type === 'shop' ? 2 : d.h;
+      const name = drawn(b), [, , w, hh] = places[name], d = sizeOf(b), deep = isShop(b) ? 2 : d.h;
       for (const [lx, ly] of LIGHTS[name] ?? (b.face === 2 ? [[0.3, 0.72], [0.7, 0.72]] : [[0.27, 0.74], [0.74, 0.68]])) lamp(b.x + d.w / 2 + ((b.face === 1 ? 0.5 - lx : lx - 0.5) * w) / 64, b.y + deep + 0.12 - ((1 - ly) * hh) / 64, 0.85, 0.75 * glow);
       lamp(b.x + d.w / 2, b.y + d.h + 0.4, 2.8, 0.22 * glow);
     }
     if (time > lanterns.till) lanterns = { till: time + 1, list: Object.keys(s.plants).filter((k) => s.plants[k] === 'lantern') };
     for (const k of lanterns.list) { const x = k % W, y = Math.floor(k / W); lamp(x + 0.34, y, 0.7, 0.9 * glow); lamp(x + 0.4, y + 0.7, 3, 0.4 * glow); }
+    if (s.party) {
+      const f = s.party, fire = f.season === 'summer' ? 0.8 + 0.2 * Math.sin(time * 9) * Math.sin(time * 5.3) : 0.6;
+      for (const [a, b] of POLES) { lamp(f.x + a + 0.34, f.y + b, 0.7, 0.9 * glow); lamp(f.x + a + 0.4, f.y + b + 0.7, 2.6, 0.32 * glow); }
+      lamp(f.x + MIDDLE[0] + 0.5, f.y + MIDDLE[1] + 0.4, f.season === 'summer' ? 5 : 3.2, 0.75 * fire * glow);
+      for (const [a, b] of TABLES) lamp(f.x + a + 1.5, f.y + b + 0.3, 2.2, 0.35 * glow);
+    }
     c.globalCompositeOperation = 'source-over';
   }
   return { draw, toScreen, toTile, keep, hit };

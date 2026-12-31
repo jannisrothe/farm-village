@@ -53,6 +53,9 @@ export const WORKS = {
     // draw: how many more customers come. market: how much more can be sold before prices fall.
     { coins: 1000, planks: 60, bricks: 40, hours: 14, does: 'Room for 600 goods, 4 customers served at once, a third more customers, and prices fall more slowly', jobs: 3, serves: 4, shelf: 600, draw: 1.35, market: 1.3 },
     { coins: 2200, planks: 90, bricks: 80, hours: 20, does: 'Room for 1,000 goods, 5 customers served at once, another quarter more customers, and prices fall slower still', jobs: 3, serves: 5, shelf: 1000, draw: 1.7, market: 1.7 }] },
+  // basket: how much more one customer takes home.
+  farmersmarket: { name: 'Farmers market', icon: 'market', steps: [{ does: 'Sells like the shop did until the stalls are up', jobs: 3, serves: 5, shelf: 1000, draw: 1.7, market: 1.7 },
+    { coins: 6000, planks: 160, bricks: 160, hours: 30, does: 'Room for 3,000 goods, 8 sellers, a third more customers who buy almost four times as much each, and prices fall much more slowly', jobs: 8, serves: 5, shelf: 3000, draw: 2.3, market: 9, basket: 3.8 }] },
   // hold: water a day, about one for each tile. pump: how far away a farm or its fields may be. fill: hours to fill a can.
   well: { name: 'Well', icon: 'well', steps: [{ does: '120 water a day, for farms within 12 tiles', pump: 12, hold: 120, fill: 0.12 }, { name: 'Pump', coins: 130, wood: 8, hours: 5, does: 'Pump: 260 water a day, for farms within 16 tiles. Cans fill faster', pump: 16, hold: 260, fill: 0.08 }, { name: 'Deep well', coins: 320, planks: 20, hours: 8, does: 'Deep well: 500 water a day, for farms within 22 tiles. Cans fill faster still', pump: 22, hold: 500, fill: 0.05 }] },
   yard: { name: 'Builders\' yard', icon: 'yard', steps: [{ does: 'Builds at normal speed', pace: 1 }, { coins: 120, wood: 6, hours: 3, does: 'Builds twice as fast', pace: 2 }, { coins: 280, wood: 14, hours: 5, does: 'Builds three times as fast', pace: 3 }] },

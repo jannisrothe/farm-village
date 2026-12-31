@@ -4,6 +4,7 @@ import { GOODS, CROPS, SEASON_DAYS } from './data.js';
 import { DAY, book, tell, news, homes, open, seasonOf, contentHomes, capital, all } from './rules.js';
 import { sellable, reserveOf } from './village.js';
 import { visit } from './shop.js';
+import { feastPlace, startFeast, PLACE } from './festival.js';
 
 const no = (why) => ({ ok: false, why });
 export const during = (s, what) => s.hour < (s.until?.[what] ?? 0);
@@ -137,10 +138,11 @@ export function canFeast(s) {
   return { ok: true };
 }
 export function feast(s) {
-  const can = canFeast(s);
+  const can = canFeast(s), at = can.ok && feastPlace(s);
   if (!can.ok) return can;
+  if (!at) return no(`Needs ${PLACE.w} × ${PLACE.h} free tiles in the village`);
   book(s, 'Events', -FESTIVAL.coins); takeFood(s, FESTIVAL.goods);
-  s.feast = seasonNo(s); lift(s, 16); lasts(s, 'crowd', 1.5);
+  s.feast = seasonNo(s); lift(s, 16); lasts(s, 'crowd', 1.5); startFeast(s, at);
   return can;
 }
 /** Looked at once a day. */

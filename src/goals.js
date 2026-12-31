@@ -3,8 +3,9 @@ import { BUILDINGS, CROPS, STAGES, homes, livedIn, contentHomes, all, stewardOf,
 import { workersOf, foremanOf } from './village.js';
 
 // Counts once it stands, a building site is not enough.
-const built = (s, type) => s.buildings.some((b) => b.type === type && b.built >= 1);
-const staffed = (s, type) => s.buildings.some((b) => b.type === type && workersOf(s, b).length);
+const is = (b, type) => b.type === type || (type === 'shop' && b.type === 'farmersmarket');
+const built = (s, type) => s.buildings.some((b) => is(b, type) && b.built >= 1);
+const staffed = (s, type) => s.buildings.some((b) => is(b, type) && workersOf(s, b).length);
 const homesBuilt = (s) => s.buildings.filter((b) => BUILDINGS[b.type].tier > 0 && b.built >= 1).length;
 const made = (s, good) => Math.floor(s.made[good] ?? 0);
 const improved = (s) => s.buildings.some((b) => b.level > 0 || Object.values(b.tools ?? {}).some((n) => n > 0)) || Object.values(s.seeds).some((n) => n > 0);
@@ -28,6 +29,7 @@ export const GOALS = [
   { id: 'buy-one-upgrade', text: 'Buy one upgrade', why: 'Click a building, for example your farm, and choose Upgrades. Better tools work at once, and one farmer manages more fields with them.', done: improved },
   { id: 'build-a-second-farm', text: 'Build a second farm', why: 'Another farm reaches more land. Its farmer works every plot in its circle.', show: 'farm', done: (s) => farms(s).length > 1 },
   { id: 'grow-into-a-hamlet', text: 'Grow into a hamlet', why: 'Every home needs a well nearby and food in the barn.', count: (s) => `${livedIn(s)} of ${STAGES[1].homes} homes`, done: (s) => s.stage >= 1 },
+  { id: 'give-your-village-a-character', text: 'Give your village a character', why: 'Open Village, then Character. Each one exists once in the valley and stays for good.', show: 'village', done: (s) => s.villages.some((v) => v.character) },
   { id: 'cook-10-bowls-of-stew', text: 'Cook 10 bowls of stew', why: 'Build a village inn and hire someone. Three potatoes, beans or radishes make four bowls. Families in huts like a warm meal, and guests pay for one at the inn.', show: 'inn', count: (s) => upTo(made(s, 'stew'), 10), done: (s) => made(s, 'stew') >= 10 },
   { id: 'saw-10-planks', text: 'Saw 10 planks', why: 'Build a sawmill and hire someone. When nobody is free, build another home.', show: 'sawmill', count: (s) => upTo(made(s, 'planks'), 10), done: (s) => made(s, 'planks') >= 10 },
   { id: 'grow-into-a-village', text: 'Grow into a village', why: 'Beans make tired soil rich again. Improve the barn, so that the carrier brings more on every trip.', count: (s) => `${livedIn(s)} of ${STAGES[2].homes} homes`, done: (s) => s.stage >= 2 },
@@ -46,7 +48,6 @@ export const GOALS = [
   { id: 'a-content-townhouse', text: 'A content townhouse', why: 'Improve a happy cottage. It wants soup or jam, clothes and trees or flowers around it.', done: (s) => contentHomes(s, 3) > 0 },
   { id: 'open-the-school', text: 'Open the school', why: 'Only people from townhouses can teach. Then choose what to learn under Village, Knowledge.', show: 'school', done: (s) => staffed(s, 'school') && Object.keys(s.learned).length > 0 },
   { id: 'send-out-an-explorer', text: 'Send out an explorer', why: 'Open Valley and choose a land that is not explored yet. Someone packs food and is back a day or two later.', show: 'valley', done: (s) => Object.keys(s.seen).length > 0 },
-  { id: 'give-your-village-a-character', text: 'Give your village a character', why: 'Open Village, then Character. Each one exists once in the valley and stays for good.', show: 'village', done: (s) => s.villages.some((v) => v.character) },
   { id: 'buy-something-in-another-village', text: 'Buy something in another village', why: 'Build a merchant house and hire a trader. Then write a list under Valley, Neighbours. Even cottages are happier with a little salt or tea.', show: 'tradepost', done: (s) => !!s.firsts?.trade },
   { id: 'fill-10-jars-of-pickles', text: 'Fill 10 jars of pickles', why: 'Fresh food goes bad after a few days, pickles never do. They take vegetables, jars and salt. Your trader buys salt in the salt village. Then build a pickling shed and hire someone.', show: 'pickler', count: (s) => upTo(made(s, 'pickles'), 10), done: (s) => made(s, 'pickles') >= 10 },
   { id: 'grow-into-a-valley', text: 'Grow into a valley', why: 'More homes, and four of them townhouses.', count: (s) => `${all(s, livedIn)} of ${STAGES[4].homes} homes`, done: (s) => s.stage >= 4 },

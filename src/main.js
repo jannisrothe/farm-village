@@ -4,7 +4,7 @@ import * as vil from './village.js';
 import { shortOf, AHEAD } from './needs.js';
 import { goalNow, taskList, isDone, later as putOff, again as takeUp } from './goals.js';
 import { guideNow, endGuide, wrongSpot, EXPLAIN, topicOf, SIGHT, PAGES, pageDue, knows, show as seenIt } from './guide.js';
-import { W, BRIDGE, cell, paved, TREES, MARKS, placeAt, regionAt } from './map.js';
+import { W, BRIDGE, cell, paved, TREES, MARKS, placeAt, regionAt, onHill } from './map.js';
 import { valleyMap } from './atlas.js';
 import { ANIMALS, nature, scoreOf, closeTo, loversOf, LOVERS, LIVELY, BARE } from './nature.js';
 import { works, step } from './upgrades.js';
@@ -193,6 +193,10 @@ function doors(more = null, paths = false) {
   const net = g.streets(s, more, paths);
   return s.buildings.filter((b) => b.type === 'barn' || g.carted(b.type)).map((b) => { const at = g.doorOf(b); return { x: at[0], y: at[1], on: g.onStreet(s, at, net) }; });
 }
+/** How many of these tiles of a plot are on the wrong ground for a crop, in words. */
+const offLand = (crop, tiles) => { const n = tiles.filter(([x, y]) => g.plotAt(s, x, y) && !g.takes(crop, x, y)).length; return n ? `. Not on ${count(n, 'tile')}: ${g.CROPS[crop].note.split('.')[0].toLowerCase()}` : ''; };
+/** In the hills: how much of a field lies on the slopes, where grapes and apples grow. */
+const slopes = (box) => { if (s.place !== 'hills') return ''; let n = 0; for (let y = box.y; y < box.y + box.h; y++) for (let x = box.x; x < box.x + box.w; x++) if (onHill(x, y)) n++; const all = box.w * box.h; return n === all ? 'All of it is on the hillside, good for grapes' : n ? `${n} of ${all} tiles are on the hillside, grapes only grow there` : 'Not on the hillside, so no grapes'; };
 const EXHAUSTED = `Exhausted soil: only beans, or a rest until it is back at ${g.FIT}`;
 /** What the tool would do right now: tiles with their state, the sum and why not. */
 function quote() {
@@ -201,14 +205,14 @@ function quote() {
   if (tool === 'plot') {
     if (!drag) return { reach: true, tiles: [{ x: hover[0], y: hover[1], ok: true }], farm: plotFor, text: plotFor ? `Drag to draw a plot for ${g.nameOf(s, s.buildings.find((b) => b.id === plotFor))}` : 'Drag to draw a plot. The closest farm works it' };
     const box = fieldOf(from, hover), off = offField(box), can = off ? { ok: false, why: off } : g.plotFits(s, box, { farm: plotFor }), coins = box.w * box.h * g.SOIL_COST, poor = can.ok && s.coins < coins;
-    return { reach: true, box, farm: can.farm?.id, ok: can.ok && !poor, bad: !can.ok || poor, warn: can.ok && thin(coins), text: poor ? 'Not enough coins' : can.ok ? `${box.w} × ${box.h}, ${coins} coins. Worked by ${g.nameOf(s, can.farm)}, which has ${g.freeTiles(s, can.farm) - box.w * box.h} tiles left after that` : can.why };
+    return { reach: true, box, farm: can.farm?.id, ok: can.ok && !poor, bad: !can.ok || poor, warn: can.ok && thin(coins), text: poor ? 'Not enough coins' : can.ok ? `${box.w} × ${box.h}, ${coins} coins. Worked by ${g.nameOf(s, can.farm)}, which has ${g.freeTiles(s, can.farm) - box.w * box.h} tiles left after that${slopes(box) ? `. ${slopes(box)}` : ''}` : can.why };
   }
   if (tool === 'grove') { const trees = g.grove(s, tiles), n = Math.min(trees.length, Math.floor(s.coins / g.GROVE_COST)); return { tiles: tiles.map(([x, y]) => ({ x, y, ok: g.fits(s, 'oak', x, y).ok })), trees: trees.slice(0, n), warn: n && thin(n * g.GROVE_COST), bad: !n, text: n ? `${count(n, 'tree')}, ${n * g.GROVE_COST} coins` : drag ? 'No room for trees' : 'Drag to plant a grove' }; }
   if (g.CROPS[tool]) {
     const seed = g.CROPS[tool].seed; let n = 0;
-    const list = tiles.map(([x, y]) => { const c = g.spotAt(s, x, y), ok = !!c && !c.crop && !c.plan && g.takes(tool, x, y) && g.bears(c, tool) && (n + 1) * seed <= s.coins; if (ok) n++; return { x, y, ok }; });
+    const list = tiles.map(([x, y]) => { const c = g.spotAt(s, x, y), ok = !!c && g.takes(tool, x, y) && g.canSow(c, tool) && (n + 1) * seed <= s.coins; if (ok) n++; return { x, y, ok }; });
     if (!n && tiles.length === 1 && g.spotAt(s, ...tiles[0])?.crop) return null;
-    return { tiles: list, warn: n && thin(n * seed), text: n ? `${count(n, 'tile')}, ${n * seed} coins` : s.coins < seed ? 'Not enough coins' : list.some((t) => { const c = g.spotAt(s, t.x, t.y); return c && !g.bears(c, tool); }) ? EXHAUSTED : list.some((t) => g.plotAt(s, t.x, t.y)) ? (list.some((t) => g.plotAt(s, t.x, t.y) && !g.takes(tool, t.x, t.y)) ? (g.CROPS[tool].land ? g.CROPS[tool].note.split('.')[0] : 'Only grows near water') : 'Already sown') : 'Seeds need a plot. Draw one first', bad: !n };
+    return { tiles: list, warn: n && thin(n * seed), text: n ? `${count(n, 'tile')}, ${n * seed} coins${offLand(tool, tiles)}` : s.coins < seed ? 'Not enough coins' : list.some((t) => { const c = g.spotAt(s, t.x, t.y); return c && !g.bears(c, tool); }) ? EXHAUSTED : list.some((t) => g.plotAt(s, t.x, t.y)) ? (list.some((t) => g.plotAt(s, t.x, t.y) && !g.takes(tool, t.x, t.y)) ? (g.CROPS[tool].land ? g.CROPS[tool].note.split('.')[0] : 'Only grows near water') : 'Already sown') : 'Seeds need a plot. Draw one first', bad: !n };
   }
   if (tool === 'clear') {
     if (tiles.length === 1) return over ? { tiles: [], text: over.text } : { tiles: [{ x: hover[0], y: hover[1], ok: clearable(tiles).length > 0 }], text: clearable(tiles).length ? 'Clear this' : 'Nothing to clear here', bad: !clearable(tiles).length };
@@ -218,7 +222,7 @@ function quote() {
   }
   const b = g.BUILDINGS[tool] ? g.costOf(s, tool) : null, price = g.costOf(s, tool).coins;
   if (b) {
-    const [x, y] = tiles[0], can = g.fits(s, tool, x, y), { w, h, door } = g.shapeOf(tool), why = lead && wrongSpot(s, lead, x, y) ? wrongSpot(s, lead, x, y) : !can.ok ? can.why : s.coins < b.coins ? 'Not enough coins' : s.wood < (b.wood ?? 0) ? `Needs ${b.wood} wood` : s.planks < (b.planks ?? 0) ? `Needs ${b.planks} planks` : null;
+    const [x, y] = tiles[0], can = tool === 'farmersmarket' ? g.marketFits(s, x, y) : g.fits(s, tool, x, y), { w, h, door } = g.shapeOf(tool), why = lead && wrongSpot(s, lead, x, y) ? wrongSpot(s, lead, x, y) : !can.ok ? can.why : s.coins < b.coins ? 'Not enough coins' : s.wood < (b.wood ?? 0) ? `Needs ${b.wood} wood` : s.planks < (b.planks ?? 0) ? `Needs ${b.planks} planks` : s.bricks < (b.bricks ?? 0) ? `Needs ${b.bricks} bricks` : null;
     const list = []; for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) list.push({ x: x + dx, y: y + dy, ok: !why });
     const trees = why ? 0 : g.treesOn(s, tool, x, y).length, fells = trees ? `, ${count(trees, 'tree')} felled first` : '';
     return { tiles: list, what: tool, ok: !why, bad: !!why, warn: !why && thin(b.coins, tool), doors: g.carted(tool) ? doors(null, true) : null, link: g.carted(tool) ? g.loadAt(s, [x + door[0], y + door[1]]) > 1 : null, text: why ?? (b.home && !g.wellNear(s, x, y) ? 'No well nearby' : g.carted(tool) ? `${priceOf(b)}, ${{ 2: 'on a street to the barn', 1.5: 'on a trail to the barn' }[g.loadAt(s, [x + door[0], y + door[1]])] ?? (g.byStreet(s, [x + door[0], y + door[1]]) ? 'one square short of the street' : 'no street to the barn yet')}` : tool === 'lodge' ? `${priceOf(b)}, ${count(vil.treesNear(s, { x, y }).length, 'grown tree')} within reach` : b.project ? `${b.name}, first part needs ${g.PROJECTS[tool].parts[0].needs.coins} coins and goods` : priceOf(b)) + (why ? '' : fells) };
@@ -267,7 +271,7 @@ function use() {
     if (why) return say(why);
     for (const [x, y] of tiles) { const r = g.place(s, tool, x, y); if (r.ok) spent += r.coins; else why = r.why; }
     if (spent) spend(spent, tiles[0]); else say(why);
-    if (spent && g.BUILDINGS[tool]) { const id = s.buildings.at(-1).id; choose(null, null); if (!lead) picked = { kind: 'building', ref: id }; card(); }
+    if (spent && g.BUILDINGS[tool]) { const id = tool === 'farmersmarket' ? s.buildings.find((o) => o.type === tool).id : s.buildings.at(-1).id; choose(null, null); if (!lead) picked = { kind: 'building', ref: id }; card(); }
   }
   // Whoever has done it needs no explanation any more. On a phone nothing hovers, so the warning comes now.
   if (s.coins < before || topic === 'clear') (s.taught ??= {})[topic] = true;
@@ -396,7 +400,7 @@ function pick(e) {
   card(); pages();
 }
 /** A click on the farm shop opens its page: that is where prices are set. */
-function openShop() { const b = g.shopOf(s); if (b.id && picked?.kind === 'building' && picked.ref === b.id) { picked = null; book = { page: 'shop' }; } }
+function openShop() { const b = picked?.kind === 'building' && g.shopsOf(s).find((o) => o.id === picked.ref); if (b) { picked = null; book = { page: 'shop', at: b.id }; } }
 // Panels are only filled again when something changed, and never while a button in them is held down.
 let holding = false;
 const shown = new WeakMap();
@@ -475,7 +479,7 @@ function card() {
   /** Which crop the foreman orders again. */
   const again = (text, now, can, set) => {
     const label = el('label', text), pick = el('select');
-    pick.append(...(now === 'mixed' ? [el('option', 'Different crops', { value: 'mixed' })] : []), el('option', 'The same again', { value: 'same' }), el('option', 'Best for the season', { value: 'auto' }), el('option', 'What is needed', { value: 'need' }), el('option', 'No, I decide', { value: '' }), ...Object.keys(g.CROPS).filter((k) => k === now || (g.open(s, k) && can(k))).map((k) => el('option', g.CROPS[k].name, { value: k })));
+    pick.append(...(now === 'mixed' ? [el('option', 'Different crops', { value: 'mixed' })] : []), el('option', 'The same again', { value: 'same' }), el('option', 'Best for the season', { value: 'auto' }), el('option', 'What is needed', { value: 'need' }), el('option', 'By the sowing plan', { value: 'plan' }), el('option', 'No, I decide', { value: '' }), ...Object.keys(g.CROPS).filter((k) => k === now || (g.open(s, k) && can(k))).map((k) => el('option', g.CROPS[k].name, { value: k })));
     for (const o of pick.options) if (o.value === now) o.setAttribute('selected', '');
     pick.onchange = () => { if (pick.value !== 'mixed') set(pick.value || null); holding = false; card(); save(); };
     label.append(pick); out.push(label);
@@ -519,7 +523,7 @@ function card() {
     if (!s.people.includes(p)) return done();
     out.push(el('h2', p.steward ? `${p.name} ${p.family}, steward` : `${p.name} ${s.buildings.find((b) => b.id === p.home)?.family ?? ''}`));
     const base = s.buildings.find((b) => b.id === p.job), heading = s.buildings.find((b) => b.id === p.trip?.to);
-    note(p.haul ? (p.trek ? `On the way to the ${g.NEIGHBOURS[p.haul.to].name.toLowerCase()}` : p.haul.leg === 'out' ? `Setting off for the ${g.NEIGHBOURS[p.haul.to].name.toLowerCase()}` : `Back from the ${g.NEIGHBOURS[p.haul.to].name.toLowerCase()}`) : p.inside ? 'At home, having a rest' : ['barn', 'dock'].includes(base?.type) && !p.basket && p.task?.type !== 'fetch' ? (!p.trip ? 'Waits until there is something to carry' : base?.type === 'dock' ? 'Bringing in what the boats left' : p.trip.leg === 'back' ? 'On the way back to the barn' : `Carrying goods to ${PLACES[heading?.type] ?? `the ${g.BUILDINGS[heading?.type]?.name.toLowerCase()}`}`) : p.steward ? `Looks after ${s.title} by your rules` : base?.type === 'shop' && !p.basket && p.task?.type !== 'fetch' ? (p.counter ? (s.visitors.some((o) => o.phase === 'buy') ? 'Serving a customer' : 'Waiting for customers') : 'On the way to the shop') : DOING[p.task?.type] ?? IDLE[p.job && p.idle] ?? (base?.type === 'yard' ? 'Free. Has nothing to build or fell' : 'Looking for something to do'));
+    note(p.task?.type === 'party' ? (p.way.length ? 'On the way to the festival' : { dance: 'Dancing at the festival', eat: 'Eating at the festival', watch: 'Enjoying the festival' }[p.task.act]) : p.haul ? (p.trek ? `On the way to the ${g.NEIGHBOURS[p.haul.to].name.toLowerCase()}` : p.haul.leg === 'out' ? `Setting off for the ${g.NEIGHBOURS[p.haul.to].name.toLowerCase()}` : `Back from the ${g.NEIGHBOURS[p.haul.to].name.toLowerCase()}`) : p.inside ? 'At home, having a rest' : ['barn', 'dock'].includes(base?.type) && !p.basket && p.task?.type !== 'fetch' ? (!p.trip ? 'Waits until there is something to carry' : base?.type === 'dock' ? 'Bringing in what the boats left' : p.trip.leg === 'back' ? 'On the way back to the barn' : `Carrying goods to ${PLACES[heading?.type] ?? `the ${g.BUILDINGS[heading?.type]?.name.toLowerCase()}`}`) : p.steward ? `Looks after ${s.title} by your rules` : base?.type === 'shop' && !p.basket && p.task?.type !== 'fetch' ? (p.counter ? (s.visitors.some((o) => o.phase === 'buy') ? 'Serving a customer' : 'Waiting for customers') : 'On the way to the shop') : DOING[p.task?.type] ?? IDLE[p.job && p.idle] ?? (base?.type === 'yard' ? 'Free. Has nothing to build or fell' : 'Looking for something to do'));
     if (p.bag) rows.push(['Carries', `${Math.round(p.bag.n)} ${small(p.bag.good)}`]);
     if (p.basket) rows.push(['In the basket', Object.keys(p.basket).map(small).join(', ')]);
     if (!g.hired(p)) { const at = s.buildings.find((b) => b.id === p.job); rows.push(['Work', at ? tradeOf(p, at) : 'None yet']); if (at) { rows.push(['Works at', cap(g.BUILDINGS[at.type].fields ? g.nameOf(s, at) : g.BUILDINGS[at.type].name)]); table(); pair(['Show the workplace', () => look(at)], ['Let go', () => vil.assign(s, p, null)]); } else if (!p.trek) { table(); note('Click any workplace and choose Hire someone.'); } }
@@ -654,7 +658,8 @@ function card() {
     if (picked.gate) note('Click the place in the fence where people should walk in and out.');
     pair([picked.gate ? 'Leave it as it is' : 'Move the gate', () => { picked.gate = !picked.gate; }], ...(p.gate && !picked.gate ? [['Find the best place for it', () => g.setGate(s, p)]] : []));
     if (p.gate && !g.gateFree(s, p)) note('Something stands in front of the gate you chose, so people use another one for now.');
-    const grows = n((c) => c.crop && !c.ripe), ripe = n((c) => c.ripe > 0), plan = n((c) => c.plan), bare = n((c) => !c.crop && !c.plan);
+    const grows = n((c) => c.crop && !c.ripe), ripe = n((c) => c.ripe > 0), plan = n((c) => c.plan), bare = n((c) => !c.crop && !c.plan), yours = n((c) => !c.crop && (!c.plan || c.led));
+    if (slopes(p)) note(`${slopes(p)}.`);
     if (plan) rows.push(['To be sown', plan]); if (grows) rows.push(['Growing', grows]); if (ripe) rows.push(['Ripe', ripe]); if (bare) rows.push(['Free for seeds', bare]);
     table();
     state([p]);
@@ -677,16 +682,16 @@ function card() {
     if (c?.crop) { note(`${g.CROPS[c.crop].name}: ${c.ripe > 14 ? 'ripe for a while, losing quality' : c.ripe > 0 ? 'ripe' : `${Math.round(c.growth * 100)}% grown`}`); meter(c.growth); rows.push(['Quality', g.word(c.q)]); }
     table();
     if (vil.foremanOf(s, p.farm)) {
-      again('Sow again', vil.orderOf(p) ?? '', (k) => vil.growsOn(p, k), (k) => { p.again = k; });
+      again('Sow again', vil.orderOf(p) ?? '', (k) => vil.growsOn(p, k), (k) => { p.again = k; delete p.wait; });
       if (vil.orderOf(p) === 'need') shortage([p]);
       const why = vil.whyBare(s, p); if (why) note(why);
     }
-    const sorts = bare ? Object.keys(g.CROPS).filter((k) => g.open(s, k) && p.cells.some((_, i) => g.takes(k, p.x + (i % p.w), p.y + Math.floor(i / p.w)))) : [];
-    if (bare) {
+    const sorts = yours ? Object.keys(g.CROPS).filter((k) => g.open(s, k) && p.cells.some((_, i) => g.takes(k, p.x + (i % p.w), p.y + Math.floor(i / p.w)))) : [];
+    if (yours) {
       const gone = p.cells.filter(g.spent).length;
       if (gone) out.push(el('p', `The soil of ${count(gone, 'tile')} is exhausted. ${g.open(s, 'bean') ? 'Only beans grow there' : 'Nothing grows there'} until it has recovered to ${g.FIT} of 100. ${g.open(s, 'bean') ? 'Beans bring it back fastest, a rest takes a few days.' : 'It recovers by itself in a few days.'}`, { className: 'bad' }));
-      note('Fill the whole plot with one crop:');
-      pair(...sorts.map((k) => [`Sow ${small(k)}, ${p.cells.filter((c) => !c.crop && !c.plan && g.bears(c, k)).length * g.CROPS[k].seed}`, () => { const r = g.sow(s, k, g.plotTiles(p)); if (r.n) float(p.x + p.w / 2, p.y, `−${r.coins}`, 'coin'); else say(s.coins < g.CROPS[k].seed ? 'Not enough coins' : EXHAUSTED); }]));
+      note(yours > bare ? 'Fill the plot with one crop. Yours takes the place of seeds the foreman has ordered but nobody has sown yet:' : 'Fill the whole plot with one crop:');
+      pair(...sorts.map((k) => [`Sow ${small(k)}, ${g.plotTiles(p).filter(([x, y], i) => g.takes(k, x, y) && g.canSow(p.cells[i], k)).length * g.CROPS[k].seed}`, () => { const r = g.sow(s, k, g.plotTiles(p)), off = offLand(k, g.plotTiles(p)); if (r.n) { float(p.x + p.w / 2, p.y, `−${r.coins}`, 'coin'); if (off) say(`${count(r.n, 'tile')} sown${off}.`); } else say(s.coins < g.CROPS[k].seed ? 'Not enough coins' : EXHAUSTED); }]));
       out.at(-1).querySelectorAll('button').forEach((b, i) => { b.dataset.sow = sorts[i]; });
     }
     pair([picked.sure ? 'Yes, remove it' : 'Remove plot', () => { if (picked.sure || (!grows && !ripe)) { g.removePlot(s, p); picked = null; } else picked.sure = true; }]);
@@ -765,7 +770,7 @@ function upgrade(u, size, again) {
   if (u.next) { const p = el('p'); p.append(el('b', `Then: ${u.next.does}`)); text.append(p); }
   const b = el('button', u.work ? 'Being built' : u.next ? priceOf(u.next) : '', { disabled: !u.ok });
   if (u.next && !u.work) b.append(el('small', u.why ?? (u.next.hours ? `${u.next.hours} hours of building` : 'Works at once')));
-  b.onclick = () => { const r = g.buy(s, u.key); say(!r.ok ? r.why : u.next.hours ? 'Ordered. The builders take care of it.' : `${u.next.name ?? `Better ${u.name.toLowerCase()} seeds`} bought.`); holding = false; again(); save(); };
+  b.onclick = () => { const r = g.buy(s, u.key); if (r.choose) { const at = g.marketSpot(s, 45); if (at) { camera.x = at[0] + 7; camera.y = at[1] + 4; v.keep(); hover = [at[0] + 7, at[1] + 7]; } book = null; choose('farmersmarket', null); return say(at ? `${r.why}. There would be room here, for example.` : `${r.why}. Clear trees or move plots to make room for 14 by 8 tiles.`); } if (r.ok && u.key.startsWith('market:')) { say('Ordered. The shop moves to the square and sells there while the stalls go up.'); holding = false; again(); return save(); } say(!r.ok ? r.why : u.next.hours ? 'Ordered. The builders take care of it.' : `${u.next.name ?? `Better ${u.name.toLowerCase()} seeds`} bought.`); holding = false; again(); save(); };
   if (!u.next) text.append(el('p', 'Best there is', { className: 'good' }));
   row.append(icon(u.icon, size), text, ...(u.next ? [b] : []));
   return row;
@@ -780,16 +785,16 @@ function pages() {
   for (const k of ['shop', 'stock', 'village', 'overview', 'valley', 'seeds', 'wildlife']) $(`#b-${k}`).setAttribute('aria-pressed', book?.page === k);
   if (!book) return;
   const top = el('div', '', { className: 'top' }), out = [top];
-  top.append(el('h2', { shop: 'Farm shop', stock: 'Stock', seeds: 'Seeds / Crops', wildlife: 'Wildlife', valley: 'The valley', overview: 'To do', village: s.villages.length > 1 ? s.title : g.STAGES[s.stage].name }[book.page]), cross(() => { book = null; pages(); }));
+  top.append(el('h2', { shop: shopHere() ? shopName(shopHere()) : 'Farm shop', stock: 'Stock', seeds: 'Seeds / Crops', wildlife: 'Wildlife', valley: 'The valley', overview: 'To do', village: s.villages.length > 1 ? s.title : g.STAGES[s.stage].name }[book.page]), cross(() => { book = null; pages(); }));
   if (lesson) { const n = el('div', '', { className: 'lesson' }); n.append(el('p', PAGES[lesson].text), el('button', 'Got it', { onclick: () => { seenIt(s, lesson); lesson = null; holding = false; pages(); panels(); save(); } })); out.push(n); }
   if (book.page === 'village') village(out);
   else if (book.page === 'overview') overview(out);
   else if (book.page === 'valley') valleyPage(out);
-  else if (book.page === 'shop') shopPage(out, g.capital(s));
+  else if (book.page === 'shop') shopPage(out);
   else if (book.page === 'stock') stockPage(out);
   else if (book.page === 'seeds') {
-    out.push(parts([['Better seeds'], ['Crops']]));
-    if (book.tab === 'Crops') cropsPage(out); else {
+    out.push(parts([['Better seeds'], ['Crops'], ['Plan'], ['Calendar']]));
+    if (book.tab === 'Crops') cropsPage(out); else if (book.tab === 'Plan') planPage(out); else if (book.tab === 'Calendar') calendarPage(out); else {
       out.push(el('p', 'Better seeds bring more from every tile, on every farm. Upgrades for buildings and tools are on the buildings themselves: click one and choose Upgrades.'));
       for (const u of g.upgrades(s).filter((o) => o.group === 'Seeds')) out.push(upgrade(u, 48, () => pages()));
     }
@@ -861,25 +866,65 @@ function cropsPage(out) {
   const list = vil.sownIn(s), sown = list.reduce((n, o) => n + o.tiles, 0), all = s.plots.reduce((n, p) => n + p.cells.length, 0), bare = s.plots.reduce((n, p) => n + p.cells.filter((c) => !c.crop && !c.plan).length, 0);
   if (!list.length) return out.push(el('p', all ? 'Nothing is sown right now.' : 'There are no plots yet.'));
   const facts = el('dl'); for (const [k, n] of [['Sown', `${sown} of ${count(all, 'tile')}`], ['Waiting to be sown', all - sown - bare], ['Bare tiles', bare]]) facts.append(el('dt', k), el('dd', n)); out.push(facts);
-  for (const { k, tiles, ripe, waits } of list) {
+  for (const { k, tiles, ripe, waits, cure } of list) {
     const share = sown ? tiles / sown * 100 : 0, row = el('div', '', { className: 'row' }), text = el('div'), bar = el('div', '', { className: 'meter' }), fillUp = el('i');
     fillUp.style.width = `${share}%`; bar.append(fillUp);
-    text.append(el('strong', g.CROPS[k].name), bar, el('p', [`${Math.round(share)}% of what is sown`, ripe ? `${ripe} ripe` : '', waits ? `${waits} waiting to be sown` : ''].filter(Boolean).join(', ')));
+    text.append(el('strong', g.CROPS[k].name), bar, el('p', [`${Math.round(share)}% of what is sown`, ripe ? `${ripe} ripe` : '', waits ? `${waits} waiting to be sown` : '', cure ? `${cure} to help tired soil` : ''].filter(Boolean).join(', ')));
     row.append(icon(`icon_${k}`, 40), text, el('span', count(tiles, 'tile'), { className: 'count' })); out.push(row);
   }
 }
 
+const seasonName = (id) => g.SEASONS.find((o) => o.id === id).name;
+/** The shares every crop gets, season by season. Foremen sow by it. */
+function planPage(out) {
+  const now = g.seasonOf(s).id, at = (book.season ??= now), again = (run) => () => { run(); holding = false; pages(); save(); }, plan = g.planState(s, at), sum = g.plannedIn(s, at);
+  const plots = s.plots, list = g.followers(s), on = list.length > 0, led = plots.filter((p) => vil.foremanOf(s, p.farm)), alone = [...new Set(list.filter((p) => !vil.foremanOf(s, p.farm)).map((p) => p.farm))].map((id) => g.nameOf(s, s.buildings.find((b) => b.id === id)));
+  if (!plots.length) return out.push(el('p', 'There are no plots yet.'));
+  if (s.stage < vil.LEAD) return out.push(el('p', `From the ${g.STAGES[vil.LEAD].name.toLowerCase()} stage on, foremen can sow by a plan.`));
+  out.push(el('p', 'Decide how much of your fields each crop gets, for each season. Foremen sow by it whenever a tile is harvested, so the fields change bit by bit.'));
+  const head = el('div', '', { className: 'tabs' }); head.append(el('button', on ? 'Stop using the plan' : 'Use the plan on all farms', { onclick: again(() => { g.followPlan(s, !on); say(on ? 'Every farm goes by its own order again.' : 'All farms go by the plan now.'); }) }));
+  if (on && list.length < plots.length) head.append(el('button', 'Add the other plots', { onclick: again(() => g.followPlan(s, true)) }));
+  out.push(head, el('p', on ? `The plan counts for ${list.length} of ${count(plots.length, 'plot')}. To leave a farm or a plot out, click it and choose another order under Sow again.` : `Not in use yet. ${led.length ? `Foremen look after ${led.length} of ${count(plots.length, 'plot')}.` : 'You have no foremen yet: click a farm to hire one.'}`));
+  if (alone.length) out.push(el('p', `No foreman, so nothing is sown by itself: ${alone.slice(0, 3).join(', ')}${alone.length > 3 ? ` and ${alone.length - 3} more` : ''}.`, { className: 'bad' }));
+  const seasons = el('div', '', { className: 'tabs' }); for (const { id, name } of g.SEASONS) { const b = el('button', id === now ? `${name}, now` : name, { onclick: () => { book.season = id; holding = false; pages(); } }); b.setAttribute('aria-pressed', id === at); seasons.append(b); } out.push(seasons);
+  const facts = el('dl'); for (const [k, n] of [['Planned', `${sum * 10}%`], ['Left over for what is needed', `${100 - sum * 10}%`], ...(plan.heals && at === now ? [['Tired soil that gets beans or rests, outside the plan', count(plan.heals, 'tile')]] : [])]) facts.append(el('dt', k), el('dd', n)); out.push(facts);
+  const before = g.SEASONS[(g.SEASONS.findIndex((o) => o.id === at) + 3) % 4].id, tools = el('div', '', { className: 'tabs' });
+  tools.append(el('button', 'Take over what grows now', { onclick: again(() => g.planAsSown(s, at)) }), el('button', `Same as ${seasonName(before).toLowerCase()}`, { disabled: !g.plannedIn(s, before), onclick: again(() => g.copyPlan(s, before, at)) }), el('button', 'Clear', { disabled: !sum, onclick: again(() => g.clearPlan(s, at)) })); out.push(tools);
+  const spot = at === now;
+  for (const { k, share, tiles, real, room, why } of [...plan.crops].sort((a, b) => b.share - a.share || b.tiles - a.tiles)) {
+    const cold = why === 'cold' || (at === 'winter' && !g.CROPS[k].hardy), row = el('div', '', { className: `row share${share ? '' : ' none'}` }), text = el('div'), bar = el('div', '', { className: 'meter' }), fillUp = el('i'), mark = el('b'), set = el('div', '', { className: 'set' });
+    fillUp.style.width = `${Math.min(100, real * 100)}%`; bar.append(fillUp); if (share) { mark.style.left = `calc(${share * 10}% - 2px)`; bar.append(mark); }
+    text.append(el('strong', g.CROPS[k].name), ...(on ? [bar] : []), el('p', [on ? `Grows on ${Math.round(real * 100)}% now, ${count(tiles, 'tile')}` : '', why === 'land' ? `Only ${Math.floor(room * 100)}% of these fields suit it, the rest goes to what is needed` : cold ? (at === 'winter' ? 'Too cold for it, except near a greenhouse' : 'Would not ripen before winter') : g.CROPS[k].best === at ? 'Its best season' : ''].filter(Boolean).join('. ') || g.CROPS[k].note.split('.')[0]));
+    set.append(el('button', '−', { ariaLabel: `Less ${small(k)}`, disabled: !share, onclick: again(() => g.setShare(s, at, k, share - 1)) }), el('span', `${share * 10}%`), el('button', '+', { ariaLabel: `More ${small(k)}`, disabled: sum >= 10, onclick: again(() => g.setShare(s, at, k, share + 1)) }));
+    row.append(icon(`icon_${k}`, 40), text, set); out.push(row);
+  }
+  if (on && spot) out.push(el('p', 'The green bar is what grows now, the line is your plan.'));
+}
+/** What the seasons do, and when every crop can be sown. */
+function calendarPage(out) {
+  const now = g.seasonOf(s), d = g.dayOfSeason(s), next = g.SEASONS[(g.SEASONS.indexOf(now) + 1) % 4], pct = (n) => `${Math.round(Math.abs(n - 1) * 100)}%`;
+  out.push(el('h3', `${now.name}, day ${d.day} of ${d.of}`), el('p', `${next.name} begins in ${d.left > 24 ? `${(d.left / 24).toFixed(1)} days` : `${Math.ceil(d.left)} hours`}.`));
+  const says = (o) => [o.id === 'winter' ? 'Only crops for the cold can be sown, others hardly grow' : o.grow !== 1 && `Plants grow ${pct(o.grow)} ${o.grow > 1 ? 'faster' : 'slower'}`, o.yields !== 1 && `${pct(o.yields)} more harvest`, o.dries > 1.5 ? 'fields dry out quickly' : o.dries < 1 && 'fields stay wet', o.pay !== 1 && `customers pay ${pct(o.pay)} more`, o.come !== 1 && `${pct(o.come)} ${o.come > 1 ? 'more' : 'fewer'} customers`].filter(Boolean).join(', ');
+  const facts = el('dl', '', { className: 'seasons' }); for (const o of g.SEASONS) { const t = says(o); facts.append(el('dt', o.name), el('dd', t ? `${cap(t)}` : 'Nothing special')); } out.push(facts);
+  const key = el('p', '', { className: 'key' }); for (const [c, t] of [['best', 'Best season'], ['fine', 'Can be sown'], ['cold', 'Too cold']]) key.append(el('i', '', { className: c }), el('span', t)); out.push(key);
+  for (const k of Object.keys(g.CROPS).filter((o) => g.open(s, o) && (!g.CROPS[o].land || s.plots.some((p) => vil.growsOn(p, o)) || g.CROPS[o].land === s.place))) {
+    const c = g.CROPS[k], t = g.sowTimes(k), row = el('div', '', { className: 'row' }), text = el('div'), year = el('div', '', { className: 'year' });
+    for (const o of t.seasons) year.append(el('span', seasonName(o.id), { className: `${o.state}${o.id === now.id ? ' now' : ''}` }));
+    text.append(el('strong', c.name), year, el('p', `Ripe after ${c.hours} hours, ${t.until ? `last sowing at the end of autumn day ${t.until}` : 'also in winter'}. ${c.soil > 0 ? 'Good for the soil' : c.soil <= -8 ? 'Hard on the soil' : 'Easy on the soil'}. Seeds ${count(c.seed, 'coin')} a tile.`));
+    row.append(icon(`icon_${k}`, 40), text); out.push(row);
+  }
+}
 /** Where everything lies, at a glance. */
 function stockPage(out) {
-  const home = s === g.capital(s) || s.place === 'home', shop = home ? g.shopOf(g.capital(s)) : null, kinds = [['From other villages', (k, o) => o.far], ['Food and crops', (k, o) => !g.OUTSIDE.includes(k) && (o.food || g.CROPS[k] || o.sell)], ['For building and making', () => true]], seen = new Set();
+  const shop = g.shopsOf(s).length > 0, kinds = [['From other villages', (k, o) => o.far], ['Food and crops', (k, o) => !g.OUTSIDE.includes(k) && (o.food || g.CROPS[k] || o.sell)], ['For building and making', () => true]], seen = new Set();
   out.push(el('p', `The barn holds ${Math.round(g.stored(s))} of ${g.room(s)}. "Families" is the part of the barn that stays for them.`));
   const table = el('table', '', { className: 'where' }), line = (tag, list) => { const r = el('tr'); for (const o of list) { const c = el(tag); c.append(o); r.append(c); } table.append(r); return r; };
   for (const [title, fits] of kinds) {
-    const rows = Object.entries(g.GOODS).filter(([k, o]) => !seen.has(k) && fits(k, o)).map(([k, o]) => ({ k, o, w: vil.whereIs(s, shop, k) }));
+    const rows = Object.entries(g.GOODS).filter(([k, o]) => !seen.has(k) && fits(k, o)).map(([k, o]) => ({ k, o, w: vil.whereIs(s, k) }));
     for (const { k } of rows) seen.add(k);
     const shown = rows.filter(({ k, w }) => w.shop + w.barn + Object.values(w.at).reduce((a, b) => a + b, 0) >= 1 || s.made[k] || (g.CROPS[k] && g.open(s, k) && s.known?.[k]));
     if (!shown.length) continue;
-    line('th', [title, ...(shop ? ['Shop'] : []), 'Barn', 'Families', 'Elsewhere']);
+    line('th', [title, ...(shop ? [g.shopsOf(s).length > 1 ? 'Shops' : 'Shop'] : []), 'Barn', 'Families', 'Elsewhere']);
     for (const { k, o, w } of shown) {
       const name = el('div'), else_ = Object.entries(w.at).filter(([, n]) => n >= 1), sum = Math.floor(else_.reduce((a, [, n]) => a + n, 0)), at = el('div', sum || '–');
       name.append(icon(`icon_${k}`, 28), el('span', o.name));
@@ -893,29 +938,43 @@ function stockPage(out) {
 
 const coins = (n) => (Math.round(n * 10) / 10).toFixed(1).replace('.0', '');
 /** Prices, stock and customers. */
-function shopPage(out, s) {
-  const b = g.shopOf(s), again = (run) => () => { run(); holding = false; pages(); save(); };
-  if (!b.id) return out.push(el('p', s.buildings.some((o) => o.type === 'shop') ? 'The builders are still at work on the shop.' : 'There is no shop yet. Build one close to the barn. That is where your coins come from.'));
+function shopPage(out) {
+  const home = g.capital(s), b = shopHere(), list = g.allShops(s);
+  if (!b) return out.push(el('p', home.buildings.some((o) => o.type === 'shop') ? 'The builders are still at work on the shop.' : 'There is no shop yet. Build one close to the barn. That is where your coins come from.'));
+  if (list.length > 1) { const row = el('div', '', { className: 'tabs' }); for (const o of list) { const n = el('button', shopName(o), { onclick: () => { book.at = o.id; holding = false; pages(); } }); n.setAttribute('aria-pressed', o === b); row.append(n); } out.push(row); }
+  shopFacts(out, s.villages.find((o) => o.buildings.includes(b)), b, b === g.shopOf(s));
+}
+/** The shop whose page is open: the one that was clicked, else the first one here, else the first of the valley. */
+const shopHere = () => g.allShops(s).find((b) => b.id === book?.at) ?? g.shopsOf(s)[0] ?? g.allShops(s)[0] ?? null;
+/** Farm shops are told apart by their village and by a number. */
+function shopName(b) {
+  if (b.type === 'farmersmarket') return 'Farmers market';
+  const home = s.villages.find((o) => o.buildings.includes(b)), same = home.buildings.filter((o) => o.type === 'shop' && o.built >= 1), many = g.allShops(s).length > 1;
+  return `Farm shop${same.length > 1 ? ` ${same.indexOf(b) + 1}` : ''}${many && s.villages.filter((o) => g.shopsOf(o).length).length > 1 ? ` in ${home.title}` : ''}`;
+}
+/** One shop. main: the first one, where the prices of the inns are set as well. */
+function shopFacts(out, s, b, main) {
+  const own = g.pricesOf(s, b), again = (run) => () => { run(); holding = false; pages(); save(); };
   out.push(sides(book, () => pages()));
   if (book.up) { for (const u of g.upgrades(s).filter((o) => o.id === b.id)) out.push(upgrade(u, 48, () => pages())); return; }
-  out.push(el('p', 'Your coins come from here and from the inn. Customers walk in from other villages and buy what lies on the counter, if your price seems fair to them.'));
+  out.push(el('p', b.type === 'farmersmarket' ? 'The market of the whole valley. Customers go to the stall that has what they want, and buy more at once than in a shop.' : `${s.place === 'home' ? 'Your coins come from here and from the inn. Customers walk in from other villages' : 'Customers of this shop come by boat'} and buy what lies on the counter, if your price seems fair to them.${g.allShops(s).length > 1 ? ' Every shop has customers and prices of its own.' : ''}`));
   if (b.work) out.push(el('p', `Being improved, ${Math.round(b.work * 100)}% done.`));
   if (s.wish && s.hour < s.wish.until) out.push(el('p', `The village across the hills asks for ${small(s.wish.good)} and pays much more than usual.`, { className: 'good' }));
-  const old = g.stale(s);
+  const old = g.stale(s, b);
   if (old.length) {
     const names = old.map((k) => small(k)), few = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
     out.push(el('p', `Your fixed ${old.length > 1 ? 'prices' : 'price'} for ${few.length > 1 ? `${few.slice(0, -1).join(', ')} and ${few.at(-1)}` : few[0]} ${old.length > 1 ? 'are' : 'is'} too high by now, and half of the customers or more leave without buying.`, { className: 'bad' }));
-    const box = el('div', '', { className: 'tabs' }); box.append(el('button', 'Use usual prices', { onclick: again(() => old.forEach((k) => g.askUsual(s, k))) })); out.push(box);
+    const box = el('div', '', { className: 'tabs' }); box.append(el('button', 'Use usual prices', { onclick: again(() => old.forEach((k) => g.askUsual(s, k, b))) })); out.push(box);
   }
-  const facts = el('dl'), fact = (k, val) => facts.append(el('dt', k), el('dd', val)), why = s.why ?? {};
-  fact('On the counter', `${Math.round(g.shown(s))} of ${step(b).shelf}`); fact('Reputation', g.word(s.name));
-  fact('Earned today', `${Math.round(s.today.Shop ?? 0)} coins${s.today.Inn ? `, and ${Math.round(s.today.Inn)} at the inn` : ''}`);
+  const facts = el('dl'), fact = (k, val) => facts.append(el('dt', k), el('dd', val)), why = own.why;
+  fact('On the counter', `${Math.round(Object.values(b.store).reduce((n, o) => n + o.n, 0))} of ${step(b).shelf}`); fact('Reputation', g.word(s.name));
+  fact('Earned today', `${Math.round(g.allShops(s).length > 1 ? b.earned ?? 0 : s.today.Shop ?? 0)} coins${main && s.today.Inn ? `, and ${Math.round(s.today.Inn)} at the inn` : ''}`);
   const left = [[why.dear, 'found it too expensive'], [why.none, 'not on the counter'], [why.nobody, 'waited too long']].filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(', ');
   if (left) fact('Bought nothing today', left);
   fact('Street', wayTo(s, b)); const gap = gapTo(s, b);
   out.push(facts); if (gap) out.push(el('p', gap));
   // The sellers, and a way to hire or let go.
-  const here = g.sellers(s), places = vil.placesOf(s, b), can = vil.canHire(s, b);
+  const here = g.sellers(s, b), places = vil.placesOf(s, b), can = vil.canHire(s, b);
   for (const p of here) { const line = el('div', '', { className: 'job' }), who = el('span', `${p.name} ${s.buildings.find((o) => o.id === p.home)?.family ?? ''}`); who.append(el('small', p.counter ? 'Sells here' : 'On the way')); line.append(who, el('button', 'Let go', { onclick: again(() => vil.assign(s, p, null)) })); out.push(line); }
   if (here.length < places) {
     if (!here.length) out.push(el('p', 'Nobody sells here yet, so customers leave without buying.', { className: 'bad' }));
@@ -928,23 +987,23 @@ function shopPage(out, s) {
     if (!k) pick.append(option('Set a rule for everything', ''));
     pick.append(option('Usual price', 'usual')); if (k) pick.append(option('Fixed price', 'fixed'));
     pick.append(group('Always so many buy', g.ASKS.filter((o) => o.of10).map((o) => option(`${o.of10} of 10 buy`, `of${o.of10}`))), group('Next to the usual price', g.ASKS.filter((o) => o.pct).map((o) => option(`${Math.abs(o.pct)}% ${o.pct < 0 ? 'below' : 'above'} usual`, `pct${o.pct}`))));
-    pick.onchange = again(() => { const v = pick.value; if (v === 'usual') g.askUsual(s, k); else if (v === 'fixed') g.setPrice(s, k, price); else if (v) g.askBy(s, k, v.startsWith('of') ? { of10: +v.slice(2) } : { pct: +v.slice(3) }); });
+    pick.onchange = again(() => { const v = pick.value; if (v === 'usual') g.askUsual(s, k, b); else if (v === 'fixed') g.setPrice(s, k, price, b); else if (v) g.askBy(s, k, v.startsWith('of') ? { of10: +v.slice(2) } : { pct: +v.slice(3) }, b); });
     return pick;
   };
   out.push(el('p', 'Usual prices move with the season, the quality and how much you sold lately. A rule moves your price along with them. A fixed price stays until you change it.'));
   const every = el('div', '', { className: 'tabs' }); every.append(asking(null, '')); out.push(every);
-  const goods = vil.sellable.filter((k) => !g.GOODS[k].meal), meals = vil.MEALS.filter((k) => s.made[k]);
+  const goods = vil.sellable.filter((k) => !g.GOODS[k].meal), meals = main ? vil.MEALS.filter((k) => s.made[k]) : [];
   for (const k of [...goods, ...meals]) {
     if (k === meals[0]) out.push(el('h3', 'Meals at the inn'), el('p', g.inns(s).length ? 'Guests eat at the tables and pay there. A meal at a table costs more than the food alone.' : 'Build a village inn, and guests will come to eat.'));
     const meal = g.GOODS[k].meal, here = meal ? g.served(s, k) : b.store[k]?.n ?? 0, barn = s.goods[k].n;
-    if (here < 1 && barn < 1 && !(g.CROPS[k] ? g.open(s, k) && s.known?.[k] : s.made[k])) continue;
-    const kept = Math.min(barn, vil.reserveOf(s, k)), price = g.priceOf(s, k), of10 = g.buyers(s, k), rule = s.asks?.[k], fixed = s.prices[k] !== undefined;
+    if (here < 1 && barn < 1 && !(g.CROPS[k] ? g.open(s, k) && own.known[k] : s.made[k])) continue;
+    const kept = Math.min(barn, vil.reserveOf(s, k)), price = g.priceOf(s, k, b), of10 = g.buyers(s, k, b), rule = own.asks[k], fixed = own.fixed[k] !== undefined;
     const row = el('div', '', { className: `row price${s.hold[k] ? ' none' : ''}` }), text = el('div'), set = el('div', '', { className: 'set' });
     text.append(el('strong', g.GOODS[k].name), el('p', `${Math.floor(here)} ${meal ? 'ready at the inn' : 'on the counter'}, ${Math.floor(barn)} in the barn${kept >= 1 ? `, ${Math.ceil(kept)} of them for your families` : ''}`));
-    const verdict = el('p'); verdict.append(el('b', s.hold[k] ? 'Not for sale' : of10 >= 10 ? 'Cheap: everyone buys, and takes more' : of10 >= 6 ? `Fair: ${of10} of 10 buy` : of10 >= 1 ? `Expensive: ${of10} of 10 buy` : 'Too expensive: nobody buys'), ` Usual price ${coins(g.usual(s, k))}`); text.append(verdict);
+    const verdict = el('p'); verdict.append(el('b', s.hold[k] ? 'Not for sale' : of10 >= 10 ? 'Cheap: everyone buys, and takes more' : of10 >= 6 ? `Fair: ${of10} of 10 buy` : of10 >= 1 ? `Expensive: ${of10} of 10 buy` : 'Too expensive: nobody buys'), ` Usual price ${coins(g.usual(s, k, undefined, b))}`); text.append(verdict);
     // With a rule the buttons change the rule, otherwise they set a price that stays.
     const list = rule ? g.ASKS.filter((o) => !!o.of10 === !!rule.of10) : [], now = list.findIndex((o) => o.of10 === rule?.of10 && o.pct === rule?.pct);
-    const turn = (by) => again(() => { if (!rule) g.setPrice(s, k, by < 0 ? price - g.priceStep(price - 0.01) : price + g.priceStep(price)); else if (list[now + by]) g.askBy(s, k, list[now + by]); });
+    const turn = (by) => again(() => { if (!rule) g.setPrice(s, k, by < 0 ? price - g.priceStep(price - 0.01) : price + g.priceStep(price), b); else if (list[now + by]) g.askBy(s, k, list[now + by], b); });
     set.append(el('button', '−', { ariaLabel: `Lower the price of ${small(k)}`, disabled: !!rule && !list[now - 1], onclick: turn(-1) }), el('span', coins(price)), el('button', '+', { ariaLabel: `Raise the price of ${small(k)}`, disabled: !!rule && !list[now + 1], onclick: turn(1) }));
     const more = el('div', '', { className: 'more' });
     more.append(asking(k, fixed ? 'fixed' : rule ? (rule.of10 ? `of${rule.of10}` : `pct${rule.pct}`) : 'usual', price));
@@ -958,10 +1017,11 @@ function ordersPage(out, s) {
   if (s.stage < 3) return out.push(el('p', `Other towns order here once you are a market town, with ${g.STAGES[3].homes} homes and ${g.STAGES[3].cottages} of them cottages.`));
   out.push(el('p', `Hand over the goods from the barn in time. The merchant fetches them and pays at the shop. The more they trust you, the larger the orders. Trust: ${g.word(s.trust)}.`));
   for (const o of [...s.orders].sort((a, b) => b.taken - a.taken || a.due - b.due)) {
-    const can = g.canDeliver(s, o), row = el('div', '', { className: 'row' }), text = el('div'), left = g.daysLeft(s, o);
+    const can = g.canDeliver(s, o), row = el('div', '', { className: 'row' }), text = el('div'), left = g.daysLeft(s, o), pile = s.goods[o.good], poor = pile.n >= 1 && pile.q < o.q;
     text.append(el('strong', `${o.town}: ${o.n} ${small(o.good)}`), el('p', `Pays ${o.pays} coins. ${o.taken ? `${left.toFixed(1)} days left` : `${Math.max(2.5, left).toFixed(1)} days to deliver`}${o.q ? '. Good quality only' : ''}`));
+    if (poor) text.append(el('p', `What you have is ${g.word(pile.q)}, that is not good enough.`, { className: 'bad' }));
     const b = el('button', o.taken ? 'Hand over' : 'Take it', { disabled: o.taken && !can.ok, onclick: () => { const r = o.taken ? g.deliver(s, o) : g.takeOrder(s, o); say(r.ok ? (o.taken && !s.orders.includes(o) ? 'Packed. The merchant is on the way with the coins.' : 'Taken. Collect the goods in the barn.') : r.why); holding = false; pages(); save(); } });
-    if (!can.ok) b.append(el('small', can.why));
+    b.append(el('small', `${Math.floor(pile.n)} of ${o.n} in the barn`));
     row.append(icon(`icon_${o.good}`, 44), text, b); out.push(row);
   }
   if (!s.orders.length) out.push(el('p', 'No orders right now. New ones come in the morning of most days.'));
@@ -988,13 +1048,22 @@ function village(out) {
   const tabs = el('div', '', { className: 'tabs' });
   for (const name of ['Families', 'Work', 'Orders', 'Knowledge', 'Character', 'Goods', 'Coins']) { const b = el('button', name, { onclick: () => { book.tab = name; holding = false; pages(); } }); b.setAttribute('aria-pressed', name === book.tab); tabs.append(b); }
   out.push(tabs);
-  const row = (art, title, text, end) => { const r = el('div', '', { className: 'row' }), t = el('div'); t.append(el('strong', title), el('p', text)); r.append(icon(art, 40), t, end instanceof Node ? end : el('span', end, { className: 'count' })); out.push(r); };
+  const row = (art, title, text, end) => { const r = el('div', '', { className: 'row' }), t = el('div'); t.append(el('strong', title), el('p', text)); r.append(icon(art, 40), t, end instanceof Node ? end : el('span', end, { className: 'count' })); out.push(r); return r; };
   const show = (b) => el('button', 'Show', { onclick: () => { look(b); } });
   if (book.tab === 'Orders') return ordersPage(out, g.capital(s));
   if (book.tab === 'Knowledge') return knowledgePage(out);
   if (book.tab === 'Character') return characterPage(out);
   if (book.tab === 'Families') {
-    if (s.stage >= 2) { const can = g.canFeast(g.capital(s)); row('icon_happy', 'Festival', `Once a season. Costs ${g.FESTIVAL.coins} coins and ${g.FESTIVAL.goods} spare food. Everyone is happier and more customers come.`, (() => { const b = el('button', 'Celebrate', { disabled: !can.ok, onclick: () => { g.feast(g.capital(s)); say('Music, long tables and lanterns. The whole village celebrates.'); holding = false; pages(); save(); } }); if (!can.ok) b.append(el('small', can.why)); return b; })()); }
+    if (s.stage >= 2) {
+      const home = g.capital(s), can = g.canFeast(home), name = g.FEASTS[(s.party ? { id: s.party.season } : g.seasonOf(s)).id].name;
+      if (s.party) row('icon_happy', name, `It lasts another ${count(Math.ceil(g.hoursLeft(s)), 'hour')}. After that everyone goes back to work.`, el('button', 'Go there', { onclick: toParty }));
+      else {
+        const wild = can.ok ? g.feastPlace(home)?.wild : 0;
+        const b = el('button', 'Celebrate', { disabled: !can.ok, onclick: () => { const r = g.feast(home); if (!r.ok) return say(`${r.why}.`); sound.play('feast'); say(`${name}! Music, long tables and dancing. Everyone comes who has nothing in hand.`); toParty(); save(); } });
+        if (!can.ok) b.append(el('small', can.why));
+        row('icon_happy', `Festival: ${name.toLowerCase()}`, `Once a season, and different in each. Costs ${g.FESTIVAL.coins} coins and ${g.FESTIVAL.goods} spare food. Most people stop work for ${g.LASTS} hours, only the shop and the inns stay open. Everyone is happier and more customers come.${wild ? ` ${count(wild, 'wild plant')} ${wild === 1 ? 'makes' : 'make'} way for it.` : ''}`, b).classList.add('up');
+      }
+    }
     const list = g.homes(s).sort((a, b) => (a.mood ?? 101) - (b.mood ?? 101));
     if (!list.length) out.push(el('p', 'Nobody lives here yet. Build a hut near a well.'));
     for (const b of list) {
@@ -1032,12 +1101,13 @@ function village(out) {
 }
 /** What this village is known for. */
 function characterPage(out) {
-  out.push(el('p', s.character ? `${s.title} is a ${g.CHARACTERS[s.character].name.toLowerCase()}. Its own building is under Build.` : `Choose what ${s.title} is known for. Each character exists only once in the valley, and the choice stays. ${s.stage < 3 ? 'This opens with a market town.' : ''}`));
-  for (const [id, o] of Object.entries(g.CHARACTERS)) {
-    const can = g.canBecome(s, id), row = el('div', '', { className: 'row' }), text = el('div'), own = g.BUILDINGS[o.own];
+  out.push(el('p', s.character ? `${s.title} is a ${g.CHARACTERS[s.character].name.toLowerCase()}. Its own building is under Build.` : `Choose what ${s.title} is known for. Each character exists only once in the valley, and the choice stays. ${s.stage < 1 ? ` You can decide once you are a hamlet, with ${g.STAGES[1].homes} homes.` : ''}${s.stage < 3 ? ' What it does counts at once, its own building opens with the market town.' : ''}`));
+  const fits = (id) => s.character === id || g.suits(s, id);
+  for (const [id, o] of Object.entries(g.CHARACTERS).sort(([a], [b]) => fits(b) - fits(a))) {
+    const can = g.canBecome(s, id), row = el('div', '', { className: `row${fits(id) ? '' : ' cannot'}` }), text = el('div'), own = g.BUILDINGS[o.own];
     text.append(el('strong', o.name), el('p', `${o.does}. Own building: ${own.name.toLowerCase()}. ${own.note}.`));
     if (book.sure === id) text.append(el('p', 'This cannot be changed later.'));
-    const b = el('button', s.character === id ? 'Chosen' : book.sure === id ? 'Yes, for good' : 'Choose', { disabled: !can.ok, onclick: () => { if (book.sure === id) { g.become(s, id); book.sure = null; say(`${s.title} is a ${o.name.toLowerCase()} now. Build the ${own.name.toLowerCase()} under Work.`); } else book.sure = id; holding = false; pages(); save(); } });
+    const b = el('button', s.character === id ? 'Chosen' : book.sure === id ? 'Yes, for good' : 'Choose', { disabled: !can.ok, onclick: () => { if (book.sure === id) { g.become(s, id); book.sure = null; say(`${s.title} is a ${o.name.toLowerCase()} now.${s.stage < 3 ? '' : ` Build the ${own.name.toLowerCase()} under Work.`}`); } else book.sure = id; holding = false; pages(); save(); } });
     if (!can.ok && s.character !== id) b.append(el('small', can.why));
     row.append(icon(o.own, 48), text, b); out.push(row);
   }
@@ -1143,6 +1213,8 @@ function neighboursPage(out, s, again) {
 }
 const USES = { salt: 'For pickles, and for homes', glass: 'For jars, manors and the greenhouse', tea: 'For homes, and for guests at the inn', nutcake: 'For homes and the farm shop', lemon: 'For homes, and for lemonade from the fruit press', spice: 'For homes, and for finer stew, soup and cake' };
 /** Moves the camera to a building and opens its card. */
+/** Closes the panels and moves to the festival. */
+function toParty() { choose(null, null); book = null; glide = [s.party.x + g.PLACE.w / 2, s.party.y + g.PLACE.h / 2]; holding = false; card(); pages(); }
 function look(b) { choose(null, null); book = null; camera.x = b.x + 2; camera.y = b.y + 1; v.keep(); picked = { kind: 'building', ref: b.id }; openShop(); holding = false; card(); pages(); }
 // On a phone the first steps show one line until they are tapped.
 let folded = innerWidth < 860;
@@ -1295,7 +1367,7 @@ const put = (q, text) => { const n = $(q); if (n.textContent !== text) n.textCon
 function panels(quick = false) {
   guide();
   put('#season', g.seasonOf(s).name);
-  $('#place').hidden = s.villages.length < 2; put('#place', s.title);
+  $('#place').hidden = s.villages.length < 2; $('#place [data-go="-1"]').hidden = s.villages.length < 3; put('#place span', s.title);
   $('#b-valley').hidden = s.stage < 3;
   put('#clock', `Day ${g.dayOf(s)} of ${g.SEASON_DAYS}`);
   $('#part').style.width = `${Math.round(g.clock(s) / 24 * 100)}%`;
@@ -1456,6 +1528,15 @@ function here() {
   if (!next || next === s) return;
   s = next; picked = null; bars(); card(); panels();
 }
+
+/** On to the next village, or back. An open page then shows the same for that village. */
+function turn(by) {
+  const all = s.villages, next = all[(all.findIndex((n) => n.id === s.id) + by + all.length) % all.length], at = next.buildings.find((b) => b.type === 'barn') ?? next.buildings[0];
+  if (lead || next.id === s.id) return;
+  choose(null, null); s = next; picked = null; if (book?.page === 'shop') delete book.at; if (book) book.sure = null;
+  camera.x = at.x + 2; camera.y = at.y + 3; v.keep(); holding = false; bars(); card(); panels(); pages();
+}
+for (const b of document.querySelectorAll('#place button')) b.onclick = () => turn(+b.dataset.go);
 
 /** Something happens and you decide. Time stands still until then. */
 function ask() {

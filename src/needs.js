@@ -2,7 +2,7 @@
 import { CROPS, GOODS, BUILDINGS, makesOf, mixOf, partsOf } from './data.js';
 import { step } from './upgrades.js';
 import { homes, livedIn, open, plotTiles, takes } from './rules.js';
-import { between, buyers, inns } from './shop.js';
+import { between, buyers, inns, shopsOf, pricesOf } from './shop.js';
 import { asked } from './valley.js';
 import { listed } from './trade.js';
 import { PROJECTS, lacking } from './projects.js';
@@ -31,9 +31,12 @@ export function balance(s) {
     const from = o.any.filter((k) => made.has(k) || grown.has(k) || has[k] >= 1);
     for (const k of from) add(need, k, (o.n * o.kinds * AHEAD) / from.length);
   }
+  for (const b of shopsOf(s)) {
+    const come = (24 / between(s, b)) * AHEAD, known = Object.keys(pricesOf(s, b).known).filter((k) => !s.hold[k] && !GOODS[k].meal), many = (1 + Math.min(3, 1 + s.stage)) / 2;
+    for (const k of known) add(need, k, come * Math.min(1, many / known.length) * (step(b).basket ?? 1) * Math.min(16, (16.5 * (1 + 0.4 * s.stage)) / GOODS[k].price) * (buyers(s, k, b) / 10));
+  }
   if (s.place === 'home') {
-    const come = (24 / between(s)) * AHEAD, known = Object.keys(s.known ?? {}).filter((k) => !s.hold[k] && !GOODS[k].meal), many = (1 + Math.min(3, 1 + s.stage)) / 2;
-    for (const k of known) add(need, k, come * Math.min(1, many / known.length) * Math.min(16, (16.5 * (1 + 0.4 * s.stage)) / GOODS[k].price) * (buyers(s, k) / 10));
+    const come = (24 / between(s)) * AHEAD;
     const meals = MEALS.filter((k) => made.has(k) && !s.hold[k]);
     if (inns(s).length) for (const k of meals) add(need, k, ((come / 1.6) * 2 * (buyers(s, k) / 10)) / meals.length);
     for (const o of s.orders ?? []) if (o.taken) add(need, o.good, o.n);
@@ -56,17 +59,15 @@ export function balance(s) {
 const cover = (o) => o.has / o.need;
 /** With so many times of what is used, a crop is not sown any more. */
 const PLENTY = 2;
-/** What this plot should grow so that the village has as much as it uses, and on how many tiles. Null when there is plenty of everything that grows here. */
-export function needed(s, p) {
+/** not: crops that are left out. What this plot should grow so that the village has as much as it uses, and on how many tiles. Null when there is plenty of everything that grows here. */
+export function needed(s, p, not = []) {
   const bare = plotTiles(p).filter((_, i) => !p.cells[i].crop && !p.cells[i].plan);
-  const can = Object.keys(CROPS).filter((k) => open(s, k) && growsOn(p, k) && !tooCold(s, p, k) && (!bare.length || bare.some(([x, y]) => takes(k, x, y))));
+  const can = Object.keys(CROPS).filter((k) => !not.includes(k) && open(s, k) && growsOn(p, k) && !tooCold(s, p, k) && (!bare.length || bare.some(([x, y]) => takes(k, x, y))));
   if (!can.length) return null;
-  const list = balance(s), soil = p.cells.reduce((n, c) => n + c.soil, 0) / p.cells.length;
-  // Tired soil prefers what is good for it.
-  const rank = (k) => cover(list[k]) - (soil < 60 && CROPS[k].soil > 0 ? 0.5 : 0), used = can.filter((k) => list[k].need > 0 && cover(list[k]) < PLENTY).sort((a, b) => rank(a) - rank(b));
+  const list = balance(s), rank = (k) => cover(list[k]), used = can.filter((k) => list[k].need > 0 && cover(list[k]) < PLENTY).sort((a, b) => rank(a) - rank(b));
   if (!used.length) return null;
   // Tiles next to fresh seeds get the same crop, unless something else is missing much more.
-  const fresh = new Set(p.cells.filter((o) => o.plan || (o.crop && !o.ripe && o.growth < 0.5)).map((o) => o.plan ?? o.crop)), here = used.find((k) => fresh.has(k));
+  const fresh = new Set(p.cells.filter((o) => !o.cure && (o.plan || (o.crop && !o.ripe && o.growth < 0.5))).map((o) => o.plan ?? o.crop)), here = used.find((k) => fresh.has(k));
   const crop = here && rank(here) < Math.min(1, rank(used[0]) + 0.5) ? here : used[0], { need, has } = list[crop];
   return { crop, tiles: Math.max(p.w, Math.ceil((need * (has < need ? 1 : PLENTY) - has) / CROPS[crop].yields)) };
 }

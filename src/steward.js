@@ -52,10 +52,11 @@ function round(s, r) {
   if (r.sow && stored(s) < room(s) * 0.8) {
     for (const b of farms(s)) { const hands = farmersOf(s, b).length; if (hands && tilesOf(s, b) + 16 <= hands * tilesPer(b) && left() >= 16) { const box = find(s, `plot${b.id}`, () => freePlot(s, b, 4, 4)); if (box) pay(() => addPlot(s, box, b.id)); } }
     for (const p of s.plots) {
+      if (s.hour < p.wait) continue;
       const bare = p.cells.filter((c) => !c.crop && !c.plan).length;
       if (bare < p.cells.length / 2) continue;
       const help = cure(s, p, p.cells.find(spent)), crop = help !== undefined ? help : p.again ? nextCrop(s, p) : bestCrop(s, p, forSeeds());
-      if (crop && left() >= bare * CROPS[crop].seed) { r.seeds = (r.seeds ?? 0) + pay(() => sow(s, crop, plotTiles(p))).coins; }
+      if (crop && left() >= bare * CROPS[crop].seed) { r.seeds = (r.seeds ?? 0) + pay(() => sow(s, crop, plotTiles(p), true)).coins; }
     }
   }
   if (s.buildings.some((b) => b.built < 1 || b.work)) return;

@@ -58,9 +58,13 @@ export function comeBack(s, p) {
 export const is = (s, character) => s.character === character;
 /** Buildings of this kind where someone is at work. */
 export const tended = (s, type) => ready(s, type).filter((b) => s.people.some((p) => p.job === b.id));
+/** Whether what this character lives from can grow here at all. */
+export const suits = (s, id) => !CHARACTERS[id].land || CHARACTERS[id].land === s.place;
 export function canBecome(s, id) {
-  if (s.stage < 3) return no('From market town');
-  if (s.character) return no(s.character === id ? 'Chosen' : 'This village has its character');
+  if (s.character === id) return no('Chosen');
+  if (!suits(s, id)) return no(CHARACTERS[id].only);
+  if (s.stage < 1) return no('From hamlet');
+  if (s.character) return no('This village has its character');
   const other = s.villages.find((v) => v.character === id);
   return other ? no(`${other.title} is one`) : yes;
 }
