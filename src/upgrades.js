@@ -63,7 +63,12 @@ export const WORKS = {
   winery: { name: 'Winery', icon: 'winery', steps: shop(260, 28) },
   joiner: { name: 'Joiner\'s workshop', icon: 'joiner', steps: shop(250, 26) },
   drying: { name: 'Drying house', icon: 'drying', steps: shop(200, 22) },
-  dock: { name: 'Landing stage', icon: 'dock', steps: [{ does: 'Boats for 40 goods', shelf: 90, load: 34, boat: 40 }, { coins: 420, planks: 50, hours: 10, does: 'Loading crane: boats for 100 goods, twice as much on every cart', shelf: 220, load: 80, boat: 100 }] },
+  // boat: what one boat to another village holds, a trading boat holds three times as much. load: the carts to and from the boats. About what a village of that stage makes in a day fits on all of them.
+  dock: { name: 'Landing stage', icon: 'dock', steps: [{ does: 'Boats for 100 goods, trading boats for 300', shelf: 220, load: 50, boat: 100 },
+    { coins: 420, planks: 50, hours: 10, does: 'Loading crane: boats for 300 goods, trading boats for 900, and carts for 120', shelf: 600, load: 120, boat: 300 },
+    { coins: 3000, planks: 90, bricks: 40, hours: 14, stage: 3, does: 'Bigger boats for 600 goods, trading boats for 1,800, and carts for 200', shelf: 1200, load: 200, boat: 600 },
+    { coins: 12000, planks: 150, bricks: 120, hours: 20, stage: 4, does: 'Cargo boats for 1,200 goods, trading boats for 3,600, and carts for 320', shelf: 2400, load: 320, boat: 1200 },
+    { coins: 40000, planks: 260, bricks: 240, hours: 30, stage: 5, does: 'River barges for 2,500 goods, trading boats for 7,500, and carts for 500', shelf: 5000, load: 500, boat: 2500 }] },
   tradepost: { name: 'Merchant house', icon: 'tradepost', // size: how many times as much the neighbours have and buy.
     steps: [{ does: 'One trader with a cart for 40 goods', jobs: 1, load: 40, size: 1 }, { coins: 280, planks: 30, hours: 7, does: 'Two traders, each with a covered wagon for 120 goods, and neighbours trade twice as much', jobs: 2, load: 120, size: 2 },
       { coins: 1800, planks: 80, hours: 14, does: 'Three traders, each with two wagons for 350 goods, and neighbours trade five times as much as at first', jobs: 3, load: 350, size: 5 },

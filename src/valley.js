@@ -216,7 +216,8 @@ function wanted(s, to, good) {
   const there = (OUTSIDE.includes(good) ? to[good] : to.goods[good].n) + (dock?.landed[good]?.n ?? 0) + afloat;
   return Math.max(0, target(to, good) - there);
 }
-const target = (to, good) => (GOODS[good].far ? 24 : to.place === 'home' ? 160 : OUTSIDE.includes(good) ? 80 : 40);
+/** So much of a good a village likes to have. A bigger barn takes more. */
+const target = (to, good) => (GOODS[good].far ? 24 : Math.max(to.place === 'home' ? 160 : OUTSIDE.includes(good) ? 80 : 40, Math.round(room(to) * 0.04)));
 /** How much of a good this boat still waits for. While it is away, the next load is made ready. */
 const missing = (s, boat, good) => { const n = cargoOf(s, boat)[good]; return !n ? 0 : n === true ? wanted(s, goalOf(s, boat), good) : Math.max(0, n - (hereOf(s, boat) === startOf(s, boat) && !boat.way.length ? aboard(boat, good) : 0)); };
 /** Numbers of your own come first, then whatever the other side has least of, the more valuable good if both are short. */
@@ -351,8 +352,9 @@ export function sailing(s, dt) {
       const o = boat.load.find((p) => p.good === k);
       if (o) blend(o, n, pile.q); else boat.load.push({ good: k, n, q: pile.q, at });
     }
-    const n = loadOf(boat), when = boat.when ?? 'full';
-    if (n < 1 || !(boat.go || (when === 'full' ? n >= most * 0.6 || boat.waited > 5 : when === 'always' ? boat.waited > 2 : when > 0 && !sailsIn(s, boat)))) continue;
+    // With numbers of your own it is well loaded once most of them are on board.
+    const n = loadOf(boat), when = boat.when ?? 'full', set = Object.values(list), full = set.includes(true) ? most : Math.min(most, sum(Object.fromEntries(set.map((q, i) => [i, { n: q }]))));
+    if (n < 1 || !(boat.go || (when === 'full' ? n >= full * 0.6 || boat.waited > 5 : when === 'always' ? boat.waited > 2 : when > 0 && !sailsIn(s, boat)))) continue;
     delete boat.go; boat.last = s.hour;
     sail();
   }

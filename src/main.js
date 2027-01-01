@@ -574,7 +574,7 @@ function card() {
         const list = (o) => Object.entries(o).filter(([, q]) => q.n >= 1).map(([k, q]) => `${Math.floor(q.n)} ${small(k)}`).join(', ') || 'nothing', mine = g.boatsFrom(s), ships = g.shipsOf(s, s);
         note(s.villages.length > 1 ? `The landing stage of ${s.title}. Its ${mine.length > 1 ? 'boats sail' : 'boat sails'} to ${listed([...new Set(mine.map((o) => g.goalOf(s, o).title))]) ?? 'other villages'}. Whoever works here brings in what arrives, carriers of the barn bring what is to be loaded.` : 'Boats to your other villages start as soon as there is a second one. Trading boats can take surplus down the river right away.');
         for (const [n, o] of [...mine, ...ships].entries()) { out.push(el('h3', boatName(o, n ? [...mine, ...ships].slice(0, n) : []))); note(boatNow(o)); const q = el('div', '', { className: 'pair' }); q.append(sendButton(o, card), el('button', 'Goods and times', { onclick: () => { picked = null; book = { page: 'valley', tab: 'Boats', boat: o.id }; holding = false; card(); pages(); } })); out.push(q); }
-        rows.push(['Ready for boats', list(b.store)], ['Just landed', list(b.landed)], ['One boat carries', step(b).boat]); table();
+        rows.push(['Ready for boats', list(b.store)], ['Just landed', list(b.landed)], ['One boat carries', step(b).boat], ['One trading boat carries', step(b).boat * 3]); table();
         if (!ships.length) pair(['Sell surplus by boat', () => { picked = null; book = { page: 'valley', tab: 'Boats', from: s.id, ship: true }; }]);
         if (s.villages.length < 2) pair(['Open the valley', () => { picked = null; book = { page: 'valley', tab: 'Villages' }; }]);
         staff(b);
@@ -1281,7 +1281,7 @@ function boatsPage(out, again, row, visit) {
   if (crew.length > 1) out.push(el('p', 'All boats on this route take the same goods and sail by the same rule.'));
   const go = el('div', '', { className: 'tabs' }); if (boat.when === 'hand') go.append(el('button', 'Let it sail by itself', { onclick: again(() => g.setSail(s, boat, 'full')) })); go.append(visit(at.x + 1, at.y + 1)); out.push(go);
   const has = (q, k) => Math.floor(g.OUTSIDE.includes(k) ? q[k] : q.goods[k].n), names = (k) => `${has(from, k)} in ${from.title}, ${has(to, k)} in ${to.title}`;
-  const amounts = [...new Set([5, 10, 20, 40, 60, 100, 150, 200].filter((n) => n < room).concat(room))], put = (k, n) => again(() => { if (g.setCargo(s, boat, k, n)) say(`${to.title} no longer sends ${small(k)} here, or it would go back and forth.`); });
+  const amounts = [...new Set([5, 10, 20, 40, 60, 100, 150, 200, 300, 500, 800, 1200, 1800].filter((n) => n < room).concat(room))], put = (k, n) => again(() => { if (g.setCargo(s, boat, k, n)) say(`${to.title} no longer sends ${small(k)} here, or it would go back and forth.`); });
   const all = Object.keys(g.GOODS), on = all.filter((k) => list[k]), here = on.filter((k) => list[k] !== true || has(from, k) || has(to, k) || at.store[k]?.n >= 1), later = on.filter((k) => !here.includes(k));
   const fixed = on.reduce((n, k) => n + (list[k] === true ? 0 : list[k]), 0);
   out.push(el('h3', 'On this boat'), el('p', on.length ? `Choose how many go on each trip. "What they need" fills up ${to.title} and then stops. What ${from.title} needs for itself stays.` : 'Nothing yet. Add goods below.'));

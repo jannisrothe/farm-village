@@ -239,7 +239,8 @@ export function lead(s, b, free = false) {
   Object.assign(can.p, { job: b.id, lead: true, inside: false, rest: 0 });
   return can;
 }
-const loadOf = (s, p, at) => { const b = byId(s, p.job), cart = cartOf(cartsOf(s)).load; return (b?.type === 'dock' ? step(b).load : b?.type === 'tradepost' ? cartRoom(s, b) : b?.type === 'barn' ? Math.max(step(b).load, cart) : cart) * (knows(s, 'wheels') ? 1.5 : 1) * linkOf(s, at); };
+// The crane of a landing stage also loads bigger carts for the barn.
+const loadOf = (s, p, at) => { const b = byId(s, p.job), cart = Math.max(cartOf(cartsOf(s)).load, at?.type === 'dock' ? step(at).load : 0); return (b?.type === 'dock' ? step(b).load : b?.type === 'tradepost' ? cartRoom(s, b) : b?.type === 'barn' ? Math.max(step(b).load, cart) : cart) * (knows(s, 'wheels') ? 1.5 : 1) * linkOf(s, at); };
 /** A carrier of the barn fetches the harvest from the farms and takes goods to wherever they are needed most: shop, workshops, landing stage. Nobody else takes anything out of the barn. */
 export function carry(s, p, b) {
   const list = [];
