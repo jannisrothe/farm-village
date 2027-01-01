@@ -1,6 +1,6 @@
 // Draws the valley. Knows nothing about rules beyond reading the state.
 import { W, H, cell, chance, WATER, GRASS, TREES, paved, riverAt, armAt, onWater, regionAt, MARKS, ROAD_Y } from './map.js';
-import { BUILDINGS, mixOf, DRY, changed, grown, reachOf, seasonOf, ways, outputsOf, sellers, isShop, customersAt, HALL, STALLS, LODGE_REACH, WELL_NEAR, seen, treesOn, shapeOf, sizeOf, troubleOf, spent, wellsOf, farmsAt, shopOf, doorOf, FEASTS, MIDDLE, TABLES, lampsLit } from './rules.js';
+import { BUILDINGS, byGlass, mixOf, DRY, changed, grown, reachOf, seasonOf, ways, outputsOf, sellers, isShop, customersAt, HALL, STALLS, LODGE_REACH, WELL_NEAR, seen, treesOn, shapeOf, sizeOf, troubleOf, spent, wellsOf, farmsAt, shopOf, doorOf, FEASTS, MIDDLE, TABLES, lampsLit } from './rules.js';
 import { PROJECTS } from './projects.js';
 import { problem, charm, offersUp } from './village.js';
 import { nature } from './nature.js';
@@ -825,6 +825,9 @@ export function view(canvas) {
     if (wide2[ghost?.what] && ghost.tiles[0]) { const d = shapeOf(ghost.what, ghost.face); round(ghost.tiles[0].x + d.w / 2, ghost.tiles[0].y + 1, wide2[ghost.what]); }
     const chosen = select?.kind === 'building' ? s.buildings.find((b) => b.id === select.ref) : null;
     if (chosen && chosen.type !== 'farm' && wide2[chosen.type]) round(chosen.x + sizeOf(chosen).w / 2, chosen.y + 1, chosen.type === 'well' ? works('well').steps[chosen.level ?? 0].pump : wide2[chosen.type]);
+    // A greenhouse keeps plots warm when their middle lies in its circle. Those get a frame.
+    const placed = ghost?.what === 'greenhouse' && ghost.tiles[0], glass = placed ? [placed.x + shapeOf('greenhouse', ghost.face).w / 2, placed.y] : chosen?.type === 'greenhouse' ? [chosen.x + sizeOf(chosen).w / 2, chosen.y] : null;
+    if (glass) { round(...glass, BUILDINGS.greenhouse.near); c.strokeStyle = GOLD; c.lineWidth = 4; for (const p of s.plots) if (byGlass(p, ...glass)) c.strokeRect(...toScreen(p.x, p.y), p.w * camera.tile, p.h * camera.tile); }
     // Which wells and farms belong together.
     const pairs = chosen?.type === 'well' && chosen.built >= 1 ? farmsAt(s, chosen).map((b) => [chosen, b]) : chosen && BUILDINGS[chosen.type].fields && chosen.built >= 1 ? wellsOf(s, chosen).map((b) => [chosen, b]) : [];
     for (const [a, b] of pairs) { const mid = (o) => toScreen(o.x + sizeOf(o).w / 2, o.y + sizeOf(o).h); c.beginPath(); c.moveTo(...mid(a)); c.lineTo(...mid(b)); c.strokeStyle = 'rgba(150,215,255,.95)'; c.lineWidth = 4; c.setLineDash([4, 8]); c.stroke(); c.setLineDash([]); }

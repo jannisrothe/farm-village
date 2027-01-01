@@ -227,7 +227,7 @@ function quote() {
     const [x, y] = tiles[0], can = tool === 'farmersmarket' ? g.marketFits(s, x, y) : g.fits(s, tool, x, y), { w, h, door } = g.shapeOf(tool), why = lead && wrongSpot(s, lead, x, y) ? wrongSpot(s, lead, x, y) : !can.ok ? can.why : s.coins < b.coins ? 'Not enough coins' : s.wood < (b.wood ?? 0) ? `Needs ${b.wood} wood` : s.planks < (b.planks ?? 0) ? `Needs ${b.planks} planks` : s.bricks < (b.bricks ?? 0) ? `Needs ${b.bricks} bricks` : null;
     const list = []; for (let dy = 0; dy < h; dy++) for (let dx = 0; dx < w; dx++) list.push({ x: x + dx, y: y + dy, ok: !why });
     const trees = why ? 0 : g.treesOn(s, tool, x, y).length, fells = trees ? `, ${count(trees, 'tree')} felled first` : '';
-    return { tiles: list, what: tool, ok: !why, bad: !!why, warn: !why && thin(b.coins, tool), doors: g.carted(tool) ? doors(null, true) : null, link: g.carted(tool) ? g.loadAt(s, [x + door[0], y + door[1]]) > 1 : null, text: why ?? (b.home && !g.wellNear(s, x, y) ? 'No well nearby' : g.carted(tool) ? `${priceOf(b)}, ${{ 2: 'on a street to the barn', 1.5: 'on a trail to the barn' }[g.loadAt(s, [x + door[0], y + door[1]])] ?? (g.byStreet(s, [x + door[0], y + door[1]]) ? 'one square short of the street' : 'no street to the barn yet')}` : tool === 'lodge' ? `${priceOf(b)}, ${count(vil.treesNear(s, { x, y }).length, 'grown tree')} within reach` : b.project ? `${b.name}, first part needs ${g.PROJECTS[tool].parts[0].needs.coins} coins and goods` : priceOf(b)) + (why ? '' : fells) };
+    return { tiles: list, what: tool, ok: !why, bad: !!why, warn: !why && thin(b.coins, tool), doors: g.carted(tool) ? doors(null, true) : null, link: g.carted(tool) ? g.loadAt(s, [x + door[0], y + door[1]]) > 1 : null, text: why ?? (b.home && !g.wellNear(s, x, y) ? 'No well nearby' : g.carted(tool) ? `${priceOf(b)}, ${{ 2: 'on a street to the barn', 1.5: 'on a trail to the barn' }[g.loadAt(s, [x + door[0], y + door[1]])] ?? (g.byStreet(s, [x + door[0], y + door[1]]) ? 'one square short of the street' : 'no street to the barn yet')}` : tool === 'greenhouse' ? `${priceOf(b)}, ${count(s.plots.filter((p) => g.byGlass(p, x + w / 2, y)).length, 'plot')} within reach` : tool === 'lodge' ? `${priceOf(b)}, ${count(vil.treesNear(s, { x, y }).length, 'grown tree')} within reach` : b.project ? `${b.name}, first part needs ${g.PROJECTS[tool].parts[0].needs.coins} coins and goods` : priceOf(b)) + (why ? '' : fells) };
   }
   let n = 0, why = '';
   const list = tiles.map(([x, y]) => { const off = lead && wrongSpot(s, lead, x, y), can = off ? { ok: false, why: off } : g.fits(s, tool, x, y), ok = can.ok && (n + 1) * price <= s.coins; if (ok) n++; else why = can.ok ? 'Not enough coins' : can.why; return { x, y, ok }; });
@@ -618,7 +618,9 @@ function card() {
         if (d.inn && s.place === 'home') pair(['Set prices', () => { picked = null; book = { page: 'shop' }; }]);
         staff(b);
       } else if (b.type === 'greenhouse' || b.type === 'bath') {
-        note(`${d.note}.`); staff(b);
+        note(`${d.note}.`);
+        if (b.type === 'greenhouse') { const n = s.plots.filter((p) => g.byGlass(p, b.x + g.sizeOf(b).w / 2, b.y)).length; note(n ? `${count(n, 'plot')} within reach, framed on the map.` : 'No plot is within reach.'); }
+        staff(b);
       } else if (d.fields) {
         const tiles = g.tilesOf(s, b), hands = g.farmersOf(s, b).length;
         rows.push(['Plots', s.plots.filter((p) => p.farm === b.id).length], ['Tiles to look after', hands ? `${tiles} of ${g.mostTiles(s, b)}` : `${tiles}, no farmer`], ['Harvest here', `${Math.floor(g.sum(b.store))} of ${step(b).keep}`]);
@@ -1297,12 +1299,18 @@ function shipsPage(out, from, again, row) {
 /** What counts as surplus in a village: everything above a number you choose. */
 function surplusList(out, q, again) {
   const keeps = g.KEEPS.map((n) => [n, n ? `Sell all above ${n}` : 'Sell all of it']), set = (k) => (n) => again(() => g.keepBack(q, k, n === '' ? null : n))();
-  out.push(el('h3', `Surplus of ${q.title}`), el('p', 'Choose how much stays in the barn, and the rest is sold for much less than in your shop: half the usual value at best, and a fifth once a lot was sold. Prices recover within a few days. What your families, workshops and builders need always stays.'));
-  const every = el('div', '', { className: 'tabs' }); every.append(choice('Surplus of everything', [['-', 'Set a rule for everything'], ['', 'Sell nothing'], ...keeps], '-', (n) => { if (n !== '-') set(null)(n); })); out.push(every);
-  for (const k of g.EXTRA.filter((o) => q.surplus?.[o] !== undefined || q.goods[o].n >= 1).sort((a, b) => q.goods[b].n - q.goods[a].n)) {
-    const now = q.surplus?.[k], extra = g.surplusOf(q, k), r = el('div', '', { className: `row${now === undefined ? ' off' : ''}` }), t = el('div');
-    t.append(el('strong', g.GOODS[k].name), el('p', `${Math.floor(q.goods[k].n)} in the barn${now === undefined ? '' : `, ${extra} too many`}. Pays about ${coins(g.bulkPrice(s, k, q.goods[k].q))} each now`));
-    r.append(icon(`icon_${k}`, 44), t, choice(`Surplus of ${small(k)}`, [['', 'Keep it'], ...keeps], now ?? '', set(k))); out.push(r);
+  out.push(el('h3', `Surplus of ${q.title}`), el('p', 'Choose how much stays in the barn, and the rest is sold for much less than in your shop: half the usual value at best, and a fifth once a lot was sold. Prices recover within a few days. What your families, workshops and builders need always stays, and so does what your traders are told to buy.'));
+  const every = el('div', '', { className: 'tabs' }); every.append(choice('Surplus of everything', [['-', 'Set a rule for all crops and products'], ['', 'Sell nothing'], ...keeps], '-', (n) => { if (n !== '-') set(null)(n); })); out.push(every);
+  const has = (k) => vil.inBarn(q, k), shown = g.EXTRA.filter((k) => q.surplus?.[k] !== undefined || has(k) >= 1 || q.made[k] || (g.CROPS[k] && g.open(q, k)));
+  for (const [title, text, fits] of [['Crops and products', '', (k) => g.OWN_GOODS.includes(k)], ['Building materials', 'The rule above leaves these out. Choose them one by one.', (k) => g.OUTSIDE.includes(k)], ['From other villages', 'You paid for these, and surplus brings less than they cost. The rule above leaves them out.', (k) => g.GOODS[k].far]]) {
+    const list = shown.filter(fits).sort((a, b) => has(b) - has(a));
+    if (!list.length) continue;
+    out.push(el('h3', title)); if (text) out.push(el('p', text));
+    for (const k of list) {
+      const now = q.surplus?.[k], extra = g.surplusOf(q, k), r = el('div', '', { className: `row${now === undefined ? ' off' : ''}` }), t = el('div');
+      t.append(el('strong', g.GOODS[k].name), el('p', `${Math.floor(has(k))} ${g.OUTSIDE.includes(k) ? 'in store' : 'in the barn'}${now === undefined ? '' : `, ${extra} too many`}. Pays about ${coins(g.bulkPrice(s, k, q.goods[k]?.q))} each now`));
+      r.append(icon(`icon_${k}`, 44), t, choice(`Surplus of ${small(k)}`, [['', 'Keep it'], ...keeps], now ?? '', set(k))); out.push(r);
+    }
   }
 }
 const placeName = (id) => g.NEIGHBOURS[id].name.toLowerCase(), daysText = (n) => (n === 1 ? '1 day' : `${Math.round(n * 2) / 2} days`);

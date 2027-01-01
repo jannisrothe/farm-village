@@ -1,21 +1,23 @@
 // Selling what is too much: what may go, what it still pays, and the trading boats that take it down the river.
 import { W, H, WATER, BRIDGE, cell } from './map.js';
-import { GOODS } from './data.js';
+import { GOODS, OUTSIDE } from './data.js';
 import { step } from './upgrades.js';
 import { DAY, book, ready, sum, tell, worth } from './rules.js';
-import { spare } from './village.js';
+import { coming, inBarn, keptForWork, spare } from './village.js';
 import { ageOf, lay } from './fresh.js';
 import { asked, berth, course, boatRoom, sailsIn } from './valley.js';
 
 const no = (why) => ({ ok: false, why });
-/** Goods that can be sold as surplus. Meals are only served at the inn. */
-export const EXTRA = Object.keys(GOODS).filter((k) => GOODS[k].sell && !GOODS[k].meal);
+/** Goods that can be sold as surplus: all there are. */
+export const EXTRA = Object.keys(GOODS);
+/** What a rule for everything covers. Building materials and what was bought elsewhere are only sold when chosen one by one. */
+export const OWN_GOODS = EXTRA.filter((k) => !OUTSIDE.includes(k) && !GOODS[k].far);
 /** How much may stay in the barn. */
 export const KEEPS = [0, 50, 100, 200, 500, 1000, 2000, 5000];
 /** Everything above this number is surplus. Without a number nothing of it is sold this way. */
-export function keepBack(s, good, n) { s.surplus ??= {}; for (const k of good ? [good] : EXTRA) if (n === null) delete s.surplus[k]; else s.surplus[k] = n; }
+export function keepBack(s, good, n) { s.surplus ??= {}; for (const k of good ? [good] : n === null ? EXTRA : OWN_GOODS) if (n === null) delete s.surplus[k]; else s.surplus[k] = n; }
 /** How much of a good is too much right now. What families, workshops and builders need never counts. */
-export const surplusOf = (s, good, to = { type: 'dock', id: -1 }) => (s.surplus?.[good] === undefined ? 0 : Math.max(0, Math.floor(Math.min(spare(s, good, to), s.goods[good].n - s.surplus[good]))));
+export const surplusOf = (s, good, to = { type: 'dock', id: -1 }) => (s.surplus?.[good] === undefined ? 0 : Math.max(0, Math.floor(Math.min(spare(s, good, to), inBarn(s, good) - Math.max(s.surplus[good], keptForWork(s, good))))));
 export const surplusIn = (s, to) => Object.keys(s.surplus ?? {}).reduce((n, k) => n + surplusOf(s, k, to), 0);
 
 // A surplus pays between these shares of the usual value. So many sold at once bring it from the top to the bottom.
@@ -75,7 +77,11 @@ const unasked = (v, dock, need, k) => Math.max(0, (dock.store[k]?.n ?? 0) - (nee
 /** What trading boats still want from the barn. lies: how much of it is there already. */
 export function forShips(s, v, dock, need) {
   const all = shipsOf(s, v), ships = all.filter(moored), marks = Object.keys(v.surplus ?? {}), lies = marks.reduce((n, k) => n + unasked(v, dock, need, k), 0);
-  return { lies, room: Math.max(0, Math.floor((ships.length || !all.length ? ships.reduce((n, b) => n + shipRoom(v) - loaded(b), 0) : shipRoom(v)) - lies)), goods: marks.map((good) => ({ good, n: surplusOf(v, good, dock) })).filter((o) => o.n >= 1) };
+  const most = shipRoom(v) * (ships.length || 1), goods = marks.map((good) => ({ good, n: surplusOf(v, good, dock) })).filter((o) => o.n >= 1).sort((x, y) => y.n - x.n);
+  // Everything gets an equal part of the boats first, so that one product does not fill them alone.
+  const part = Math.max(FEW, Math.floor(most / (goods.length || 1))), here = (k) => unasked(v, dock, need, k) + ships.reduce((n, b) => n + (b.load.find((o) => o.good === k)?.n ?? 0), 0) + coming(v, dock, k);
+  const fair = goods.map((o) => ({ ...o, n: Math.min(o.n, Math.floor(part - here(o.good))) })).filter((o) => o.n >= 1);
+  return { lies, room: Math.max(0, Math.floor((ships.length || !all.length ? ships.reduce((n, b) => n + shipRoom(v) - loaded(b), 0) : shipRoom(v)) - lies)), goods: fair.length ? fair : goods };
 }
 const FEW = 20;
 /** Hours a trading boat spends in the towns down the river. */

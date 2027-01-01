@@ -85,9 +85,25 @@ const KEPT = { planks: 30 }, FOR_WORK = { jars: 40, dried: 20, salt: 5 };
 const usedAtWork = (s, good) => !!FOR_WORK[good] && s.villages.some((o) => o.buildings.some((b) => mixOf(b).some(({ m }) => partsOf(m).some(([k]) => k === good))));
 /** What stays in the barn before this building gets any. */
 const keptFrom = (s, good, to) => (good === 'wood' ? woodKept(s) : OUTSIDE.includes(good) ? KEPT[good] ?? 0 : FOR_WORK[good] && makesOf(to) ? 0 : FOR_WORK[good] && to.type === 'dock' ? FOR_WORK[good] / 4 : reserveOf(s, good, mixOf(to).some(({ m }) => GOODS[m.to].cooked && m.from === good)));
-const inBarn = (s, good) => (OUTSIDE.includes(good) ? s[good] : s.goods[good].n);
+export const inBarn = (s, good) => (OUTSIDE.includes(good) ? s[good] : s.goods[good].n);
 /** What the barn can give away to this building. */
 export const spare = (s, good, to) => Math.max(0, Math.floor(inBarn(s, good) - keptFrom(s, good, to)));
+// Selling surplus leaves this much for the builders, so that they never have to buy it back.
+const BUILD = { wood: 60, planks: 80, bricks: 80, glass: 12 };
+const works = new WeakMap();
+/** What stays when surplus is sold, on top of what families need: a full load for every workshop, something for the builders, and what traders are told to buy. */
+export function keptForWork(s, good) {
+  let o = counting ? works.get(s) : null;
+  if (!o || o.at !== s.hour) {
+    const list = { ...BUILD };
+    for (const b of s.buildings) {
+      for (const { m, share } of mixOf(b)) for (const [k, n] of partsOf(m)) list[k] = (list[k] ?? 0) + n * 16 * share;
+      for (const { buy } of Object.values(b.plans ?? {})) for (const [k, { n }] of Object.entries(buy)) list[k] = (list[k] ?? 0) + n;
+    }
+    o = { at: s.hour, list }; works.set(s, o);
+  }
+  return Math.ceil(o.list[good] ?? 0);
+}
 /** What is on the way to a building already. */
 export const coming = (s, b, good) => s.people.reduce((n, p) => n + (p.trip && p.cart?.n && (!good || p.cart.good === good) && ((p.trip.to === b.id && p.trip.leg === 'out') || (p.trip.base === b.id && p.trip.leg === 'back')) ? p.cart.n : 0), 0);
 /** What a workshop works with. load: what one batch takes, has: what lies here or is on the way, left: what still fits. */

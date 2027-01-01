@@ -1262,7 +1262,9 @@ function thrownAway(s) {
 /** The food in the barn that goes bad within a day and that nobody needs until then, most of it first. */
 export const goingBad = (s) => Object.keys(s.goods).map((k) => [k, badIn(s, k, s.goods[k])]).filter(([, n]) => n >= 1).sort((a, b) => b[1] - a[1]);
 /** Whether a gardener keeps this plot warm in winter. */
-export const underGlass = (s, p, glass = tended(s, 'greenhouse')) => glass.some((b) => Math.hypot(b.x + sizeOf(b).w / 2 - p.x - p.w / 2, b.y - p.y - p.h / 2) <= BUILDINGS.greenhouse.near);
+export const underGlass = (s, p, glass = tended(s, 'greenhouse')) => glass.some((b) => byGlass(p, b.x + sizeOf(b).w / 2, b.y));
+/** Whether the middle of a plot lies within reach of a greenhouse with its middle here. */
+export const byGlass = (p, x, y) => Math.hypot(x - p.x - p.w / 2, y - p.y - p.h / 2) <= BUILDINGS.greenhouse.near;
 function fieldsGrow(s, dt) {
   const season = seasonOf(s), glass = tended(s, 'greenhouse');
   for (const p of s.plots) {
