@@ -1,5 +1,5 @@
 // Paints the ground in blocks of 8 by 8 tiles, so that only changed blocks are painted again.
-import { W, H, cell, chance, WATER, FIELD, BRIDGE, TRAIL, paved, regionAt, heightsIn } from './map.js';
+import { W, H, cell, chance, WATER, FIELD, BRIDGE, TRAIL, BRICK, FLAGS, TILES, paved, regionAt, heightsIn } from './map.js';
 
 const T = 32; // painted pixels per tile
 export const BLOCK = 8;
@@ -26,6 +26,39 @@ const near = (ground, x, y, test) => {
   return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
 };
 const isWater = (g) => g === WATER || g === BRIDGE, isRoad = paved, isTrail = (g) => g === TRAIL, isField = (g) => g === FIELD;
+
+/** What the closest paved tile is laid with. */
+function layer(ground, x, y) {
+  const i = Math.floor(x / T), j = Math.floor(y / T), u = x / T - i < 0.5 ? -1 : 1, v = y / T - j < 0.5 ? -1 : 1;
+  for (const [a, b] of [[0, 0], [u, 0], [0, v], [u, v]]) { const g = ground[cell(i + a, j + b)]; if (isRoad(g)) return g; }
+  return 0;
+}
+const shade = (c, t) => c.map((n) => n + t);
+const PAVING = {
+  // Bricks in rows, every other row moved by half a brick.
+  [BRICK]: (x, y) => {
+    const row = Math.floor(y / 5), sx = x + (row % 2) * 5, n = chance(Math.floor(sx / 10), row, 51);
+    if (y % 5 === 4 || sx % 10 === 9) return [122, 74, 50];
+    return shade(n < 0.3 ? [176, 94, 62] : n < 0.7 ? [190, 106, 70] : [164, 84, 56], y % 5 === 0 ? 14 : 0);
+  },
+  // Large light slabs of different widths.
+  [FLAGS]: (x, y) => {
+    const row = Math.floor(y / 11), sx = x + Math.floor(chance(row, 0, 52) * 16), two = Math.floor(sx / 32), cut = 12 + Math.floor(chance(two, row, 53) * 9), at = sx - two * 32, right = at >= cut;
+    if (y % 11 === 10 || at === cut || at === 31) return [150, 138, 116];
+    return shade([[214, 204, 182], [224, 214, 192], [204, 194, 172], [218, 206, 180]][Math.floor(chance(two * 2 + right, row, 54) * 4)], y % 11 === 0 ? 12 : chance(x >> 1, y >> 1, 55) > 0.94 ? -12 : 0);
+  },
+  // A star in every tile, with a dark band where tiles meet.
+  [TILES]: (x, y) => {
+    const a = Math.abs((x % T) - 15.5), b = Math.abs((y % T) - 15.5), far = a + b, grain = chance(x >> 1, y >> 1, 56) > 0.9 ? -8 : 0;
+    if (a > 15 || b > 15) return [112, 84, 62];
+    if (far < 5) return shade([222, 176, 84], grain);
+    if (far < 12) return shade([176, 88, 62], grain);
+    if (far < 13) return [112, 84, 62];
+    if (far < 20) return shade([228, 212, 178], grain);
+    if (far < 21) return [150, 124, 92];
+    return shade(a > 12 && b > 12 ? [92, 116, 122] : [204, 180, 138], grain);
+  },
+};
 
 // Hills rise in up to three terraces. Their banks are seen from the front.
 const BANK = 24;
@@ -71,7 +104,7 @@ export function pixels(ground, look, bx, by) {
   const light = levels && Float32Array.from(swell, (_, k) => { const x = bx * BLOCK + (k % n4) * 4 / T, y = by * BLOCK + Math.floor(k / n4) * 4 / T; return 1 + Math.max(-0.2, Math.min(0.16, (height(x + 0.7, y) - height(x - 0.7, y)) * 0.7 + (height(x, y + 0.7) - height(x, y - 0.7)) * 0.8)); });
   for (let py = 0; py < size; py++) for (let px = 0; px < size; px++) {
     const x = bx * size + px, y = by * size + py;
-    let col = null;
+    let col = null, laid = 0;
     const wob = has.water || has.road ? (noise(x, y, 9, 11) - 0.5) * 0.3 + (noise(x, y, 4, 12) - 0.5) * 0.12 : 0;
     if (has.water) {
       const w = near(ground, x, y, isWater) + wob;
@@ -88,6 +121,7 @@ export function pixels(ground, look, bx, by) {
           const n = noise(x, y, 6, 14) + (chance(x >> 1, y >> 1, 15) - 0.5) * 0.3;
           col = r < 0.5 ? [138, 112, 52] : chance(x >> 2, y >> 1, 16) > 0.965 ? [214, 188, 140] : n < 0.4 ? [160, 118, 66] : n < 0.66 ? [174, 131, 76] : [188, 146, 88];
         } else if (r < 0.49) col = [110, 84, 40];
+        else if ((laid = layer(ground, x, y)) >= BRICK) col = PAVING[laid](x, y);
         else {
           // Cobbles: the closest of the scattered middles, a joint where two are equally close.
           const s = 7, i = Math.floor(x / s), j = Math.floor(y / s);

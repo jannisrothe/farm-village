@@ -72,9 +72,9 @@ export function become(s, id) { const can = canBecome(s, id); if (can.ok) { s.ch
 
 // ---------- a new village ----------
 export const SITES = { delta: { title: 'Weidenau', dock: [51, 96], middle: [70, 97] }, hills: { title: 'Rebenberg', dock: [118, 61], middle: [120, 46] }, forest: { title: 'Tannengrund', dock: [118, 84], middle: [122, 97] } };
-export const FOUNDING = { coins: 1200, wood: 40, planks: 60, food: 40 };
+export const FOUNDING = { coins: [5000, 20000, 60000], wood: 40, planks: 60, food: 40 };
 /** Every further village costs more. */
-export const foundingCoins = (s) => FOUNDING.coins + 800 * (s.villages.length - 1);
+export const foundingCoins = (s) => FOUNDING.coins[Math.min(s.villages.length, 3) - 1];
 /** Every tile a building or a plot stands on, as a flat list. below: the row under a building counts as well. */
 function builtOn(s, below) {
   const taken = new Uint8Array(W * H), fill = (x, y, w, h) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (cell(i, j) >= 0) taken[cell(i, j)] = 1; };

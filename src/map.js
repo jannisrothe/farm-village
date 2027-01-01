@@ -3,8 +3,10 @@ export const W = 160;
 export const H = 120;
 // The first village lies in this corner. Older saves know nothing else.
 export const HOME_W = 96, HOME_H = 72;
-export const GRASS = 0, WATER = 1, ROAD = 2, FIELD = 3, BRIDGE = 4, TRAIL = 5;
-export const paved = (g) => g === ROAD || g === TRAIL || g === BRIDGE;
+export const GRASS = 0, WATER = 1, ROAD = 2, FIELD = 3, BRIDGE = 4, TRAIL = 5, BRICK = 6, FLAGS = 7, TILES = 8;
+/** A street, whatever it is paved with. */
+export const isStreet = (g) => g === ROAD || g >= BRICK;
+export const paved = (g) => isStreet(g) || g === TRAIL || g === BRIDGE;
 export const cell = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? -1 : y * W + x);
 
 // The same place always gives the same number between 0 and 1.

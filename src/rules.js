@@ -1,5 +1,5 @@
 // All rules of the homestead. No screen code. Time is counted in hours.
-import { W, H, cell, chance, newMap, GRASS, WATER, ROAD, FIELD, BRIDGE, GATE, TREES, TRAIL, paved, roadAt, riverAt, armAt, LAKE, HOME_W, HOME_H, regionAt, placeAt, onHill, MARKS } from './map.js';
+import { W, H, cell, chance, newMap, GRASS, WATER, ROAD, FIELD, BRIDGE, GATE, TREES, TRAIL, paved, roadAt, riverAt, armAt, LAKE, HOME_W, HOME_H, regionAt, placeAt, onHill, MARKS, BRICK, FLAGS, TILES, isStreet } from './map.js';
 import { wake, single, forget } from './world.js';
 import { route, cost, gridOf } from './path.js';
 import { TOOLS, SEEDS, CARTS, tool, cartOf, manages, works, step } from './upgrades.js';
@@ -28,6 +28,8 @@ export { PROJECTS, partOf, lacking, supplied, wonders, give, spare as spareFor, 
 export const DAY = 24;
 export const SOIL_COST = 1, GROVE_COST = 3;
 const FLAT = ['daisies', 'pink', 'blue', 'tuft', 'fern', 'mushrooms', 'stones', 'leaves', 'stump'];
+/** What each kind of path puts on the ground. */
+const LAID = { trail: TRAIL, road: ROAD, brick: BRICK, flags: FLAGS, tiles: TILES };
 export const WOOD = 4, GROWN = 48;
 export const PLOT_MIN = 2, PLOT_MAX = 12;
 /** How many tiles one farmer of this farm can look after. */
@@ -48,7 +50,7 @@ export const emptyGoods = () => Object.fromEntries(STORED.map((k) => [k, { n: 0,
 /** guided: the first steps are led, and building and the first harvest go faster until they are done. */
 export function newGame(guided = false) {
   const { ground, plants, buildings } = newMap(), s = wake(single({
-    version: 23, hour: 0, coins: 370, wood: 72, planks: 0, clay: 0, bricks: 0, next: 7, order: 1, stage: 0, goal: 0,
+    version: 24, hour: 0, coins: 370, wood: 72, planks: 0, clay: 0, bricks: 0, next: 7, order: 1, stage: 0, goal: 0,
     ground, plants, buildings, plots: [], chop: {}, young: {}, stay: {}, seeds: Object.fromEntries(Object.keys(CROPS).map((k) => [k, 0])),
     goods: emptyGoods(), made: {}, prices: {}, hold: {}, points: 0, learned: {}, orders: [], trust: 30,
     people: [],
@@ -236,7 +238,7 @@ export function ways(s) {
   if (nav?.at === changes) return nav;
   nav = { at: changes, box: BOX[s.place], walls: new Set(), inside: new Set(), area: new Map(), gates: new Set(), gate: new Map() };
   navs.set(s, nav);
-  for (const [i, kind] of Object.entries(s.plants)) if (!flat(kind)) { nav.walls.add(+i); if (MARKS[kind]) { nav.walls.add(+i - 1); nav.walls.add(+i + 1); } }
+  for (const [i, kind] of Object.entries(s.plants)) if (!flat(kind) && !DECOR[kind]?.over) { nav.walls.add(+i); if (MARKS[kind]) { nav.walls.add(+i - 1); nav.walls.add(+i + 1); } }
   if (s.party && s.place === 'home') for (const [x, y] of stands(s.party)) nav.walls.add(cell(x, y));
   // People walk over the deck of the finished great bridge.
   // A farm is an open shed: people walk through it, so it never stands between them and a plot.
@@ -268,7 +270,7 @@ const beside = (i) => [i, i % W ? i - 1 : -1, i % W < W - 1 ? i + 1 : -1, i - W,
 export function streets(s, more = null, paths = false) {
   const nav = ways(s), key = paths ? 'paths' : 'streets';
   if (!more && nav[key]) return nav[key];
-  const is = (i) => s.ground[i] === ROAD || s.ground[i] === BRIDGE || (paths && s.ground[i] === TRAIL) || more?.has(i), net = new Set(ready(s, 'barn').map((b) => cell(...doorOf(b))).filter(is)), todo = [...net];
+  const is = (i) => isStreet(s.ground[i]) || s.ground[i] === BRIDGE || (paths && s.ground[i] === TRAIL) || more?.has(i), net = new Set(ready(s, 'barn').map((b) => cell(...doorOf(b))).filter(is)), todo = [...net];
   while (todo.length) for (const k of beside(todo.pop())) if (!net.has(k) && is(k)) { net.add(k); todo.push(k); }
   if (!more) nav[key] = net;
   return net;
@@ -435,7 +437,7 @@ export function plotFits(s, { x, y, w, h }, { own = null, farm = null } = {}) {
     if (out) return no(out);
     if (s.ground[i] === WATER || s.ground[i] === BRIDGE) return no('The river is in the way');
     if (other && other !== own) return no('Another plot is in the way');
-    if (s.ground[i] === ROAD) return no('A road is in the way');
+    if (isStreet(s.ground[i])) return no('A road is in the way');
     if (buildingAt(s, cx, cy)) return no('A building is in the way');
     if (TREES.includes(s.plants[i])) return no('A tree is in the way');
     if (!flat(s.plants[i]) || MARKS[s.plants[i - 1]] || MARKS[s.plants[i + 1]]) return no('Something is in the way');
@@ -545,7 +547,7 @@ export function treesOn(s, what, x, y, face = 0) {
   const { w, h, door } = shapeOf(what, face), out = [];
   const look = (a, b) => { const i = cell(a, b); if (i >= 0 && TREES.includes(s.plants[i]) && !out.includes(i)) out.push(i); };
   for (let b = y; b < y + h + pavesOf(what, face); b++) for (let a = x; a < x + w; a++) look(a, b);
-  if (!['pond', 'dock'].includes(what)) look(x + door[0], y + door[1]);
+  if (!BUILDINGS[what].show && what !== 'dock') look(x + door[0], y + door[1]);
   return out;
 }
 /** Whether something fits here. what: a path, a building or a decoration. trees: whether trees may stand there, which builders then fell first. face: where the door looks. */
@@ -565,19 +567,19 @@ export function fits(s, what, x, y, { trees = true, face = 0 } = {}) {
     if (plotAt(s, x + dx, y + dy)) return no('A plot is there');
     if (TREES.includes(s.plants[i]) && !felled.has(i)) return no('A tree is in the way');
     // The market takes the place of bushes and rocks as well.
-    if ((!flat(s.plants[i]) && !felled.has(i) && !(what === 'farmersmarket' && ['bush', 'berry', 'rock'].includes(s.plants[i]))) || MARKS[s.plants[i - 1]] || MARKS[s.plants[i + 1]]) return no('Something stands there');
-    if (PATHS[what] ? s.ground[i] === ROAD || (what === 'trail' && s.ground[i] === TRAIL) : what === 'farmersmarket' ? false : BUILDINGS[what] ? s.ground[i] === ROAD : paved(s.ground[i])) return no(PATHS[what] ? 'There is a road already' : 'A road runs there');
+    if ((!flat(s.plants[i]) && !felled.has(i) && !(PATHS[what] && DECOR[s.plants[i]]?.over) && !(what === 'farmersmarket' && ['bush', 'berry', 'rock'].includes(s.plants[i]))) || MARKS[s.plants[i - 1]] || MARKS[s.plants[i + 1]]) return no('Something stands there');
+    if (PATHS[what] ? s.ground[i] === LAID[what] || (what === 'trail' && isStreet(s.ground[i])) : what === 'farmersmarket' || DECOR[what]?.over ? false : BUILDINGS[what] ? isStreet(s.ground[i]) : paved(s.ground[i])) return no(PATHS[what] ? 'There is a road already' : 'A road runs there');
   }
   if (BUILDINGS[what]?.river && !nearWater(x + w / 2, y + h / 2)) return no('Only near the river');
   if (what === 'dock') return wet < 2 || wet > 7 ? no('Has to stand at the shore, half in the water') : gangway(s, x, y) ? yes : no('Needs free ground beside it');
-  if (BUILDINGS[what] && what !== 'pond') {
+  if (BUILDINGS[what] && !BUILDINGS[what].show) {
     const front = cell(x + door[0], y + door[1]);
     const shut = (i) => i < 0 || s.ground[i] === WATER || (ways(s).walls.has(i) && !felled.has(i)) || ways(s).area.has(i);
     if (shut(front)) return no('The door needs free ground in front');
     for (let dy = 0; dy < pavesOf(what, face); dy++) for (let dx = 0; dx < w; dx++) if (shut(cell(x + dx, y + h + dy))) return no('The square in front needs two free rows');
   }
   // Nothing may shut in a door, or people could never get there again.
-  return (!PATHS[what] && !(DECOR[what] && flat(what)) && blocks(s, MARKS[what] ? { x: x - 1, y, w: 3, h: 1 } : { x, y, w, h }, null, BUILDINGS[what] && !['pond', 'dock'].includes(what) ? [x + door[0], y + door[1]] : null)) || yes;
+  return (!PATHS[what] && !(DECOR[what] && (flat(what) || DECOR[what].over)) && blocks(s, MARKS[what] ? { x: x - 1, y, w: 3, h: 1 } : { x, y, w, h }, null, BUILDINGS[what] && !BUILDINGS[what].show && what !== 'dock' ? [x + door[0], y + door[1]] : null)) || yes;
 }
 /** Where people step on a landing stage: free ground beside it, in front if there is any. */
 export function gangway(s, x, y) {
@@ -588,7 +590,7 @@ export function gangway(s, x, y) {
 /** What every further farm shop costs, times the number there are. */
 const SHOP_MORE = 400;
 /** What something costs right now. Homes get dearer the more there are. */
-export const costOf = (s, what) => { const o = BUILDINGS[what] ?? DECOR[what] ?? PATHS[what]; if (what === 'shop') { const n = all(s, (v) => v.buildings.filter(isShop).length); return n ? { ...o, coins: SHOP_MORE * n } : o; } return o.tier === 1 ? { ...o, coins: o.coins + HOME_MORE * homes(s).length } : o; };
+export const costOf = (s, what) => { const o = BUILDINGS[what] ?? DECOR[what] ?? PATHS[what]; if (what === 'yard') return { ...o, coins: o.coins * Math.max(1, s.buildings.filter((b) => b.type === 'yard').length) }; if (what === 'shop') { const n = all(s, (v) => v.buildings.filter(isShop).length); return n ? { ...o, coins: SHOP_MORE * n } : o; } return o.tier === 1 ? { ...o, coins: o.coins + HOME_MORE * homes(s).length } : o; };
 export function buyIn(s, good) {
   const o = IMPORTS[good];
   if (s.place !== 'home') return no(`Merchants only come to ${capital(s).title}`);
@@ -642,7 +644,7 @@ export function place(s, what, x, y, face = 0) {
     // The counter of the shop stands on cobbles.
     if (what === 'shop') for (let dx = 0; dx < b.w; dx++) s.ground[cell(x + dx, y + 2)] = ROAD;
     groundFor(s, what, x, y, face);
-  } else if (d) { s.plants[i] = what; if (TREES.includes(what)) s.young[i] = s.hour; } else { s.ground[i] = what === 'road' ? ROAD : TRAIL; delete s.plants[i]; }
+  } else if (d) { s.plants[i] = what; if (TREES.includes(what)) s.young[i] = s.hour; } else { s.ground[i] = LAID[what]; if (!DECOR[s.plants[i]]?.over) delete s.plants[i]; }
   touch(); regroup(s);
   return { ok: true, coins: need.coins };
 }
@@ -715,6 +717,7 @@ export const marketFrom = (s) => s.buildings.find((b) => b.type === 'shop' && b.
 export function canMarket(s) {
   const need = BUILDINGS.farmersmarket, there = s.villages.find((v) => v.buildings.some((b) => b.type === 'farmersmarket'));
   if (there) return no(`The farmers market is in ${there.title}`);
+  if (s.stage < need.stage) return no(`Opens as a ${STAGES[need.stage].name.toLowerCase()}`);
   if (!marketFrom(s)) return no('Needs a farm shop of the highest level');
   if (s.coins < need.coins) return no('Not enough coins');
   for (const k of ['planks', 'bricks']) if (s[k] < need[k]) return no(`Needs ${need[k]} ${k}`);
@@ -750,7 +753,7 @@ function openMarket(s, x, y) {
 export const FIXED = ['yard', 'shop', 'dock'];
 export function demolish(s, b) {
   if (b.type === 'farmersmarket') return no('The farmers market stays');
-  if ((FIXED.includes(b.type) && !(b.type === 'shop' && (b.built < 1 || b !== shopOf(s)))) || (PROJECTS[b.type] && b.built >= 1)) return no(`${BUILDINGS[b.type].name} stays`);
+  if ((FIXED.includes(b.type) && !(b.type === 'yard' && (b.built < 1 || ready(s, 'yard').length > 1)) && !(b.type === 'shop' && (b.built < 1 || b !== shopOf(s)))) || (PROJECTS[b.type] && b.built >= 1)) return no(`${BUILDINGS[b.type].name} stays`);
   if (b.type === 'barn' && b.built >= 1 && stored(s) > room(s) - step(b).room) return no('The barn is needed for your goods');
   if (b.type === 'barn' && b.built >= 1 && ready(s, 'barn').length < 2) return no('This is your only barn');
   if (b.type === 'steward' && familyOf(s, b).length) return no('The steward lives here');
@@ -781,7 +784,7 @@ export function clear(s, x, y) {
     Object.assign(c, { crop: null, growth: 0, ripe: 0 });
     return yes;
   }
-  if (s.ground[i] === ROAD || s.ground[i] === TRAIL) { s.ground[i] = GRASS; touch(); return yes; }
+  if (isStreet(s.ground[i]) || s.ground[i] === TRAIL) { s.ground[i] = GRASS; touch(); return yes; }
   return no('Nothing to clear here');
 }
 /** What the builders have to do, in order, and who is on it. */
@@ -795,7 +798,7 @@ export function upgrades(s) {
   const list = [];
   const add = (group, key, name, icon, steps, level, more = {}) => {
     const next = steps[level + 1] ?? null;
-    const why = !next ? null : more.work ? 'Being built' : s.coins < next.coins ? 'Not enough coins' : s.wood < (next.wood ?? 0) ? `Needs ${next.wood} wood` : s.planks < (next.planks ?? 0) ? `Needs ${next.planks} planks` : s.bricks < (next.bricks ?? 0) ? `Needs ${next.bricks} bricks from a brickworks` : null;
+    const why = !next ? null : more.work ? 'Being built' : (next.stage ?? 0) > s.stage ? `Opens as a ${STAGES[next.stage].name.toLowerCase()}` : s.coins < next.coins ? 'Not enough coins' : s.wood < (next.wood ?? 0) ? `Needs ${next.wood} wood` : s.planks < (next.planks ?? 0) ? `Needs ${next.planks} planks` : s.bricks < (next.bricks ?? 0) ? `Needs ${next.bricks} bricks from a brickworks` : null;
     list.push({ group, key, name, icon, level, now: steps[level], next, max: steps.length - 1, ok: !!next && !why, why, ...more });
   };
   for (const [crop, c] of Object.entries(CROPS)) if (open(s, crop)) add('Seeds', `seed:${crop}`, c.name, `icon_${crop}`, SEEDS, s.seeds[crop]);
@@ -1030,12 +1033,12 @@ function finish(s, p) {
   const t = p.task, i = cell(t.x, t.y), c = spotAt(s, t.x, t.y), home = s.buildings.find((b) => b.id === p.home), farm = s.buildings.find((b) => b.id === p.job);
   p.task = null;
   // Farmers do the closest tiles of the same plot along with this one.
-  const along = (n, same) => { const plot = plotAt(s, t.x, t.y), far = (k) => Math.hypot(plot.x + (k % plot.w) - t.x, plot.y + Math.floor(k / plot.w) - t.y); return [c, ...plot.cells.map((o, k) => ({ o, d: far(k) })).filter(({ o, d }) => o !== c && d < ALONG && same(o)).sort((a, b) => a.d - b.d).slice(0, n - 1).map(({ o }) => o)]; };
+  const along = (n, same, gear = {}) => { const plot = plotAt(s, t.x, t.y), far = (k) => Math.hypot(plot.x + (k % plot.w) - t.x, plot.y + Math.floor(k / plot.w) - t.y); return [c, ...plot.cells.map((o, k) => ({ o, d: far(k) })).filter(({ o, d }) => o !== c && d < (gear.far ?? ALONG) && same(o)).sort((a, b) => a.d - b.d).slice(0, Math.round(n * (gear.wide ?? 1)) - 1).map(({ o }) => o)]; };
   const hands = farm && BUILDINGS[farm.type].fields ? step(farm).hands : 1;
-  if (t.type === 'sow' && c?.plan) for (const o of along(hands, (o) => o.plan)) Object.assign(o, { crop: o.plan, plan: null, growth: 0, ripe: 0, q: Math.min(100, o.soil + (CROPS[o.plan].best === seasonOf(s).id ? 12 : 0)) });
+  if (t.type === 'sow' && c?.plan) for (const o of along(hands, (o) => o.plan, tool(farm, 'spade'))) Object.assign(o, { crop: o.plan, plan: null, growth: 0, ripe: 0, q: Math.min(100, o.soil + (CROPS[o.plan].best === seasonOf(s).id ? 12 : 0)) });
   if (t.type === 'fill') { const well = s.buildings.find((b) => b.id === t.id), n = well ? Math.min(tool(farm, 'can').holds - (p.can ?? 0), Math.max(0, forFields(well))) : 0; if (n > 0) { draw(well, n, 'fields'); p.can = (p.can ?? 0) + n; } p.filled = true; }
   if (t.type === 'water') delete p.filled;
-  if (t.type === 'water' && c) for (const o of along(tool(farm, 'can').tiles * hands, (o) => o.crop && !o.ripe && o.water < (t.far ? 45 : 75))) {
+  if (t.type === 'water' && c) for (const o of along(tool(farm, 'can').tiles * hands, (o) => o.crop && !o.ripe && o.water < (t.far ? 45 : 75), tool(farm, 'can'))) {
     if (t.far) { o.water = Math.max(o.water, 55); continue; }
     if (!(p.can > 0)) break;
     p.can = Math.max(0, p.can - (100 - o.water) / 60); o.water = 100;
@@ -1044,7 +1047,7 @@ function finish(s, p) {
     p.bag ??= { good: c.crop, n: 0, q: 0 };
     // Butterflies from flowers close by make fruit trees and bushes bear more.
     const pollen = pollenOf(s, plotAt(s, t.x, t.y), c.crop);
-    for (const o of along(hands, (o) => o.ripe > 0 && o.crop === c.crop).reverse()) {
+    for (const o of along(hands, (o) => o.ripe > 0 && o.crop === c.crop, tool(farm, 'sickle')).reverse()) {
       blend(p.bag, yieldOf(s, o.crop) * pollen * seasonOf(s).yields * bounty(o.q), Math.min(100, o.q + (knows(s, 'quality') ? 12 : 0) + (s.wonders?.garden ? 8 : 0)));
       if (o.q >= 82) firstTime(s, 'excellent');
       o.soil = Math.max(10, o.soil + CROPS[o.crop].soil);
@@ -1569,7 +1572,7 @@ export function load(text) {
   if (s?.version === 2) { enlarge(s, 64, 48); carryOver(s); } else if (s?.version === 3 || s?.version === 4) enlarge(s, HOME_W, HOME_H);
   if (s?.version === 3) openShop(s);
   if (s?.version === 4) s = openValley(s);
-  if (![5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23].includes(s?.version)) return null;
+  if (![5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24].includes(s?.version)) return null;
   const old = s.version < 6, raw = s.version < 7;
   touch();
   s = wake(s);
@@ -1676,6 +1679,11 @@ export function load(text) {
       for (const b of v.buildings) if (b.last?.to) { b.last.stops = [b.last.to]; delete b.last.to; }
     }
     s.version = 23;
+  }
+  if (s.version < 24) {
+    // Large projects cost ten times the coins now. A part that was started keeps its old price.
+    for (const v of s.villages) for (const b of v.buildings) if (PROJECTS[b.type] && b.built < 1 && Object.values(b.given ?? {}).some((n) => n > 0)) b.old = b.part ?? 0;
+    s.version = 24;
   }
   // Grapes and apples once grew on the flat land between the hills too. Orders for them there would never be carried out.
   for (const v of s.villages) for (const p of v.plots) if (CROPS[p.again]?.land === 'hills' && !growsOn(p, p.again)) p.again = 'auto';

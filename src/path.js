@@ -1,11 +1,11 @@
 // Shortest way over the map. Roads count less than grass, so people like to use them.
-import { W, H, cell, WATER, ROAD, BRIDGE, FIELD, TRAIL } from './map.js';
+import { W, H, cell, WATER, BRIDGE, FIELD, TRAIL, isStreet } from './map.js';
 
-export const cost = (g) => (g === ROAD || g === BRIDGE ? 1 : g === TRAIL ? 1.2 : g === FIELD ? 1.9 : 1.6);
+export const cost = (g) => (isStreet(g) || g === BRIDGE ? 1 : g === TRAIL ? 1.2 : g === FIELD ? 1.9 : 1.6);
 
 /** Carts keep to streets and trails. Where these lead all the way, almost no detour is too long for them, elsewhere they still use them as far as they go. */
 const OFF = { street: 30, part: 10 };
-const paved = (g) => g === ROAD || g === BRIDGE || g === TRAIL;
+const paved = (g) => isStreet(g) || g === BRIDGE || g === TRAIL;
 
 /** nav: { walls: blocked tiles, area: tile to fenced plot, gates: 'from>to' steps that lead through a gate }.
     The same as flat lists with one number for every tile, because looking for a way asks for thousands of tiles.

@@ -34,10 +34,10 @@ async function loadTurned() {
 let asked = false;
 const needTurned = (s) => { if (asked || !s.villages.some((v) => v.buildings.some((b) => b.face))) return; asked = true; loadTurned().catch((e) => console.warn('No turned buildings', e)); };
 export async function loadArt() {
-  places = await (await fetch('assets/atlas.json?v=3')).json();
+  places = await (await fetch('assets/atlas.json?v=4')).json();
   places.farmersmarket = places.market;
   const image = new Image();
-  image.src = 'assets/atlas.webp?v=3';
+  image.src = 'assets/atlas.webp?v=4';
   await image.decode();
   solid = painted(image); atlas = sheet(image);
 }
@@ -663,18 +663,23 @@ export function view(canvas) {
   // ---------- what stands still ----------
   // Trees, houses, fences and fields are painted once into tiles of the valley, 8 by 8 fields each. A picture then takes a few dozen
   // tiles and whatever moves. Drawing every tree every time kept even fast devices busy.
-  const tiles = new Map(), TREE = new Set(['tuft', 'fern', 'daisies', 'pink', 'blue', 'stones', 'mushrooms']), SHADED = new Set(['rock', 'bush', 'berry', 'bench', 'lantern', 'pot', 'cone', 'fountain', 'stump', 'rack', 'den', 'nestbox']);
+  const tiles = new Map(), TREE = new Set(['tuft', 'fern', 'daisies', 'pink', 'blue', 'stones', 'mushrooms']), SHADED = new Set(['rock', 'bush', 'berry', 'bench', 'lantern', 'pot', 'cone', 'fountain', 'wall', 'hedge', 'signpost', 'flagpole', 'flowercart', 'parasol', 'sundial', 'stump', 'rack', 'den', 'nestbox']);
   /** Trees and flowers stand a little beside the middle of their field. */
   const leans = (s, i) => { const kind = s.plants[i], x = i % W; return TREES.includes(kind) || TREE.has(kind) ? (chance(x, (i - x) / W, 8) - 0.5) * 0.35 : 0; };
   const ageOf = (s, i) => (TREES.includes(s.plants[i]) ? Math.floor(grown(s, i) * 16) / 16 : 1);
   function growing(s, look, i, own) {
     const x = i % W, y = (i - x) / W, kind = s.plants[i], big = TREES.includes(kind), free = big || TREE.has(kind), age = ageOf(s, i);
     if (kind === 'fence') return fence(s, x, y, own);
+    if (kind === 'wall' || kind === 'hedge') {
+      // Towards the one below only the tops are seen, one close behind the other.
+      for (const dy of s.plants[i + W] === kind ? [0, 0.25, 0.5, 0.75] : [0]) sprite(kind, x + 0.5, y + 0.85 + dy, { cold: true, ...own });
+      return;
+    }
     if (kind === 'lilies') { if (!white) sprite('lilies', x + 0.5, y + 0.9); return; }
     if (age < 0.35) { shade(x + 0.5, y + 0.86, 0.25, 0.1); sprite('sapling', x + 0.5, y + 0.95, { grow: 0.8 + age, ...own }); return; }
     const jx = leans(s, i), g = big ? (0.9 + chance(x, y, 9) * 0.22) * (0.4 + 0.6 * age) : 1, art = look === 'summer' ? (kind === 'blossom' ? 'blossom_summer' : kind) : look !== 'spring' && CHANGES.has(kind) ? `${kind}_${look}` : kind;
     if (big) shade(x + 0.5 + jx, y + 0.84, (kind === 'pine' ? 0.75 : 1) * g, 0.3 * g);
-    else if (SHADED.has(kind) || MARKS[kind]) shade(x + 0.5, y + 0.86, ['lantern', 'nestbox', 'pot', 'cone'].includes(kind) ? 0.25 : kind === 'fountain' ? 0.85 : MARKS[kind] ? 1.4 : 0.62, MARKS[kind] ? 0.35 : 0.16);
+    else if (SHADED.has(kind) || MARKS[kind]) shade(x + 0.5, y + 0.86, ['lantern', 'nestbox', 'pot', 'cone', 'signpost', 'flagpole'].includes(kind) ? 0.25 : kind === 'fountain' ? 0.85 : MARKS[kind] ? 1.4 : 0.62, MARKS[kind] ? 0.35 : 0.16);
     sprite(art, x + 0.5 + jx, y + 0.98, { cold: !CHANGES.has(kind), grow: g, flip: free && chance(x, y, 10) > 0.5, ...own });
   }
   /** Whether a building looks the same all the time. */
@@ -700,7 +705,7 @@ export function view(canvas) {
       const i = cell(x, y), kind = s.plants[i];
       if (kind) {
         if (!clear(s, x, y)) continue;
-        const cutting = s.chop[i] !== undefined, own = { hit: { kind: 'plant', ref: i }, mark: cutting ? RED : null }, tied = kind === 'fence' ? [[0, 1], [1, 0], [-1, 0], [0, -1]].map(([a, b]) => (s.plants[cell(x + a, y + b)] === 'fence' ? 1 : 0)).join('') : '';
+        const cutting = s.chop[i] !== undefined, own = { hit: { kind: 'plant', ref: i }, mark: cutting ? RED : null }, tied = ['fence', 'wall', 'hedge'].includes(kind) ? [[0, 1], [1, 0], [-1, 0], [0, -1]].map(([a, b]) => (s.plants[cell(x + a, y + b)] === kind ? 1 : 0)).join('') : '';
         put(y + (kind === 'fence' ? 0.72 : 0.85), `${i}${kind}${ageOf(s, i)}${cutting ? 'x' : ''}${tied}`, () => { if (s.plants[i] === kind) growing(s, look, i, own); });
       } else if (look !== 'winter' && s.ground[i] === GRASS && !areas.some((a) => a.has(i))) {
         // Little plants settle along paths, fences and walls by themselves.

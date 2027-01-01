@@ -13,9 +13,9 @@ export const STAGES = [
   { name: 'Homestead', homes: 0, opens: [] },
   { name: 'Hamlet', homes: 5, opens: ['Village inn, which cooks stew', 'Sawmill, which cuts wood into planks', 'Radishes, a quick crop', 'Better carts for the carriers', 'Beans, which make tired soil rich again', 'A character for your village: decide what it is known for'], asks: 'Who does which work? Every workplace hires from the same families. One person is enough for each. When nobody is free, build another home.' },
   { name: 'Village', homes: 10, opens: ['Cottages: huts with happy families can be improved', 'Small mills can grow into windmills, stone ovens into bakeries', 'Foreman, who sows again on your order', 'Leeks and cabbages, which grow in winter too', 'Strawberries, only near the river', 'Cucumbers, fresh or later as pickles', 'Fruit press for juice', 'Clay pit at the river and a pottery for jars', 'Cherries around your first village'], asks: 'How do goods reach everyone? Cottages want bread, two kinds of vegetables and a pantry close by.' },
-  { name: 'Market town', homes: 18, cottages: 6, opens: ['Explorers, who find out what lies beyond your land', 'A second village, on land you have explored. Boats carry goods between landing stages', 'Grapes, apples, pears, plums, mushrooms and blueberries, each in a land of its own', 'The own building of your village\'s character', 'Townhouses: cottages with happy families can be improved', 'Village inns can grow into market inns with soup, fruit presses into orchard houses with jam', 'Flax, linen and clothes', 'Pumpkins near the river', 'Potteries can grow into brickworks: townhouses are built with bricks', 'Orders from other towns', 'Merchant house: a trader buys in other villages what nobody can grow or make here', 'Pickling shed: with salt from the salt village, vegetables never go bad', 'School and knowledge'], asks: 'What do you make for the village, and what do you sell? Townhouses take bricks to build, and want soup or jam, clothes and a pretty place.' },
-  { name: 'Valley', homes: 30, towns: 4, opens: ['Manors: townhouses with happy families can be improved', 'Stewards, who run a village by your rules'], asks: 'What is each village good at? Every village can have a farm shop now, but only one of them grows into the farmers market.' },
-  { name: 'Trading town', homes: 30, manors: 10, opens: ['Your trader\'s cart holds half as much again', 'Other villages pay a tenth more for your goods', 'More customers at the farm shop and the inn'], asks: 'Ten manors want for nothing. Which goods will the next ships bring?' },
+  { name: 'Market town', homes: 18, cottages: 6, opens: ['Explorers, who find out what lies beyond your land', 'A second village, on land you have explored. Boats carry goods between landing stages', 'Grapes, apples, pears, plums, mushrooms and blueberries, each in a land of its own', 'The own building of your village\'s character', 'Townhouses: cottages with happy families can be improved', 'Village inns can grow into market inns with soup, fruit presses into orchard houses with jam', 'Flax, linen and clothes', 'Pumpkins near the river', 'Potteries can grow into brickworks: townhouses are built with bricks', 'Orders from other towns', 'Merchant house: a trader buys in other villages what nobody can grow or make here', 'Pickling shed: with salt from the salt village, vegetables never go bad', 'School and knowledge', 'Workshops three times as fast, and farm tools for larger fields', 'Statue and bandstand for the village square'], asks: 'What do you make for the village, and what do you sell? Townhouses take bricks to build, and want soup or jam, clothes and a pretty place.' },
+  { name: 'Valley', homes: 30, towns: 4, opens: ['Manors: townhouses with happy families can be improved', 'Stewards, who run a village by your rules', 'Workshops five times as fast, barns for 5,000 goods, and better seeds', 'Two more levels for the farm shop', 'Clock tower'], asks: 'What is each village good at? Every village can have a farm shop now, but only one of them grows into the farmers market later.' },
+  { name: 'Trading town', homes: 30, manors: 10, opens: ['Your trader\'s cart holds half as much again', 'Other villages pay a tenth more for your goods', 'More customers at the farm shop and the inn', 'Farmers market', 'The best workshops, tools and seeds, and barns for 12,000 goods'], asks: 'Ten manors want for nothing. Which goods will the next ships bring?' },
 ];
 
 // stage: from which stage on. hardy: grows in winter. river: only near the river. soil: what one harvest does to the soil.
@@ -114,7 +114,7 @@ export const STALLS = [
 ];
 export const BUILDINGS = {
   farm: { name: 'Farm', w: 5, h: 2, door: 2, coins: 50, wood: 12, hours: 3, jobs: 2, trade: 'Farmer', fields: true, note: 'Farmers from here work the plots inside its circle and bring the harvest to the farm' },
-  yard: { name: 'Builders\' yard', w: 4, h: 2, door: 1, jobs: 2, trade: 'Builder' },
+  yard: { name: 'Builders\' yard', w: 4, h: 2, door: 1, coins: 200, wood: 20, hours: 5, stage: 1, jobs: 2, trade: 'Builder', note: 'Two more builders, so more is built at the same time. Every yard has its own upgrades. Each further one costs more' },
   hut: { name: 'Thatched hut', w: 4, h: 2, door: 1, coins: 40, wood: 10, hours: 6, home: true, tier: 1, next: 'cottage', note: HUT },
   hut2: { name: 'Tiled hut', w: 4, h: 2, door: 1, coins: 55, wood: 10, hours: 6, home: true, tier: 1, next: 'cottage2', note: HUT },
   hut3: { name: 'Mossy hut', w: 4, h: 2, door: 1, coins: 55, wood: 10, hours: 6, home: true, tier: 1, next: 'cottage3', note: HUT },
@@ -129,7 +129,7 @@ export const BUILDINGS = {
   manor3: { name: 'Manor', w: 4, h: 2, door: 1, home: true, tier: 4 },
   shop: { name: 'Farm shop', w: 6, h: 3, door: 2, coins: 70, wood: 14, hours: 5, jobs: 2, trade: 'Seller', shop: true, note: 'Customers buy here, and that is where your coins come from. It needs a seller. Every further shop has customers and prices of its own' },
   // A shop of the highest level grows into it. There is one in the valley.
-  farmersmarket: { name: 'Farmers market', w: 14, h: 8, door: 6, coins: 6000, planks: 160, bricks: 160, hours: 30, jobs: 8, trade: 'Seller', shop: true, note: 'A square with a hall and six stalls. People come from the whole country' },
+  farmersmarket: { name: 'Farmers market', w: 14, h: 8, door: 6, coins: 50000, planks: 160, bricks: 160, hours: 30, stage: 5, jobs: 8, trade: 'Seller', shop: true, note: 'A square with a hall and six stalls. People come from the whole country' },
   barn: { name: 'Barn', w: 5, h: 2, door: 2, coins: 60, wood: 14, hours: 6, jobs: 2, trade: 'Carrier', note: 'Keeps the harvest. Its carriers fetch it from the farms and take goods to the shop and the workshops' },
   well: { name: 'Well', w: 2, h: 1, door: 0, coins: 30, wood: 2, hours: 3, note: 'Water for homes nearby and for the farms around it. Every well holds only so much a day' },
   handmill: { name: 'Small mill', w: 4, h: 2, door: 1, coins: 25, wood: 6, hours: 3, jobs: 2, trade: 'Miller', makes: { from: 'wheat', n: 3, to: 'flour', gives: 2, hours: 0.4 }, output: 'flour', note: 'Grinds wheat into flour by hand. Can grow into a windmill', next: 'mill',
@@ -169,7 +169,11 @@ export const BUILDINGS = {
   observatory: { name: 'Observatory', w: 5, h: 3, door: 1, coins: 0, hours: 60, stage: 4, project: true, note: 'Large project in three parts. A knowledge point every day and more customers' },
   garden: { name: 'Botanical garden', w: 8, h: 3, door: 3, coins: 0, hours: 60, stage: 4, project: true, note: 'Large project in three parts. Better harvests everywhere and more customers' },
   greatbridge: { name: 'Great bridge', w: 8, h: 3, door: 0, coins: 0, hours: 72, stage: 4, project: true, note: 'Large project in three parts. Crosses the river far from the old bridge' },
-  pond: { name: 'Pond', w: 2, h: 1, door: 0, coins: 35, wood: 0, hours: 3, note: 'Wild ducks settle here' },
+  pond: { name: 'Pond', w: 2, h: 1, door: 0, coins: 35, wood: 0, hours: 3, show: true, note: 'Wild ducks settle here' },
+  // Large decoration. nice: how much homes within 12 tiles like it.
+  statue: { name: 'Statue', w: 2, h: 1, door: 0, coins: 2000, planks: 10, hours: 8, stage: 3, show: true, nice: 8, note: 'A farmer in bronze. Families within 12 tiles are proud of it' },
+  bandstand: { name: 'Bandstand', w: 4, h: 2, door: 1, coins: 4000, planks: 60, hours: 14, stage: 3, show: true, nice: 12, note: 'For a large square. Families within 12 tiles love it' },
+  clocktower: { name: 'Clock tower', w: 2, h: 2, door: 0, coins: 10000, planks: 120, hours: 24, stage: 4, show: true, nice: 18, note: 'Seen from everywhere. Nothing makes homes within 12 tiles happier' },
 };
 /** The step up to a bigger building: homes by their kind, small mills and ovens on their own. */
 export const riseOf = (type) => BUILDINGS[type].rise ?? RISE[BUILDINGS[type].tier] ?? null;
@@ -201,11 +205,21 @@ export const RISE = {
 // flat: people can walk over it. nature: shown with the woods, not with the decoration.
 export const DECOR = {
   fence: { name: 'Fence', coins: 1 },
+  wall: { name: 'Stone wall', coins: 4 },
+  hedge: { name: 'Hedge', coins: 3 },
   lantern: { name: 'Lantern', coins: 8 },
   bench: { name: 'Bench', coins: 6 },
   pot: { name: 'Flower pot', coins: 4, area: 2 },
   cone: { name: 'Clipped tree', coins: 7, area: 2 },
   fountain: { name: 'Fountain', coins: 45, stage: 1 },
+  // over: people walk through below, so it can stand on a street as well.
+  signpost: { name: 'Signpost', coins: 25, stage: 1 },
+  arch: { name: 'Rose arch', coins: 60, stage: 1, over: true, note: 'People walk through it. It can stand over a street' },
+  flagpole: { name: 'Flag pole', coins: 40, stage: 1 },
+  bunting: { name: 'Bunting', coins: 30, stage: 1, over: true, note: 'People walk below it. It can hang over a street' },
+  flowercart: { name: 'Cart with flowers', coins: 70, stage: 2 },
+  parasol: { name: 'Table with parasol', coins: 80, stage: 2 },
+  sundial: { name: 'Sundial', coins: 150, stage: 2 },
   daisies: { name: 'Daisies', coins: 2, area: 1, flat: true },
   pink: { name: 'Pink flowers', coins: 2, area: 1, flat: true },
   blue: { name: 'Blue flowers', coins: 2, area: 1, flat: true },
@@ -220,7 +234,11 @@ export const DECOR = {
   den: { name: 'Log den', coins: 14, nature: true, note: 'For hedgehogs, which keep pests off fields nearby, and foxes in pine woods' },
 };
 // Ground people walk on. pace is in path.js.
-export const PATHS = { trail: { name: 'Trail', coins: 1, stage: 0, note: 'Faster than grass. On a trail from door to door, carts carry half more. Where people walk a lot, one appears by itself' }, road: { name: 'Cobbled street', coins: 3, stage: 0, note: 'Carts carry twice as much between the barn and a farm, a shop or a workshop. It has to be paved from door to door' } };
+export const PATHS = { trail: { name: 'Trail', coins: 1, stage: 0, note: 'Faster than grass. On a trail from door to door, carts carry half more. Where people walk a lot, one appears by itself' }, road: { name: 'Cobbled street', coins: 3, stage: 0, note: 'Carts carry twice as much between the barn and a farm, a shop or a workshop. It has to be paved from door to door' },
+  // area: drawn over an area, for whole squares.
+  brick: { name: 'Brick paving', coins: 6, stage: 1, area: 1, note: 'Counts as a street. Drag over a whole area, also over streets you have' },
+  flags: { name: 'Light flagstones', coins: 8, stage: 1, area: 1, note: 'Counts as a street. Drag over a whole area, also over streets you have' },
+  tiles: { name: 'Patterned paving', coins: 12, stage: 2, area: 1, note: 'Counts as a street. Drag over a whole area, also over streets you have' } };
 
 // What a home needs every day. any: one of these goods will do. kinds: how many different ones. days: for how long a family fetches it. winter: only then.
 const WARM = (n) => ({ id: 'warm', name: 'Firewood', any: ['wood'], n, kinds: 1, winter: true });

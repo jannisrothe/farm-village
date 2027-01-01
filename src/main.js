@@ -45,15 +45,16 @@ const GROUPS = [
     Homes: ['hut', 'hut2', 'hut3', 'well'],
     'Farm and trade': ['farm', 'barn', 'shop', 'tradepost', 'dock'],
     Food: ['handmill', 'oven', 'inn', 'pickler', 'press', 'pastry', 'winery', 'drying'],
-    Crafts: ['lodge', 'sawmill', 'claypit', 'pottery', 'weaver', 'tailor', 'joiner'],
+    Crafts: ['yard', 'lodge', 'sawmill', 'claypit', 'pottery', 'weaver', 'tailor', 'joiner'],
     Village: ['school', 'steward', 'greenhouse', 'bath', ...Object.keys(g.PROJECTS)],
-    Paths: Object.keys(g.PATHS),
+    Paths: ['trail', 'road'],
   } },
   { id: 'decor', name: 'Decorate', icon: 'icon_flower', tabs: {
     'Trees and bushes': ['grove', 'oak', 'birch', 'pine', 'blossom', 'bush'],
     'For animals': ['berry', 'nestbox', 'rack', 'den', 'pond'],
     Flowers: ['daisies', 'pink', 'blue', 'pot', 'cone'],
-    'Streets and squares': ['fence', 'lantern', 'bench', 'fountain'],
+    'Streets and squares': ['brick', 'flags', 'tiles', 'fence', 'wall', 'hedge', 'lantern', 'bench', 'signpost', 'arch', 'flagpole', 'bunting', 'fountain', 'flowercart', 'parasol', 'sundial'],
+    'Large decoration': ['statue', 'bandstand', 'clocktower'],
   } },
   { id: 'axe', name: 'Clear', icon: 'icon_axe', tool: 'clear' },
 ];
@@ -62,7 +63,7 @@ const bad = (k) => { const n = Math.floor(g.OUTSIDE.includes(k) ? 0 : g.badIn(s,
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const priceOf = (o) => `${o.coins} coins${o.wood ? `, ${o.wood} wood` : ''}${o.planks ? `, ${o.planks} planks` : ''}${o.bricks ? `, ${o.bricks} bricks` : ''}${o.glass ? `, ${o.glass} glass` : ''}`;
 const info = (id) => {
-  if (g.PATHS[id]) return { ...g.PATHS[id], art: id === 'road' ? 'icon_road' : 'icon_street', cost: `${g.PATHS[id].coins} a tile` };
+  if (g.PATHS[id]) return { ...g.PATHS[id], art: { road: 'icon_road', trail: 'icon_street' }[id] ?? `icon_${id}`, cost: `${g.PATHS[id].coins} a tile` };
   if (id === 'grove') return { name: 'Grove', coins: g.GROVE_COST, art: 'beech', cost: `${g.GROVE_COST} a tree`, note: 'Draw an area and it fills with mixed young trees' };
   if (g.CROPS[id]) return { ...g.CROPS[id], art: `icon_${id}`, coins: g.CROPS[id].seed, cost: `${g.CROPS[id].seed} a tile` };
   const d = g.costOf(s, id);
@@ -138,7 +139,7 @@ const fingers = new Map();
 let hoverAt = [0, 0], mouse = true;
 const tileAt = (e) => v.toTile(e.clientX, e.clientY).map(Math.floor);
 const boxOf = (a, b) => ({ x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(a[0] - b[0]) + 1, h: Math.abs(a[1] - b[1]) + 1 });
-const line = (kind) => !!g.PATHS[kind] || kind === 'fence';
+const line = (kind) => (!!g.PATHS[kind] && !g.PATHS[kind].area) || ['fence', 'wall', 'hedge'].includes(kind);
 function tilesOf(a, b) {
   if (g.BUILDINGS[tool] || lead?.spots) return [b];
   if (line(tool)) { // along the longer side first, then around the corner
@@ -551,7 +552,7 @@ function card() {
     if (ups.length) out.push(sides(picked, () => card()));
     if (ups.length && picked.up) for (const u of ups) out.push(upgrade(u, 40, () => card())); else if (d.project) project(b, out, note, meter, waiting); else if (b.built < 1) { const trees = g.treesOn(s, b.type, b.x, b.y, b.face).length; if (trees) note(`${count(trees, 'tree')} to fell first. You keep the wood.`); meter(b.built); waiting(b); if (d.home) note(d.note); } else {
       if (b.work) { note(b.turn ? `Becoming a ${g.BUILDINGS[b.turn].name.toLowerCase()}` : 'Being improved'); meter(b.work); waiting(b); }
-      if (b.type !== 'pond') { rows.push(['Street', wayTo(s, b)]); const gap = gapTo(s, b); if (gap) { table(); note(gap); } }
+      if (!d.show) { rows.push(['Street', wayTo(s, b)]); const gap = gapTo(s, b); if (gap) { table(); note(gap); } }
       if (b.type === 'barn') {
         const list = s.buildings.filter((o) => o.built >= 1 && g.carted(o.type));
         if (list.length) rows.push(['Linked by street', `${list.filter((o) => g.linkOf(s, o) === 2).length} of ${list.length} buildings`], ['Linked by trail', `${list.filter((o) => g.linkOf(s, o) === 1.5).length} of ${list.length} buildings`]);
@@ -639,7 +640,7 @@ function card() {
         rows.push(['Water now', `${Math.floor(g.waterIn(b))} of ${step(b).hold}`], ['Fills up by', `${Math.round(g.refillOf(s, b))} a day`], ['Used today', used(b.used)], ...(b.usedBefore ? [['Used yesterday', used(b.usedBefore)]] : []), ['Used by', g.farmsAt(s, b).map((o) => g.nameOf(s, o)).join(', ') || 'no farm close by']);
         meter(g.waterIn(b) / step(b).hold); table();
         note('Homes nearby need very little, one a day for every person, and the last tenth of the well is kept for them. Farmers fill their cans here and water all plots of their farm, about one water for each tile. A farm counts if its house or one of its plots touches the circle. In summer less runs in and fields need more.');
-      } else note('Wild ducks live here.');
+      } else note(d.nice ? `${d.note}.` : 'Wild ducks live here.');
       table();
       const actions = [];
       if (d.fields) actions.push(['New plot for this farm', () => { choose('plot', 'plot'); plotFor = b.id; }]);

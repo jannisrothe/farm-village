@@ -610,8 +610,9 @@ export function charm(s, b) {
   let nice = 0;
   for (let y = b.y - 5; y <= b.y + 6; y++) for (let x = b.x - 5; x <= b.x + 8; x++) {
     const kind = s.plants[cell(x, y)];
-    if (kind) nice += TREES.includes(kind) ? 1.2 : { bench: 2, lantern: 2, pot: 1.5, cone: 1.5, fountain: 9, daisies: 0.7, pink: 0.7, blue: 0.7, bush: 0.7, berry: 1.5, nestbox: 2 }[kind] ?? 0;
+    if (kind) nice += TREES.includes(kind) ? 1.2 : { bench: 2, lantern: 2, pot: 1.5, cone: 1.5, fountain: 9, hedge: 0.7, wall: 0.5, signpost: 1.5, arch: 3, flagpole: 2, bunting: 2, flowercart: 3, parasol: 3, sundial: 4, daisies: 0.7, pink: 0.7, blue: 0.7, bush: 0.7, berry: 1.5, nestbox: 2 }[kind] ?? 0;
   }
+  for (const o of s.buildings) if (BUILDINGS[o.type].nice && o.built >= 1 && Math.hypot(o.x - b.x, o.y - b.y) <= 12) nice += BUILDINGS[o.type].nice;
   const noise = s.buildings.filter((o) => o.built >= 1 && ['sawmill', 'mill', 'bakery', 'marketinn', 'brickworks'].includes(o.type) && Math.hypot(o.x - b.x, o.y - b.y) < 8).length;
   return Math.round(Math.max(-15, Math.min(20, nice) - noise * 9 + (knows(s, 'gardens') ? 7 : 0) + (is(s, 'garden') ? 8 : 0)));
 }

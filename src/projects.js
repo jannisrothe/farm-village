@@ -7,19 +7,23 @@ import { reserveOf } from './village.js';
 // needs: coins pay for what no village can make, such as stone, glass and brass.
 export const PROJECTS = {
   observatory: { gives: 'One knowledge point every day, and more customers', parts: [
-    { name: 'Foundations', needs: { coins: 800, wood: 80, planks: 30, bricks: 60 } },
-    { name: 'The tower', needs: { coins: 600, planks: 120, bread: 80 } },
-    { name: 'Dome and telescope', needs: { coins: 1800, linen: 30, soup: 40 } }] },
+    { name: 'Foundations', needs: { coins: 8000, wood: 80, planks: 30, bricks: 60 } },
+    { name: 'The tower', needs: { coins: 6000, planks: 120, bread: 80 } },
+    { name: 'Dome and telescope', needs: { coins: 18000, linen: 30, soup: 40 } }] },
   garden: { gives: 'Every harvest in the valley is of better quality, and more customers', parts: [
-    { name: 'Beds and walls', needs: { coins: 700, wood: 60, bricks: 60 } },
-    { name: 'Iron and glass', needs: { coins: 2000, bread: 100 } },
-    { name: 'Plants from every field', needs: { coins: 500, strawberry: 40, flax: 40, pumpkin: 40, leek: 40 } }] },
+    { name: 'Beds and walls', needs: { coins: 7000, wood: 60, bricks: 60 } },
+    { name: 'Iron and glass', needs: { coins: 20000, bread: 100 } },
+    { name: 'Plants from every field', needs: { coins: 5000, strawberry: 40, flax: 40, pumpkin: 40, leek: 40 } }] },
   greatbridge: { gives: 'A second way across the river, and many more customers', parts: [
-    { name: 'The piers', needs: { coins: 1000, wood: 120, bricks: 100, bread: 60 } },
-    { name: 'The arches', needs: { coins: 1500, planks: 160, soup: 40 } },
-    { name: 'Deck and lanterns', needs: { coins: 1200, planks: 60, clothes: 10, jam: 30 } }] },
+    { name: 'The piers', needs: { coins: 10000, wood: 120, bricks: 100, bread: 60 } },
+    { name: 'The arches', needs: { coins: 15000, planks: 160, soup: 40 } },
+    { name: 'Deck and lanterns', needs: { coins: 12000, planks: 60, clothes: 10, jam: 30 } }] },
 };
-export const partOf = (b) => PROJECTS[b.type]?.parts[b.part ?? 0] ?? null;
+export const partOf = (b) => {
+  const part = PROJECTS[b.type]?.parts[b.part ?? 0] ?? null;
+  // old: a part that was started while projects still cost a tenth.
+  return part && b.old === (b.part ?? 0) ? { ...part, needs: { ...part.needs, coins: part.needs.coins / 10 } } : part;
+};
 /** What the current part still lacks. */
 export const lacking = (b) => Object.entries(partOf(b)?.needs ?? {}).map(([k, n]) => [k, n - (b.given?.[k] ?? 0)]).filter(([, n]) => n > 0);
 export const supplied = (b) => !lacking(b).length;
