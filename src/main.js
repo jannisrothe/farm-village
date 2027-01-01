@@ -757,19 +757,38 @@ function steward(b, out, note, pair) {
   const p = g.stewardOf(s), r = s.rules;
   if (!p) {
     const next = g.applicants(s)[0];
-    note('A steward sows bare plots, draws new ones as large as the farmers manage, builds wells for the farms, builds huts, improves homes and finds people for the workshops. When nobody is free for work, new homes come first. You decide how much may be spent a day.');
+    note('A steward sows bare plots, draws new ones as large as the farmers manage, builds wells for the farms, builds huts, improves homes and finds people for the workshops. When nobody is free for work, new homes come first. You decide how much may be spent a day, and what the steward may do.');
     if (next) pair([`Appoint ${next.p.name} ${next.from.buildings.find((o) => o.id === next.p.home).family} from ${next.from.title}`, () => { const can = g.appoint(s); if (!can.ok) say(can.why); }]); else note('Only people from townhouses and manors can become stewards, and one of the family stays at home.');
     return;
   }
-  note(`${p.name} ${p.family} runs ${s.title}. Spent today: ${Math.round(g.spentToday(s))} of ${r.spend} coins. The last ${g.PURSE} coins are never touched.`);
-  const line = (text, ...buttons) => { const row = el('div', '', { className: 'job' }), side = el('div'); for (const [t, run] of buttons) side.append(el('button', t, { onclick: () => { run(); holding = false; card(); save(); } })); row.append(text, side); out.push(row); };
-  const steps = (key, list) => (n) => { const i = list.findIndex((o) => o >= r[key]); r[key] = list[Math.max(0, Math.min(list.length - 1, (i < 0 ? list.length - 1 : i) + n))]; };
-  const spend = steps('spend', [0, 50, 100, 200, 400, 800, 1600]), homes = steps('homes', [0, 4, 8, 12, 16, 20, 30, 40, 50, 60]);
-  line(`Up to ${r.spend} coins a day`, ['Less', () => spend(-1)], ['More', () => spend(1)]);
-  line(`Build up to ${r.homes} homes`, ['Less', () => homes(-1)], ['More', () => homes(1)]);
-  for (const [key, text] of [['sow', 'Sow bare plots, draw new ones, build farms and wells'], ['improve', 'Improve happy homes'], ['staff', 'Find people for workshops']]) { const label = el('label'), tick = el('input', '', { type: 'checkbox', checked: r[key] }); if (r[key]) tick.setAttribute('checked', ''); tick.onchange = () => { r[key] = tick.checked; holding = false; card(); save(); }; label.append(tick, text); out.push(label); }
-  const wait = { food: 'there is too little food in the barn for another family', wood: 'there is too little wood for a hut', coins: 'there are not enough coins', limit: 'the coins for today are spent', room: 'there is no free place for a hut. Clear trees or make room' }[r.wait];
+  g.rulesOf(s);
+  note(`${p.name} ${p.family} runs ${s.title}. Spent today: ${Math.round(g.spentToday(s))} of ${r.spend} coins.`);
+  const again = () => { holding = false; card(); save(); }, head = (text) => out.push(el('h3', text));
+  const pick = (text, key, list) => { const label = el('label', text); label.append(choice(text, list, r[key], (v) => { r[key] = v; again(); })); out.push(label); };
+  const allow = (key, text) => { const label = el('label'), tick = el('input', '', { type: 'checkbox', checked: r[key] }); if (r[key]) tick.setAttribute('checked', ''); tick.onchange = () => { r[key] = tick.checked; again(); }; label.append(tick, text); out.push(label); };
+  const all = (list, now, text) => [...new Set([...list, now])].sort((x, y) => x - y).map((n) => [n, text(n)]);
+  const wait = { food: 'there is too little food in the barn for another family', wood: 'there is too little wood for a hut', coins: 'there are not enough coins above what it always leaves', limit: 'the coins for today are spent', room: `there is no good place for a hut${r.street ? ' at a street' : ''}. ${r.street || !r.trees || !r.wide ? 'Allow more under "Where it builds", or make room' : 'Make room for one'}` }[r.wait];
   if (wait) note(`No new homes right now: ${wait}.`);
+  head('Money');
+  pick('Spends at most', 'spend', all(g.SPENDS, r.spend, (n) => (n ? `${n} coins a day` : 'Nothing')));
+  pick('Always leaves', 'keep', all(g.LEAVES, r.keep, (n) => `${n} coins`));
+  head('People');
+  allow('staff', 'Hire for empty workplaces'); allow('hands', 'Hire more farmers for busy farms');
+  head('Fields');
+  allow('sow', 'Sow bare plots'); allow('plots', 'Draw new plots'); allow('widen', 'Make its own plots larger');
+  head('New buildings');
+  allow('place', 'Build new ones and choose the place');
+  if (r.place) {
+    pick('Homes', 'homes', all([0, 4, 8, 12, 16, 20, 30, 40, 50, 60], r.homes, (n) => (n ? `Up to ${n}` : 'None')));
+    allow('farms', 'Farms'); allow('wells', 'Wells'); allow('barns', 'Barns');
+    head('Where it builds');
+    allow('street', 'Only at a street'); allow('trees', 'Fell trees to make room'); allow('wide', 'Also far from other buildings');
+  } else note('You place homes, farms, wells and barns yourself. The steward only looks after what is there.');
+  head('Improvements');
+  allow('improve', 'Improve happy homes');
+  if (r.improve) pick('Improve homes to', 'upto', [[1, 'Cottages'], [2, 'Townhouses'], [3, 'Manors']]);
+  allow('pumps', 'Better wells when farms need water'); allow('sheds', 'Bigger barn when it is full');
+  if (r.place && r.homes) allow('fell', 'Mark trees when wood for homes runs out');
   pair(['Dismiss', () => g.dismiss(s)]);
 }
 
