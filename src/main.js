@@ -1006,25 +1006,32 @@ function shopFacts(out, s, b, main) {
     pick.onchange = again(() => { const v = pick.value; if (v === 'usual') g.askUsual(s, k, b); else if (v === 'fixed') g.setPrice(s, k, price, b); else if (v) g.askBy(s, k, v.startsWith('of') ? { of10: +v.slice(2) } : { pct: +v.slice(3) }, b); });
     return pick;
   };
-  out.push(el('p', 'Usual prices move with the season, the quality and how much you sold lately. A rule moves your price along with them. A fixed price stays until you change it.'));
+  out.push(el('p', 'Usual prices move with the season, the quality and how much you sold lately. A rule moves your price along with them. A fixed price stays until you change it.'), el('p', `“Up to” is how much of a product carriers bring here. Without a limit of your own, everything on sale gets an equal part of the counter. What you stop selling goes back to the barn.${g.allShops(s).length > 1 ? ' Both count for this shop only.' : ''}`));
   const every = el('div', '', { className: 'tabs' }); every.append(asking(null, '')); out.push(every);
   const goods = vil.sellable.filter((k) => !g.GOODS[k].meal), meals = main ? vil.MEALS.filter((k) => s.made[k]) : [];
   for (const k of [...goods, ...meals]) {
     if (k === meals[0]) out.push(el('h3', 'Meals at the inn'), el('p', g.inns(s).length ? 'Guests eat at the tables and pay there. A meal at a table costs more than the food alone.' : 'Build a village inn, and guests will come to eat.'));
     const meal = g.GOODS[k].meal, here = meal ? g.served(s, k) : b.store[k]?.n ?? 0, barn = s.goods[k].n;
     if (here < 1 && barn < 1 && !(g.CROPS[k] ? g.open(s, k) && own.known[k] : s.made[k])) continue;
-    const kept = Math.min(barn, vil.reserveOf(s, k)), price = g.priceOf(s, k, b), of10 = g.buyers(s, k, b), rule = own.asks[k], fixed = own.fixed[k] !== undefined;
-    const row = el('div', '', { className: `row price${s.hold[k] ? ' none' : ''}` }), text = el('div'), set = el('div', '', { className: 'set' });
+    const kept = Math.min(barn, vil.reserveOf(s, k)), price = g.priceOf(s, k, b), of10 = g.buyers(s, k, b), rule = own.asks[k], fixed = own.fixed[k] !== undefined, sold = g.sells(s, k, b);
+    const row = el('div', '', { className: `row price${sold ? '' : ' none'}` }), text = el('div'), set = el('div', '', { className: 'set' });
     text.append(el('strong', g.GOODS[k].name), el('p', `${Math.floor(here)} ${meal ? 'ready at the inn' : 'on the counter'}, ${Math.floor(barn)} in the barn${kept >= 1 ? `, ${Math.ceil(kept)} of them for your families` : ''}`));
-    const verdict = el('p'); verdict.append(el('b', s.hold[k] ? 'Not for sale' : of10 >= 10 ? 'Cheap: everyone buys, and takes more' : of10 >= 6 ? `Fair: ${of10} of 10 buy` : of10 >= 1 ? `Expensive: ${of10} of 10 buy` : 'Too expensive: nobody buys'), ` Usual price ${coins(g.usual(s, k, undefined, b))}`); text.append(verdict);
+    const verdict = el('p'); verdict.append(el('b', !sold ? 'Not for sale' : of10 >= 10 ? 'Cheap: everyone buys, and takes more' : of10 >= 6 ? `Fair: ${of10} of 10 buy` : of10 >= 1 ? `Expensive: ${of10} of 10 buy` : 'Too expensive: nobody buys'), ` Usual price ${coins(g.usual(s, k, undefined, b))}`); text.append(verdict);
     // With a rule the buttons change the rule, otherwise they set a price that stays.
     const list = rule ? g.ASKS.filter((o) => !!o.of10 === !!rule.of10) : [], now = list.findIndex((o) => o.of10 === rule?.of10 && o.pct === rule?.pct);
     const turn = (by) => again(() => { if (!rule) g.setPrice(s, k, by < 0 ? price - g.priceStep(price - 0.01) : price + g.priceStep(price), b); else if (list[now + by]) g.askBy(s, k, list[now + by], b); });
     set.append(el('button', '−', { ariaLabel: `Lower the price of ${small(k)}`, disabled: !!rule && !list[now - 1], onclick: turn(-1) }), el('span', coins(price)), el('button', '+', { ariaLabel: `Raise the price of ${small(k)}`, disabled: !!rule && !list[now + 1], onclick: turn(1) }));
     const more = el('div', '', { className: 'more' });
     more.append(asking(k, fixed ? 'fixed' : rule ? (rule.of10 ? `of${rule.of10}` : `pct${rule.pct}`) : 'usual', price));
-    more.append(el('button', s.hold[k] ? 'Sell it' : 'Keep it', { onclick: again(() => { s.hold[k] = !s.hold[k]; }) }));
+    more.append(el('button', sold ? 'Stop selling' : 'Sell it', { onclick: again(() => g.offer(s, k, !sold, b)) }));
     const side = el('div'); side.append(set, more);
+    if (!meal && sold) {
+      // How much of it may lie here. Without a limit everything on sale gets an equal part.
+      const most = vil.shelfFor(s, b, k), { shelf } = step(b), own = b.most?.[k], size = own ?? most / shelf, less = g.SHELVES.findLast((o) => o < size - 1e-6), up = g.SHELVES.find((o) => o > size + 1e-6), put = (o) => again(() => { b.most ??= {}; if (o === null) delete b.most[k]; else b.most[k] = o; });
+      const line = el('div', '', { className: 'set shelf' });
+      line.append(el('button', '−', { ariaLabel: `Less ${small(k)} in this shop`, disabled: !less, onclick: put(less) }), el('span', `Up to ${most}`), el('button', '+', { ariaLabel: `More ${small(k)} in this shop`, disabled: !up, onclick: put(up) }));
+      side.append(line); if (own !== undefined) { const back = el('div', '', { className: 'more' }); back.append(el('button', 'Remove limit', { onclick: put(null) })); side.append(back); }
+    }
     row.append(icon(`icon_${k}`, 44), text, side); out.push(row);
   }
 }

@@ -8,7 +8,7 @@ import { needed } from './needs.js';
 import { planned } from './plan.js';
 import { wild, closeTo, BARE } from './nature.js';
 import { lay as pile, ageOf } from './fresh.js';
-import { isShop, shopsOf } from './shop.js';
+import { isShop, shopsOf, sells } from './shop.js';
 import { toSell, traderWork, cartRoom } from './trade.js';
 import { DAY, WORK, book, seasonOf, ready, room, stored, sum, homes, familyOf, cartsOf, nameOf, wellNear, doorOf, besideDoor, plotTiles, soilOf, spent, bears, ways, grown, hired, go, reach, send, barnFor, tell, slow, sow, livedIn, foodFor, open, takes, underGlass, linkOf, treesOn, freeTiles, troubleOf, goFell, outside, yieldOf } from './rules.js';
 
@@ -115,18 +115,31 @@ export function wants(s, b) {
   if (BUILDINGS[b.type].fields) return { room: 0, goods: [] };
   if (b.type === 'dock') return shipments(s, b);
   if (b.type === 'tradepost') return toSell(s, b);
-  const list = sellable.filter((k) => onOffer(s, k) && spare(s, k, b) >= 1), left = Math.floor(step(b).shelf - sum(b.store) - coming(s, b));
+  const list = onSale(s, b), left = Math.floor(step(b).shelf - sum(b.store) - coming(s, b));
   // Nothing takes more than its share of the shelf, so that everything is on offer.
-  const share = shareOf(b, list.length);
-  const goods = list.map((good) => ({ good, had: have(s, b, good) + coming(s, b, good) })).filter((o) => o.had < share)
-    .map(({ good, had }) => ({ good, had, n: Math.min(left, Math.ceil(share - had), spare(s, good, b)) })).filter((o) => o.n >= 1)
+  const goods = list.map((good) => ({ good, had: have(s, b, good) + coming(s, b, good), share: shelfFor(s, b, good, list) })).filter((o) => o.had < o.share)
+    .map(({ good, had, share }) => ({ good, had, n: Math.min(left, Math.ceil(share - had), spare(s, good, b)) })).filter((o) => o.n >= 1)
     // A handful is not worth a walk as long as there is more of something else. Then whatever there is least of comes first. In the shop the more valuable load breaks a tie.
     .sort((x, y) => (y.n >= 4) - (x.n >= 4) || Math.floor(x.had) - Math.floor(y.had) || y.n * GOODS[y.good].price - x.n * GOODS[x.good].price);
   return { room: left, goods };
 }
 
-const onOffer = (s, good) => GOODS[good].sell && !GOODS[good].meal && !s.hold[good];
-const shareOf = (b, kinds) => Math.ceil(step(b).shelf / Math.max(1.4, kinds));
+const onOffer = (s, good, b) => GOODS[good].sell && !GOODS[good].meal && sells(s, good, b);
+/** What this shop sells and the barn can spare right now. */
+const onSale = (s, b) => sellable.filter((k) => onOffer(s, k, b) && spare(s, k, b) >= 1);
+/** How much of one product may lie in this shop: your limit, or an equal part of what the limits of the others leave. */
+export function shelfFor(s, b, good, list = onSale(s, b)) {
+  const { shelf } = step(b), set = b.most ?? {};
+  if (set[good] !== undefined) return Math.ceil(shelf * set[good]);
+  const others = list.filter((k) => k !== good), fixed = others.filter((k) => set[k] !== undefined), rest = shelf * (1 - fixed.reduce((n, k) => n + set[k], 0));
+  return Math.ceil(Math.max(shelf / Math.max(1.4, others.length + 1), rest / Math.max(1.4, others.length + 1 - fixed.length)));
+}
+/** What a shop no longer sells goes back to the barn, as far as there is room. */
+export function takeBack(s, b, good) {
+  const o = b.store[good], barn = barnFor(s, b), n = o && barn ? Math.min(o.n, Math.max(0, room(s) - stored(s))) : 0;
+  if (n <= 0) return;
+  put(s, barn, good, n, o.q, ageOf(s, good, o, n)); o.n -= n;
+}
 /** Workshops with goods for fewer batches than this get more straight away, the others can wait for the barn. */
 const SHORT = 6;
 /**
@@ -137,12 +150,12 @@ export function straight(s, good, from, n, shop = false, any = false) {
   const free = (to) => Math.floor(n - Math.max(0, keptFrom(s, good, to) - inBarn(s, good)));
   const works = s.buildings.filter((b) => b !== from && b.built >= 1 && b.store && workersOf(s, b).length && makesOf(b)).map((to) => { const o = needOf(s, to)[good]; return o && { to, n: Math.min(o.left, free(to)), load: o.load, share: o.has / o.load }; })
     .filter((o) => o && o.n >= o.load && o.n >= 1 && (any || o.share < SHORT)).sort((x, y) => x.share - y.share || Math.hypot(x.to.x - from.x, x.to.y - from.y) - Math.hypot(y.to.x - from.x, y.to.y - from.y))[0];
-  if ((works && (works.share < 2 || !shop)) || !shop || !onOffer(s, good)) return works ?? null;
+  if ((works && (works.share < 2 || !shop)) || !shop) return works ?? null;
   // The emptiest shop first.
   for (const to of shopsOf(s).sort((x, y) => sum(x.store) / step(x).shelf - sum(y.store) / step(y).shelf)) {
-    const kinds = sellable.filter((k) => onOffer(s, k) && (k === good || spare(s, k, to) >= 1)).length;
+    if (!onOffer(s, good, to)) continue;
     const left = step(to).shelf - sum(to.store) - coming(s, to);
-    const some = Math.min(shareOf(to, kinds) - have(s, to, good) - coming(s, to, good), left, free(to));
+    const some = Math.min(shelfFor(s, to, good) - have(s, to, good) - coming(s, to, good), left, free(to));
     if (some >= 4) return { to, n: Math.floor(some) };
   }
   return works ?? null;

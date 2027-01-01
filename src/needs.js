@@ -2,7 +2,7 @@
 import { CROPS, GOODS, BUILDINGS, makesOf, mixOf, partsOf } from './data.js';
 import { step } from './upgrades.js';
 import { homes, livedIn, open, plotTiles, takes, yieldOf } from './rules.js';
-import { between, buyers, inns, shopsOf, pricesOf } from './shop.js';
+import { between, buyers, inns, shopsOf, pricesOf, sells } from './shop.js';
 import { asked } from './valley.js';
 import { stopsOf } from './trade.js';
 import { PROJECTS, lacking } from './projects.js';
@@ -32,7 +32,7 @@ export function balance(s) {
     for (const k of from) add(need, k, (o.n * o.kinds * AHEAD) / from.length);
   }
   for (const b of shopsOf(s)) {
-    const come = (24 / between(s, b)) * AHEAD, known = Object.keys(pricesOf(s, b).known).filter((k) => !s.hold[k] && !GOODS[k].meal), many = (1 + Math.min(3, 1 + s.stage)) / 2;
+    const come = (24 / between(s, b)) * AHEAD, known = Object.keys(pricesOf(s, b).known).filter((k) => sells(s, k, b) && !GOODS[k].meal), many = (1 + Math.min(3, 1 + s.stage)) / 2;
     for (const k of known) add(need, k, come * Math.min(1, many / known.length) * (step(b).basket ?? 1) * Math.min(16, (16.5 * (1 + 0.4 * s.stage)) / GOODS[k].price) * (buyers(s, k, b) / 10));
   }
   if (s.place === 'home') {

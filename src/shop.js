@@ -4,7 +4,7 @@ import { step } from './upgrades.js';
 import { wild, loversOf } from './nature.js';
 import { GOODS, BUILDINGS, STALLS } from './data.js';
 import { DAY, seasonOf, worth, sum, stored, room, doorOf, go, reach, walk, earn, contentHomes, capital, all } from './rules.js';
-import { sellable, workersOf, MEALS } from './village.js';
+import { sellable, workersOf, MEALS, takeBack } from './village.js';
 import { tended, gateOf } from './valley.js';
 import { knows, during, studied } from './town.js';
 import { wonders } from './projects.js';
@@ -24,6 +24,18 @@ const booksOf = (s, b) => (b === shopOf(s) ? s : b);
 /** The level of a shop. The farmers market counts as the highest one. */
 const grade = (b) => (b.type === 'farmersmarket' ? 4 : b.level ?? 0);
 export const pricesOf = (s, b = shopOf(s)) => { const o = booksOf(s, b); return { fixed: o.prices ?? {}, asks: o.asks ?? {}, why: o.why ?? {}, known: o.known ?? {} }; };
+/** Whether a shop sells something. Meals are sold at the inns, for all of them together. */
+export const sells = (s, good, b = shopOf(s)) => !s.hold[good] && !b.off?.[good];
+/** Lets a shop sell something, or stops it. What lies on the counter then goes back to the barn. */
+export function offer(s, good, on, b = shopOf(s)) {
+  if (GOODS[good].meal) { s.hold[good] = !on; return; }
+  // Older games kept goods back in all shops at once.
+  if (s.hold[good]) { for (const o of allShops(s)) (o.off ??= {})[good] = true; delete s.hold[good]; }
+  if (on) { delete b.off?.[good]; return; }
+  (b.off ??= {})[good] = true; takeBack(villageWith(s, b), b, good);
+}
+/** Steps for how much of the shelf one product may take. */
+export const SHELVES = [0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.75, 1];
 /** How many shops a village can have. */
 export const mostShops = (s) => (s.place !== 'home' ? 1 : s.stage < 2 ? 1 : s.stage < 3 ? 2 : 3);
 /** Inns of the first village, where guests eat. */
@@ -60,7 +72,7 @@ export function setPrice(s, good, coins, b = shopOf(s)) { const o = booksOf(s, b
 export const buyers = (s, good, b = shopOf(s)) => Math.round(10 * Math.max(0, Math.min(1, (MOST - priceOf(s, good, b) / usual(s, good, undefined, b)) / (MOST - LEAST))));
 
 /** Goods on sale at a fixed price that few people pay by now, because the usual price has fallen since. */
-export const stale = (s, b = shopOf(s)) => sellable.filter((k) => booksOf(s, b).prices?.[k] !== undefined && !s.hold[k] && (GOODS[k].meal ? served(s, k) : b.store[k]?.n ?? 0) >= 1 && buyers(s, k, b) <= 5);
+export const stale = (s, b = shopOf(s)) => sellable.filter((k) => booksOf(s, b).prices?.[k] !== undefined && sells(s, k, b) && (GOODS[k].meal ? served(s, k) : b.store[k]?.n ?? 0) >= 1 && buyers(s, k, b) <= 5);
 
 /** Hours between two customers at the farm shop. The last levels of the shop bring more to the counter only. */
 export const between = (s, b = shopOf(s)) => pace(s, b) / (step(b).draw ?? 1);
@@ -96,7 +108,7 @@ function counterFor(b, v) {
 export function follow(s, b) { const there = villageWith(s, b); for (const v of customersAt(s, b)) if (v.phase !== 'go') { v.phase = 'come'; v.way = []; const [x, y] = counterFor(b, v); if (!go(there, v, x, y)) reach(there, v, ...doorOf(b)); } }
 /** One item from the counter or a table, if it is there and not too dear. */
 function sell(s, v, good, most, pile, b) {
-  if (s.hold[good] || !(pile?.n >= 1)) return 'none';
+  if (!sells(s, good, b) || !(pile?.n >= 1)) return 'none';
   const price = priceOf(s, good, b), fair = usual(s, good, pile.q, b);
   if (price > fair * v.limit) return 'dear';
   const n = Math.min(Math.max(1, Math.round(most * (price < fair ? 1.25 : 1))), Math.floor(pile.n));
@@ -111,11 +123,11 @@ function serve(s, v, b) {
   const store = b.store, books = booksOf(s, b), at = { x: v.x, y: v.y - 1 };
   if (v.order) { earn(s, at, v.order.pays, 'Orders'); v.cart = { good: v.order.good, n: v.order.n }; return; }
   if (v.merchant) {
-    const good = sellable.filter((k) => !s.hold[k] && store[k]?.n >= 8).sort((a, b) => store[b].n - store[a].n)[0];
+    const good = sellable.filter((k) => sells(s, k, b) && store[k]?.n >= 8).sort((a, b) => store[b].n - store[a].n)[0];
     if (good && !sell(s, v, good, (30 + 25 * grade(b)) * (step(b).basket ?? 1), store[good], b)) v.cart = { good, n: v.bought[0][1] };
   } else for (const o of v.list) { let why = sell(s, v, o.good, o.n, store[o.good], b);
     // What they came for is gone: most people look at what else is on the counter.
-    if (why === 'none') { const else_ = sellable.filter((k) => !s.hold[k] && !GOODS[k].meal && store[k]?.n >= 1 && !v.list.some((q) => q.good === k)).sort((a, b) => store[b].n - store[a].n)[0]; if (else_ && !sell(s, v, else_, Math.max(1, Math.round((o.n * GOODS[o.good].price) / GOODS[else_].price)), store[else_], b)) why = null; }
+    if (why === 'none') { const else_ = sellable.filter((k) => sells(s, k, b) && !GOODS[k].meal && store[k]?.n >= 1 && !v.list.some((q) => q.good === k)).sort((a, b) => store[b].n - store[a].n)[0]; if (else_ && !sell(s, v, else_, Math.max(1, Math.round((o.n * GOODS[o.good].price) / GOODS[else_].price)), store[else_], b)) why = null; }
     if (why && !v.why) { v.why = why; v.want = o.good; }
   }
   if (v.pays) { earn(s, at, v.pays, 'Shop'); b.earned = (b.earned ?? 0) + v.pays; s.served += heads(v); } else if (!v.merchant) { s.missed += heads(v); v.sad = true; (books.why ??= {})[v.why] = (books.why[v.why] ?? 0) + heads(v); s.name = Math.max(10, s.name - (v.why === 'dear' ? 0.3 : 0.5) * heads(v)); }
@@ -168,8 +180,8 @@ function natureLovers(s, dt, day, known) {
 function callers(s, b, dt, day) {
   const o = booksOf(s, b), full = sum(b.store), basket = step(b).basket ?? 1;
   // Word gets around: people come for what they have seen on the counter before.
-  for (const [k, pile] of Object.entries(b.store)) if (pile.n >= 1) (o.known ??= {})[k] = true;
-  const known = Object.keys(o.known ?? {}).filter((k) => !s.hold[k] && !GOODS[k].meal);
+  for (const [k, pile] of Object.entries(b.store)) if (b.off?.[k]) { if (pile.n >= 1) takeBack(villageWith(s, b), b, k); } else if (pile.n >= 1) (o.known ??= {})[k] = true;
+  const known = Object.keys(o.known ?? {}).filter((k) => sells(s, k, b) && !GOODS[k].meal);
   if (!known.length) return known;
   o.wait = (o.wait ?? 1) - dt;
   // The first customer of a guided start doesn't take long.

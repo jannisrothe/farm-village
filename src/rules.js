@@ -642,7 +642,7 @@ export function place(s, what, x, y, face = 0) {
   book(s, 'Building', -need.coins); s.wood -= need.wood ?? 0; s.planks -= need.planks ?? 0; s.goods.glass.n -= need.glass ?? 0;
   const i = cell(x, y);
   if (b) {
-    s.buildings.push({ id: s.next++, type: what, x, y, ...(face ? { face } : {}), built: 0, level: 0, order: s.order++, ...(what === 'farm' ? { title: farmName(s) } : {}), ...(what === 'shop' ? { asks: { ...s.asks } } : {}), ...(what === 'shop' || (b.output && what !== 'barn') ? { store: {} } : {}), ...(what === 'tradepost' ? { store: {}, landed: {} } : {}), ...(what === 'dock' ? { store: {}, landed: {}, gate: gangway(s, x, y) } : {}), ...(b.project ? { part: 0, given: {} } : {}), ...(what === 'greatbridge' ? { gate: [x - 1, y + 1] } : {}) });
+    s.buildings.push({ id: s.next++, type: what, x, y, ...(face ? { face } : {}), built: 0, level: 0, order: s.order++, ...(what === 'farm' ? { title: farmName(s) } : {}), ...(what === 'shop' ? { asks: { ...s.asks }, off: { ...shopOf(s).off }, most: { ...shopOf(s).most } } : {}), ...(what === 'shop' || (b.output && what !== 'barn') ? { store: {} } : {}), ...(what === 'tradepost' ? { store: {}, landed: {} } : {}), ...(what === 'dock' ? { store: {}, landed: {}, gate: gangway(s, x, y) } : {}), ...(b.project ? { part: 0, given: {} } : {}), ...(what === 'greatbridge' ? { gate: [x - 1, y + 1] } : {}) });
     // The counter of the shop stands on cobbles.
     if (what === 'shop') for (let dx = 0; dx < b.w; dx++) s.ground[cell(x + dx, y + 2)] = ROAD;
     groundFor(s, what, x, y, face);
