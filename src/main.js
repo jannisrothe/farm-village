@@ -869,7 +869,7 @@ function cropsPage(out) {
   for (const { k, tiles, ripe, waits, cure } of list) {
     const share = sown ? tiles / sown * 100 : 0, row = el('div', '', { className: 'row' }), text = el('div'), bar = el('div', '', { className: 'meter' }), fillUp = el('i');
     fillUp.style.width = `${share}%`; bar.append(fillUp);
-    text.append(el('strong', g.CROPS[k].name), bar, el('p', [`${Math.round(share)}% of what is sown`, ripe ? `${ripe} ripe` : '', waits ? `${waits} waiting to be sown` : '', cure ? `${cure} to help tired soil` : ''].filter(Boolean).join(', ')));
+    text.append(el('strong', g.CROPS[k].name), bar, el('p', [`${Math.round(share)}% of what is sown`, ripe ? `${ripe} ripe` : '', waits ? `${waits} waiting to be sown` : '', cure ? `${cure} only for tired soil, dug in instead of harvested` : ''].filter(Boolean).join(', ')));
     row.append(icon(`icon_${k}`, 40), text, el('span', count(tiles, 'tile'), { className: 'count' })); out.push(row);
   }
 }

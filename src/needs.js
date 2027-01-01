@@ -1,7 +1,7 @@
 // What a village uses up, followed back to the field: families, customers, orders, boats and workshops.
 import { CROPS, GOODS, BUILDINGS, makesOf, mixOf, partsOf } from './data.js';
 import { step } from './upgrades.js';
-import { homes, livedIn, open, plotTiles, takes } from './rules.js';
+import { homes, livedIn, open, plotTiles, takes, yieldOf } from './rules.js';
 import { between, buyers, inns, shopsOf, pricesOf } from './shop.js';
 import { asked } from './valley.js';
 import { listed } from './trade.js';
@@ -23,7 +23,7 @@ export function balance(s) {
   for (const k of Object.keys(s.goods)) add(has, k, s.goods[k].n);
   for (const b of s.buildings) for (const pile of [b.store, b.table, b.landed]) for (const [k, o] of Object.entries(pile ?? {})) add(has, k, o.n);
   for (const p of s.people) for (const o of [p.cart, p.bag]) if (o?.good && o.n) add(has, o.good, o.n);
-  for (const c of s.plots.flatMap((p) => p.cells)) { const k = c.crop ?? c.plan; if (k) add(growing, k, CROPS[k].yields); }
+  for (const c of s.plots.flatMap((p) => p.cells)) { const k = c.crop ?? c.plan; if (k && !c.cure) add(growing, k, yieldOf(s, k)); }
   const shops = s.buildings.filter((b) => b.built >= 1 && workersOf(s, b).length).map((b) => ({ b, mix: mixOf(b) })).filter((o) => o.mix.length);
   const made = new Set(shops.flatMap((o) => o.mix.map(({ m }) => m.to))), grown = new Set(Object.keys(CROPS).filter((k) => open(s, k) && s.plots.some((p) => growsOn(p, k))));
   // Families take whatever there is of the things they like, so each of these gets an equal part.
@@ -69,7 +69,7 @@ export function needed(s, p, not = []) {
   // Tiles next to fresh seeds get the same crop, unless something else is missing much more.
   const fresh = new Set(p.cells.filter((o) => !o.cure && (o.plan || (o.crop && !o.ripe && o.growth < 0.5))).map((o) => o.plan ?? o.crop)), here = used.find((k) => fresh.has(k));
   const crop = here && rank(here) < Math.min(1, rank(used[0]) + 0.5) ? here : used[0], { need, has } = list[crop];
-  return { crop, tiles: Math.max(p.w, Math.ceil((need * (has < need ? 1 : PLENTY) - has) / CROPS[crop].yields)) };
+  return { crop, tiles: Math.max(p.w, Math.ceil((need * (has < need ? 1 : PLENTY) - has) / yieldOf(s, crop))) };
 }
 /** What these plots could grow and the village has too little of, scarcest first. */
 export function shortOf(s, plots) {

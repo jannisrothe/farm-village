@@ -37,6 +37,13 @@ export function stewardWork(s, p) {
   const spots = [office, ...homes(s)].map(doorOf), [x, y] = spots[Math.floor(s.hour / 2) % spots.length];
   if (Math.hypot(p.x - x, p.y - y) > 1) go(s, p, x, y);
 }
+/** Sows the bare tiles of a plot: beans to dig in on tired soil, the usual crop on the rest. most: coins for seeds of the steward's own choice. */
+export function stewardSows(s, p, most, buys = (crop, tiles) => sow(s, crop, tiles, true)) {
+  const tiles = plotTiles(p), bare = p.cells.map((c) => !c.crop && !c.plan), help = p.cells.map((c, i) => (bare[i] ? cure(s, p, c) : undefined));
+  if (help.includes('bean')) { buys('bean', tiles.filter((_, i) => help[i] === 'bean')); if (p.again !== 'bean') p.cells.forEach((c, i) => { if (help[i] === 'bean' && c.plan === 'bean') c.cure = true; }); }
+  const rest = tiles.filter((_, i) => bare[i] && help[i] === undefined), crop = !rest.length ? null : p.again ? nextCrop(s, p) : bestCrop(s, p, most);
+  if (crop) buys(crop, rest);
+}
 /** One look around: at most one thing is built, everything else is put in order. */
 function round(s, r) {
   const left = () => Math.min(r.spend - r.spent, s.coins - PURSE);
@@ -55,8 +62,7 @@ function round(s, r) {
       if (s.hour < p.wait) continue;
       const bare = p.cells.filter((c) => !c.crop && !c.plan).length;
       if (bare < p.cells.length / 2) continue;
-      const help = cure(s, p, p.cells.find(spent)), crop = help !== undefined ? help : p.again ? nextCrop(s, p) : bestCrop(s, p, forSeeds());
-      if (crop && left() >= bare * CROPS[crop].seed) { r.seeds = (r.seeds ?? 0) + pay(() => sow(s, crop, plotTiles(p), true)).coins; }
+      stewardSows(s, p, forSeeds(), (crop, tiles) => { if (left() >= tiles.length * CROPS[crop].seed) r.seeds = (r.seeds ?? 0) + pay(() => sow(s, crop, tiles, true)).coins; });
     }
   }
   if (s.buildings.some((b) => b.built < 1 || b.work)) return;

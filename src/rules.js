@@ -126,6 +126,8 @@ export const SPENT = 20, FIT = 40;
 export const spent = (c) => !c.crop && !c.plan && (!!c.spent || c.soil < SPENT);
 /** Whether you can sow this crop here. Seeds that only the foreman ordered give way to yours, as long as they are not in the ground. */
 export const canSow = (c, crop) => !c.crop && (!c.plan || (!!c.led && c.plan !== crop)) && (!(c.spent || c.soil < SPENT) || CROPS[crop].soil > 0);
+/** What beans give the soil when they are dug in instead of harvested. */
+export const DUG = 40;
 /** How long the foreman leaves a new plot to you, in hours. */
 export const YOURS = 6;
 /** Whether the soil of this tile lets a crop be sown. */
@@ -1046,9 +1048,7 @@ function finish(s, p) {
       blend(p.bag, yieldOf(s, o.crop) * pollen * seasonOf(s).yields * bounty(o.q), Math.min(100, o.q + (knows(s, 'quality') ? 12 : 0) + (s.wonders?.garden ? 8 : 0)));
       if (o.q >= 82) firstTime(s, 'excellent');
       o.soil = Math.max(10, o.soil + CROPS[o.crop].soil);
-      // Beans that only help the soil are not what you want to grow here.
-      if (!o.cure) o.own ??= o.crop;
-      delete o.cure;
+      o.own ??= o.crop;
       Object.assign(o, { crop: null, growth: 0, ripe: 0 });
     }
   }
@@ -1257,13 +1257,15 @@ function fieldsGrow(s, dt) {
     for (const c of p.cells) {
       c.water = Math.max(0, c.water - season.dries * dt * (during(s, 'dry') ? 2 : 1));
       if (!c.crop) { c.soil = Math.min(90, c.soil + 0.2 * dt * (knows(s, 'compost') ? 2 : 1)); if (c.soil >= FIT) delete c.spent; else if (c.soil < SPENT) c.spent = true; continue; }
+      // Beans that only help the soil are dug in as soon as they are grown. Nobody harvests them, so they never fill the barn.
+      if (c.cure && c.growth >= 1) { c.soil = Math.min(90, c.soil + DUG); delete c.cure; Object.assign(c, { crop: null, growth: 0, ripe: 0 }); continue; }
       if (c.ripe > 0) { c.ripe += dt; if (c.ripe > 14) c.q = Math.max(15, c.q - 1.5 * dt); continue; }
       const dry = c.water < DRY / 2;
       if (dry) c.q = Math.max(15, c.q - dt);
       c.growth += ((s.guide && !s.guide.bare ? 4 : 1) * dt * Math.max(season.grow, warm, CROPS[c.crop].hardy ? season.hardy : 0) * (dry ? 0.4 : c.water < DRY ? 0.75 : 1) * soilPace(c.soil)) / CROPS[c.crop].hours;
       // Without any water for a day the plant is lost.
       if (c.water > 0) delete c.parched; else if ((c.parched = (c.parched ?? 0) + dt) >= WITHER) { dead[c.crop] = (dead[c.crop] ?? 0) + 1; if (!c.cure) c.own ??= c.crop; delete c.cure; Object.assign(c, { crop: null, growth: 0 }); delete c.parched; continue; }
-      if (c.growth >= 1) c.ripe = 0.01;
+      if (c.growth >= 1 && !c.cure) c.ripe = 0.01;
     }
     for (const [k, n] of Object.entries(dead)) { s.withered = (s.withered ?? 0) + n; tell(p.x + p.w / 2, p.y, `${n} ${n === 1 ? 'tile' : 'tiles'} of ${CROPS[k].name.toLowerCase()} withered without water`, 'done'); }
   }
