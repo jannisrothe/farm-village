@@ -1,4 +1,5 @@
 // Pointer, keys, panels and time.
+import { allUpgrades, stateOf, GROUPS as UPGRADE_GROUPS } from './overview.js';
 import * as g from './rules.js';
 import * as vil from './village.js';
 import { shortOf, AHEAD } from './needs.js';
@@ -585,7 +586,7 @@ function card() {
       } else if (b.type === 'steward') {
         steward(b, out, note, pair);
       } else if (b.type === 'school') {
-        note(`Teachers bring knowledge. You have ${count(Math.floor(s.points), 'point')}. Choose what to learn in the village book.`);
+        note(`${cap(step(b).does.toLowerCase())}. You have ${count(Math.floor(s.points), 'point')}. Choose what to learn in the village book.`);
         pair(['Open knowledge', () => { picked = null; book = { page: 'village', tab: 'Knowledge' }; }]);
         staff(b);
       } else if (b.type === 'lodge' || g.makesOf(b)) {
@@ -637,8 +638,8 @@ function card() {
         if (all.length) family(b, all); else note(g.wellNear(s, b.x, b.y) ? g.foodFor(s) ? 'Empty. A family is on its way.' : 'Empty. Families come when there is more food in the barn.' : 'Empty. Families want a well nearby.');
       } else if (b.type === 'well') {
         const used = (o) => `${Math.round(o?.homes ?? 0)} by homes, ${Math.round(o?.fields ?? 0)} by fields`;
-        rows.push(['Water now', `${Math.floor(g.waterIn(b))} of ${step(b).hold}`], ['Fills up by', `${Math.round(g.refillOf(s, b))} a day`], ['Used today', used(b.used)], ...(b.usedBefore ? [['Used yesterday', used(b.usedBefore)]] : []), ['Used by', g.farmsAt(s, b).map((o) => g.nameOf(s, o)).join(', ') || 'no farm close by']);
-        meter(g.waterIn(b) / step(b).hold); table();
+        rows.push(['Water now', `${Math.floor(g.waterIn(b))} of ${g.holdOf(s, b)}`], ['Fills up by', `${Math.round(g.refillOf(s, b))} a day`], ['Used today', used(b.used)], ...(b.usedBefore ? [['Used yesterday', used(b.usedBefore)]] : []), ['Used by', g.farmsAt(s, b).map((o) => g.nameOf(s, o)).join(', ') || 'no farm close by']);
+        meter(g.waterIn(b) / g.holdOf(s, b)); table();
         note('Homes nearby need very little, one a day for every person, and the last tenth of the well is kept for them. Farmers fill their cans here and water all plots of their farm, about one water for each tile. A farm counts if its house or one of its plots touches the circle. In summer less runs in and fields need more.');
       } else note(d.nice ? `${d.note}.` : 'Wild ducks live here.');
       table();
@@ -781,9 +782,9 @@ function upgrade(u, size, again) {
   for (let i = 0; i < u.max; i++) steps.append(el('i', '', { className: i < u.level ? 'on' : '' }));
   text.append(title, steps, el('p', `Now: ${u.now.does}`));
   if (u.next) { const p = el('p'); p.append(el('b', `Then: ${u.next.does}`)); text.append(p); }
-  const b = el('button', u.work ? 'Being built' : u.next ? priceOf(u.next) : '', { disabled: !u.ok });
+  const learn = !u.work && u.why?.startsWith('Learn '), b = el('button', u.work ? 'Being built' : u.next ? priceOf(u.next) : '', { disabled: !u.ok && !learn });
   if (u.next && !u.work) b.append(el('small', u.why ?? (u.next.hours ? `${u.next.hours} hours of building` : 'Works at once')));
-  b.onclick = () => { const r = g.buy(s, u.key); if (r.choose) { const at = g.marketSpot(s, 45); if (at) { camera.x = at[0] + 7; camera.y = at[1] + 4; v.keep(); hover = [at[0] + 7, at[1] + 7]; } book = null; choose('farmersmarket', null); return say(at ? `${r.why}. There would be room here, for example.` : `${r.why}. Clear trees or move plots to make room for 14 by 8 tiles.`); } if (r.ok && u.key.startsWith('market:')) { say('Ordered. The shop moves to the square and sells there while the stalls go up.'); holding = false; again(); return save(); } say(!r.ok ? r.why : u.next.hours ? 'Ordered. The builders take care of it.' : `${u.next.name ?? `Better ${u.name.toLowerCase()} seeds`} bought.`); holding = false; again(); save(); };
+  b.onclick = learn ? () => { picked = null; book = { page: 'village', tab: 'Knowledge' }; holding = false; pages(); panels(); } : () => { const r = g.buy(s, u.key); if (r.choose) { const at = g.marketSpot(s, 45); if (at) { camera.x = at[0] + 7; camera.y = at[1] + 4; v.keep(); hover = [at[0] + 7, at[1] + 7]; } book = null; choose('farmersmarket', null); return say(at ? `${r.why}. There would be room here, for example.` : `${r.why}. Clear trees or move plots to make room for 14 by 8 tiles.`); } if (r.ok && u.key.startsWith('market:')) { say('Ordered. The shop moves to the square and sells there while the stalls go up.'); holding = false; again(); return save(); } say(!r.ok ? r.why : u.next.hours ? 'Ordered. The builders take care of it.' : `${u.next.name ?? `Better ${u.name.toLowerCase()} seeds`} bought.`); holding = false; again(); save(); };
   if (!u.next) text.append(el('p', 'Best there is', { className: 'good' }));
   row.append(icon(u.icon, size), text, ...(u.next ? [b] : []));
   return row;
@@ -1041,18 +1042,47 @@ function ordersPage(out, s) {
   }
   if (!s.orders.length) out.push(el('p', 'No orders right now. New ones come in the morning of most days.'));
 }
+/** Everything in this village that can be made better, in one list. */
+function upgradesPage(out) {
+  const { rows, done, all } = allUpgrades(s), many = (k) => rows.filter((o) => stateOf(o.u) === k).length, only = book.only ?? 'all', m = el('div', '', { className: 'meter' }), i = el('i'), pick = el('div', '', { className: 'tabs' });
+  i.style.width = `${(done / Math.max(1, all)) * 100}%`; m.append(i);
+  out.push(el('h3', `${done} of ${all} steps done${s.villages.length > 1 ? ` in ${s.title}` : ''}`), m, el('p', 'Things of the same kind and level share one line, and the button improves one of them. Seeds count for every village.'));
+  for (const [k, name] of [['all', 'All'], ['now', 'Can be bought'], ['learn', 'Needs knowledge'], ['short', 'Something missing'], ['later', 'Opens later'], ['best', 'Highest level']]) {
+    const b = el('button', k === 'all' ? name : `${name} (${many(k)})`, { onclick: () => { book.only = k; holding = false; pages(); } }); b.setAttribute('aria-pressed', only === k); pick.append(b);
+  }
+  out.push(pick);
+  for (const group of UPGRADE_GROUPS) {
+    const list = rows.filter((o) => o.in === group && (only === 'all' || stateOf(o.u) === only));
+    if (!list.length) continue;
+    out.push(el('h3', group));
+    for (const { u, n, at, ready } of list) {
+      const row = upgrade(u, 40, () => pages()), text = row.children[1], title = text.querySelector('strong');
+      title.textContent = `${group === 'Farms' && u.now.name && u.name !== u.now.name ? `${u.name}: ${u.now.name}` : u.name}${n > 1 ? ` × ${n}` : ''}`;
+      // What it does now is on the building's own page. Here one line says what comes next.
+      text.querySelector('p').remove(); const then = text.querySelector('p b'); if (then) then.replaceWith(`Next: ${u.next.does}`);
+      if (at.length && at.length < 3 && at.length < g.farms(s).length) text.append(el('p', at.join(', ')));
+      if (n > 1 && u.in === 'Homes' && u.next) text.append(el('p', `${ready} of ${n} ready`));
+      out.push(row);
+    }
+  }
+  if (only !== 'all' && !many(only)) out.push(el('p', 'Nothing here right now.'));
+}
 /** What the village has learned and could learn. */
 function knowledgePage(out) {
   if (s.stage < 3) return out.push(el('p', 'A market town can build a school. What you learn there changes the whole village.'));
-  out.push(el('p', `${count(Math.floor(s.points), 'point')} to spend. Teachers bring about one a day, and things done for the first time bring two. Of the two that follow each first step, you can learn only one.`));
-  for (const branch of new Set(Object.values(g.KNOWLEDGE).map((k) => k.branch))) {
-    out.push(el('h3', branch));
-    for (const [id, k] of Object.entries(g.KNOWLEDGE)) if (k.branch === branch) {
-      const can = g.canLearn(s, id), row = el('div', '', { className: `row${k.after ? ' then' : ''}` }), text = el('div'); text.append(el('strong', k.name), el('p', k.does));
-      const b = el('button', g.knows(s, id) ? 'Known' : `Learn, ${k.cost}`, { disabled: !can.ok, onclick: () => { g.learn(s, id); holding = false; pages(); save(); } });
-      if (!can.ok && !g.knows(s, id)) b.append(el('small', can.why));
-      row.append(icon(k.icon, 40), text, b); out.push(row);
-    }
+  const all = Object.entries(g.KNOWLEDGE), known = all.filter(([id]) => g.knows(s, id)).length, m = el('div', '', { className: 'meter' }), bar = el('i'); bar.style.width = `${(known / all.length) * 100}%`; m.append(bar);
+  out.push(el('h3', `${count(Math.floor(s.points), 'point')} to spend, ${known} of ${all.length} known`), m, el('p', 'Teachers in the school bring points every day, and things done for the first time bring two. A larger school brings more. Some knowledge works at once, some opens the large upgrades of your buildings.'));
+  const line = (k, name, text, label, can, then, act) => {
+    const row = el('div', '', { className: `row know${then ? ' then' : ''}` }), t = el('div'), b = el('button', label, { disabled: !can.ok, onclick: () => { act(); holding = false; pages(); save(); } });
+    t.append(el('strong', name), el('p', text)); if (!can.ok && can.why !== label) b.append(el('small', can.why));
+    row.append(icon(k.icon, 40), t, b); out.push(row); return t;
+  };
+  const one = ([id, k]) => line(k, k.name, k.does, g.knows(s, id) ? 'Known' : `Learn, ${g.pointsFor(s, id)}`, g.canLearn(s, id), k.after, () => g.learn(s, id));
+  for (const [branch, o] of Object.entries(g.STUDIES)) {
+    const mine = all.filter(([, k]) => k.branch === branch), n = s.studies?.[branch] ?? 0;
+    out.push(el('h3', branch)); mine.filter(([, k]) => !k.opens).forEach(one);
+    out.push(el('h4', `${branch}: opens upgrades`)); mine.filter(([, k]) => k.opens).forEach(one);
+    line(o, o.name, `2% ${o.does} each time. ${n} of ${g.MOST_STUDIES} done${n ? `, ${n * 2}% so far` : ''}.`, n >= g.MOST_STUDIES ? 'Finished' : `Study, ${g.studyCost(s, branch)}`, g.canStudy(s, branch), false, () => g.study(s, branch));
   }
 }
 /** The village at a glance: homes, work, goods and money. */
@@ -1061,11 +1091,12 @@ function village(out) {
   out.push(el('p', next ? `${count(next.n, 'home')} with people in them. With ${next.homes}${next.cottages ? `, ${next.cottages} of them cottages (now ${next.better}),` : next.towns ? `, ${next.towns} of them townhouses (now ${next.grand}),` : next.manors ? ` and ${next.manors} content manors (now ${next.fine})` : ''} it becomes a ${next.name.toLowerCase()}.` : `${count(lived, 'home')} with people in them, ${count(g.contentHomes(s, 3) + g.contentHomes(s, 4), 'content townhouse or manor', 'content townhouses and manors')}.`));
   book.tab ??= 'Families';
   const tabs = el('div', '', { className: 'tabs' });
-  for (const name of ['Families', 'Work', 'Orders', 'Knowledge', 'Character', 'Goods', 'Coins']) { const b = el('button', name, { onclick: () => { book.tab = name; holding = false; pages(); } }); b.setAttribute('aria-pressed', name === book.tab); tabs.append(b); }
+  for (const name of ['Families', 'Work', 'Upgrades', 'Orders', 'Knowledge', 'Character', 'Goods', 'Coins']) { const b = el('button', name, { onclick: () => { book.tab = name; holding = false; pages(); } }); b.setAttribute('aria-pressed', name === book.tab); tabs.append(b); }
   out.push(tabs);
   const row = (art, title, text, end) => { const r = el('div', '', { className: 'row' }), t = el('div'); t.append(el('strong', title), el('p', text)); r.append(icon(art, 40), t, end instanceof Node ? end : el('span', end, { className: 'count' })); out.push(r); return r; };
   const show = (b) => el('button', 'Show', { onclick: () => { look(b); } });
   if (book.tab === 'Orders') return ordersPage(out, g.capital(s));
+  if (book.tab === 'Upgrades') return upgradesPage(out);
   if (book.tab === 'Knowledge') return knowledgePage(out);
   if (book.tab === 'Character') return characterPage(out);
   if (book.tab === 'Families') {

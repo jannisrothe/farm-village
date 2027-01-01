@@ -1,9 +1,10 @@
 // Fresh food perishes. Every pile remembers when its parts were harvested or cooked: lots of [hour, how much], oldest first.
 // Whatever leaves a pile is taken from the oldest lot. A lot that is too old goes bad and is thrown away. Jars, flour and cloth keep for good.
 import { GOODS } from './data.js';
+import { knows } from './town.js';
 
 const DAY = 24, NEAR = 3; // lots from about the same hours count as one
-export const keeps = (good) => (GOODS[good]?.keeps ?? Infinity) * DAY;
+const keeps = (s, good) => (GOODS[good]?.keeps ?? Infinity) * DAY * (knows(s, 'cellars') ? 1.5 : 1);
 const total = (lots) => lots.reduce((n, l) => n + l[1], 0);
 
 function add(lots, at, n) {
@@ -34,13 +35,13 @@ export function ageOf(s, good, pile, n) {
   return n - left > 1e-6 ? hours / (n - left) : s.hour;
 }
 /** How much of a pile goes bad within these hours. */
-export const badIn = (s, good, pile, hours = DAY) => (GOODS[good].keeps && pile?.n > 0 ? total(lotsOf(s, pile).filter(([at]) => at + keeps(good) <= s.hour + hours)) : 0);
+export const badIn = (s, good, pile, hours = DAY) => (GOODS[good].keeps && pile?.n > 0 ? total(lotsOf(s, pile).filter(([at]) => at + keeps(s, good) <= s.hour + hours)) : 0);
 /** Throws away what is too old, everywhere in a village. */
 export function perish(s) {
   for (const piles of [s.goods, ...s.buildings.flatMap((b) => [b.store, b.landed, b.table])]) for (const [good, pile] of Object.entries(piles ?? {})) {
     const bad = badIn(s, good, pile, 0);
     if (bad <= 0) continue;
-    pile.lots = pile.lots.filter(([at]) => at + keeps(good) > s.hour); pile.n = total(pile.lots);
+    pile.lots = pile.lots.filter(([at]) => at + keeps(s, good) > s.hour); pile.n = total(pile.lots);
     (s.spoiled ??= {})[good] = (s.spoiled[good] ?? 0) + bad;
   }
 }

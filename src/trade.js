@@ -5,7 +5,7 @@ import { lay } from './fresh.js';
 import { step } from './upgrades.js';
 import { DAY, book, tell, doorOf, reach, send, ready, sum, worth, barnFor } from './rules.js';
 import { spare, coming, start } from './village.js';
-import { firstTime } from './town.js';
+import { firstTime, knows } from './town.js';
 
 // days: one way. sells: what one costs there with an average stock. wants: what they buy from us.
 export const NEIGHBOURS = {
@@ -21,9 +21,11 @@ export const daysOf = (stops) => stops.reduce((n, id, i) => n + (i ? BETWEEN[[st
 const STOCK = 40, APPETITE = 30;
 /** How many times as much they have and buy. */
 const size = (s) => step(postOf(s) ?? { type: 'tradepost' }).size;
+/** Trade routes make them buy more. */
+const buying = (s) => size(s) * (knows(s, 'routes') ? 1.25 : 1);
 /** How many there are right now, and how many they still buy. */
 export const stockAt = (s, id, k) => Math.floor(marketOf(s, id).stock[k] * size(s) + 1e-6);
-export const needAt = (s, id, k) => Math.floor(marketOf(s, id).needs[k] * size(s) + 1e-6);
+export const needAt = (s, id, k) => Math.floor(marketOf(s, id).needs[k] * buying(s) + 1e-6);
 // Coins the trader never takes along.
 const PURSE = 30;
 const goodsOf = (id) => Object.keys(NEIGHBOURS[id].sells);
@@ -151,11 +153,11 @@ export function away(s, p) {
 }
 /** Buying and selling in the other village. */
 function deal(s, h) {
-  const m = marketOf(s, h.to), b = s.buildings.find((o) => o.id === h.post), report = (h.report ??= { stops: [], sold: [], got: [], missed: [] }), part = 1 / size(s), before = report.sold.length + report.got.length;
+  const m = marketOf(s, h.to), b = s.buildings.find((o) => o.id === h.post), report = (h.report ??= { stops: [], sold: [], got: [], missed: [] }), part = 1 / size(s), less = 1 / buying(s), before = report.sold.length + report.got.length;
   report.stops.push(h.to);
   for (const o of h.load) {
     let n = 0, coins = 0;
-    while (n < o.n && m.needs[o.good] >= part - 1e-9) { coins += paidAt(s, h.to, o.good, o.q); m.needs[o.good] = Math.max(0, m.needs[o.good] - part); n++; }
+    while (n < o.n && m.needs[o.good] >= less - 1e-9) { coins += paidAt(s, h.to, o.good, o.q); m.needs[o.good] = Math.max(0, m.needs[o.good] - less); n++; }
     if (n) report.sold.push([o.good, n, Math.round(coins)]);
     o.n -= n; h.purse += coins;
   }

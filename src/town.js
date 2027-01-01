@@ -1,6 +1,6 @@
 // The market town: knowledge, orders from other towns, events and festivals.
 import { chance } from './map.js';
-import { GOODS, CROPS, SEASON_DAYS } from './data.js';
+import { GOODS, CROPS, SEASON_DAYS, STAGES } from './data.js';
 import { DAY, book, tell, news, homes, open, seasonOf, contentHomes, capital, all } from './rules.js';
 import { sellable, reserveOf } from './village.js';
 import { visit } from './shop.js';
@@ -11,31 +11,75 @@ export const during = (s, what) => s.hour < (s.until?.[what] ?? 0);
 const lasts = (s, what, days) => { (s.until ??= {})[what] = s.hour + days * DAY; };
 
 // ---------- knowledge ----------
-// after: needs this first. or: only one of the two can be learned.
+// after: needs this first. or: one of the two at first, the other one from the valley stage on, for twice the points.
+// stage: when it can be learned, a market town (3) unless said otherwise. opens: a large step of buildings, tools or seeds, see know in upgrades.js.
 export const KNOWLEDGE = {
   compost: { branch: 'Fields', name: 'Compost', icon: 'eq_plot', cost: 2, does: 'Bare soil recovers twice as fast' },
   harvest: { branch: 'Fields', name: 'Close rows', icon: 'icon_wheat', cost: 4, does: 'Every harvest gives a fifth more', after: 'compost', or: 'quality' },
   quality: { branch: 'Fields', name: 'Careful picking', icon: 'icon_radish', cost: 4, does: 'Every harvest is of better quality', after: 'compost', or: 'harvest' },
+  rotation: { branch: 'Fields', name: 'Crop rotation', icon: 'icon_bean', cost: 8, does: 'Harvests tire the soil a third less', after: 'compost' },
+  mulch: { branch: 'Fields', name: 'Mulch', icon: 'icon_can', cost: 10, does: 'Fields dry a quarter more slowly', after: 'rotation', stage: 4 },
+  gear1: { branch: 'Fields', name: 'Fine farm tools', icon: 'eq_drill', cost: 6, does: 'Tools that work four times as fast as by hand, and larger baskets', opens: true },
+  gear2: { branch: 'Fields', name: 'Wide farm tools', icon: 'eq_scythe', cost: 14, does: 'Tools that work six times as fast as by hand', after: 'gear1', stage: 4, opens: true },
+  gear3: { branch: 'Fields', name: 'Master\'s farm tools', icon: 'eq_barrel', cost: 25, does: 'Tools that work nine times as fast as by hand', after: 'gear2', stage: 5, opens: true },
+  seeds1: { branch: 'Fields', name: 'Chosen seeds', icon: 'icon_potato', cost: 14, does: 'Seeds that bring three quarters more', stage: 4, opens: true },
+  seeds2: { branch: 'Fields', name: 'Seed garden', icon: 'icon_pumpkin', cost: 25, does: 'Seeds that bring twice as much', after: 'seeds1', stage: 5, opens: true },
   tools: { branch: 'Crafts', name: 'Sharp tools', icon: 'icon_work', cost: 2, does: 'Workshops are a fifth faster' },
   thrift: { branch: 'Crafts', name: 'Nothing wasted', icon: 'icon_flour', cost: 4, does: 'Workshops make a quarter more from the same goods', after: 'tools', or: 'wheels' },
   wheels: { branch: 'Crafts', name: 'Better wheels', icon: 'eq_cart', cost: 4, does: 'Every cart carries half as much again', after: 'tools', or: 'thrift' },
+  cellars: { branch: 'Crafts', name: 'Cool cellars', icon: 'icon_pickles', cost: 8, does: 'Fresh food keeps half as long again', after: 'tools' },
+  shelves: { branch: 'Crafts', name: 'Good shelves', icon: 'barn', cost: 10, does: 'Barns hold a quarter more', after: 'cellars', stage: 4 },
+  craft1: { branch: 'Crafts', name: 'Skilled workshops', icon: 'sawmill', cost: 6, does: 'Workshops three times as fast as at first', opens: true },
+  craft2: { branch: 'Crafts', name: 'Fine workshops', icon: 'bakery', cost: 14, does: 'Workshops five times as fast as at first', after: 'craft1', stage: 4, opens: true },
+  craft3: { branch: 'Crafts', name: 'Master workshops', icon: 'mill', cost: 25, does: 'Workshops eight times as fast as at first', after: 'craft2', stage: 5, opens: true },
   stoves: { branch: 'Village', name: 'Tiled stoves', icon: 'icon_fire', cost: 2, does: 'Homes need half the firewood' },
   gardens: { branch: 'Village', name: 'Front gardens', icon: 'icon_flower', cost: 4, does: 'Every home has prettier surroundings', after: 'stoves', or: 'neighbours' },
   neighbours: { branch: 'Village', name: 'Good neighbours', icon: 'icon_happy', cost: 4, does: 'Homes can be improved after 2 good days', after: 'stoves', or: 'gardens' },
+  plans: { branch: 'Village', name: 'Building plans', icon: 'yard', cost: 8, does: 'Builders work a third faster', after: 'stoves' },
+  springs: { branch: 'Village', name: 'Deep springs', icon: 'well', cost: 10, does: 'Wells hold a quarter more water', after: 'plans', stage: 4 },
+  barns1: { branch: 'Village', name: 'Large barns', icon: 'barn', cost: 14, does: 'Barns for 5,000 goods', stage: 4, opens: true },
+  barns2: { branch: 'Village', name: 'The largest barns', icon: 'barn', cost: 25, does: 'Barns for 12,000 goods', after: 'barns1', stage: 5, opens: true },
   scales: { branch: 'Trade', name: 'Honest scales', icon: 'icon_tag', cost: 2, does: 'Customers accept prices a tenth higher' },
   fame: { branch: 'Trade', name: 'Word of mouth', icon: 'icon_letter', cost: 4, does: 'A quarter more customers', after: 'scales', or: 'contacts' },
   contacts: { branch: 'Trade', name: 'Friends in town', icon: 'icon_letter', cost: 4, does: 'Orders pay a fifth more', after: 'scales', or: 'fame' },
+  ledgers: { branch: 'Trade', name: 'Bookkeeping', icon: 'icon_letter', cost: 8, does: 'Prices recover a quarter faster after many sales', after: 'scales' },
+  routes: { branch: 'Trade', name: 'Trade routes', icon: 'tradepost', cost: 10, does: 'Neighbours buy a quarter more', after: 'ledgers', stage: 4 },
+  shops1: { branch: 'Trade', name: 'Large farm shops', icon: 'shop', cost: 14, does: 'Farm shops for 600 and for 1,000 goods', stage: 4, opens: true },
+  shops2: { branch: 'Trade', name: 'Market rights', icon: 'market', cost: 25, does: 'The farmers market', after: 'shops1', stage: 5, opens: true },
 };
 export const knows = (s, id) => !!s.learned?.[id];
+/** One study per branch, once everything else in it is known. Each goes on for a while and costs a little more every time. */
+export const STUDIES = {
+  Fields: { name: 'Study the fields', icon: 'icon_wheat', does: 'more from every harvest' },
+  Crafts: { name: 'Study the crafts', icon: 'icon_work', does: 'faster workshops' },
+  Village: { name: 'Study storing', icon: 'barn', does: 'more room in every barn' },
+  Trade: { name: 'Study trade', icon: 'icon_coin', does: 'more customers' },
+};
+export const MOST_STUDIES = 10;
+const STUDY = 0.02;
+/** How many times as much a branch brings, thanks to its studies. */
+export const studied = (s, branch) => 1 + STUDY * (s.studies?.[branch] ?? 0);
+export const studyCost = (s, branch) => 20 + 5 * (s.studies?.[branch] ?? 0);
+export function canStudy(s, branch) {
+  const left = Object.keys(KNOWLEDGE).filter((id) => KNOWLEDGE[id].branch === branch && !knows(s, id)).length;
+  if ((s.studies?.[branch] ?? 0) >= MOST_STUDIES) return no('Finished');
+  if (left) return no(`${left} ${left === 1 ? 'thing' : 'things'} to learn first`);
+  if (s.points < studyCost(s, branch)) return no(`Needs ${studyCost(s, branch)} points`);
+  return { ok: true };
+}
+export function study(s, branch) { const can = canStudy(s, branch); if (can.ok) { s.points -= studyCost(s, branch); (s.studies ??= {})[branch] = (s.studies[branch] ?? 0) + 1; } return can; }
+/** Points for one thing. The second of two costs twice as much. */
+export const pointsFor = (s, id) => KNOWLEDGE[id].cost * (knows(s, KNOWLEDGE[id].or) ? 2 : 1);
 export function canLearn(s, id) {
   const k = KNOWLEDGE[id];
   if (knows(s, id)) return no('Known');
-  if (knows(s, k.or)) return no(`You chose ${KNOWLEDGE[k.or].name.toLowerCase()}`);
+  if (knows(s, k.or) && s.stage < 4) return no(`You chose ${KNOWLEDGE[k.or].name.toLowerCase()}. Opens as a ${STAGES[4].name.toLowerCase()}`);
+  if (s.stage < (k.stage ?? 3)) return no(`Opens as a ${STAGES[k.stage ?? 3].name.toLowerCase()}`);
   if (k.after && !knows(s, k.after)) return no(`Needs ${KNOWLEDGE[k.after].name.toLowerCase()} first`);
-  if (s.points < k.cost) return no(`Needs ${k.cost} points`);
+  if (s.points < pointsFor(s, id)) return no(`Needs ${pointsFor(s, id)} points`);
   return { ok: true };
 }
-export function learn(s, id) { const can = canLearn(s, id); if (can.ok) { s.points -= KNOWLEDGE[id].cost; (s.learned ??= {})[id] = true; } return can; }
+export function learn(s, id) { const can = canLearn(s, id); if (can.ok) { s.points -= pointsFor(s, id); (s.learned ??= {})[id] = true; } return can; }
 /** Things done for the first time bring knowledge too. */
 export const FIRSTS = { excellent: 'your first excellent harvest', hundred: '100 customers', order: 'your first order', town: 'your first content townhouse', boat: 'your first boat with goods', manor: 'your first content manor', trade: 'your first trade with another village' };
 export function firstTime(s, id) {

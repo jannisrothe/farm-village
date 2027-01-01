@@ -2,7 +2,7 @@
 import { W, H, cell, TREES, placeAt } from './map.js';
 import { cartOf, step } from './upgrades.js';
 import { CROPS, STAGES, GOODS, OUTSIDE, BUILDINGS, NEEDS, EXTRAS, PRETTY, LODGE_REACH, ABROAD, PINCH, FINER, makesOf, mixOf, outputsOf, partsOf, addsOf, riseOf } from './data.js';
-import { knows } from './town.js';
+import { knows, studied } from './town.js';
 import { is, shipments } from './valley.js';
 import { needed } from './needs.js';
 import { planned } from './plan.js';
@@ -333,7 +333,7 @@ function makeOne(s, p, b, n) {
   const [x, y] = doorOf(b);
   if (!reach(s, p, x, y)) { p.idle = 'way'; return; }
   p.task = { type: 'make', x, y, at: b.id, n, key: `make${p.name}${p.home}` };
-  p.left = recipeOf(b, n).hours * (step(b).speed ?? 1) * (knows(s, 'tools') ? 0.8 : 1) * (is(s, 'craft') ? 0.8 : 1) * (BUILDINGS[byId(s, p.home).type].tier === 4 ? 0.67 : 1) * slow(byId(s, p.home));
+  p.left = ((recipeOf(b, n).hours * (step(b).speed ?? 1)) / studied(s, 'Crafts')) * (knows(s, 'tools') ? 0.8 : 1) * (is(s, 'craft') ? 0.8 : 1) * (BUILDINGS[byId(s, p.home).type].tier === 4 ? 0.67 : 1) * slow(byId(s, p.home));
 }
 
 // ---------- trips with a cart: base, to, and back to base ----------

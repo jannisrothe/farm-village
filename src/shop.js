@@ -6,7 +6,7 @@ import { GOODS, BUILDINGS, STALLS } from './data.js';
 import { DAY, seasonOf, worth, sum, stored, room, doorOf, go, reach, walk, earn, contentHomes, capital, all } from './rules.js';
 import { sellable, workersOf, MEALS } from './village.js';
 import { tended, gateOf } from './valley.js';
-import { knows, during } from './town.js';
+import { knows, during, studied } from './town.js';
 import { wonders } from './projects.js';
 
 // Stands in until the shop is built.
@@ -65,7 +65,7 @@ export const stale = (s, b = shopOf(s)) => sellable.filter((k) => booksOf(s, b).
 /** Hours between two customers at the farm shop. The last levels of the shop bring more to the counter only. */
 export const between = (s, b = shopOf(s)) => pace(s, b) / (step(b).draw ?? 1);
 /** Hours between two people on the way here. A good name, a bigger shop and a lively valley bring more. */
-const pace = (s, b = shopOf(s)) => (1.55 - s.name / 140) / ((1 + 0.45 * grade(b) + 0.004 * wild(s).score + 0.12 * s.stage + 0.12 * wonders(s) + (s.wonders?.greatbridge ? 0.12 : 0) + 0.03 * all(s, (v) => contentHomes(v, 2)) + 0.05 * all(s, (v) => contentHomes(v, 3)) + 0.08 * all(s, (v) => contentHomes(v, 4))) * seasonOf(s).come * (knows(s, 'fame') ? 1.25 : 1) * (during(s, 'crowd') ? 2 : 1) * (s.villages.some((v) => tended(v, 'bath').length) ? 1.25 : 1));
+const pace = (s, b = shopOf(s)) => (1.55 - s.name / 140) / ((1 + 0.45 * grade(b) + 0.004 * wild(s).score + 0.12 * s.stage + 0.12 * wonders(s) + (s.wonders?.greatbridge ? 0.12 : 0) + 0.03 * all(s, (v) => contentHomes(v, 2)) + 0.05 * all(s, (v) => contentHomes(v, 3)) + 0.08 * all(s, (v) => contentHomes(v, 4))) * seasonOf(s).come * (knows(s, 'fame') ? 1.25 : 1) * studied(s, 'Trade') * (during(s, 'crowd') ? 2 : 1) * (s.villages.some((v) => tended(v, 'bath').length) ? 1.25 : 1));
 
 /** Hours between two people on the road to one shop, and to one inn. When more want to come, one shops for several households and takes more home. */
 const ROAD = 0.35, TABLES = 0.7;

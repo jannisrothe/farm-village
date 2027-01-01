@@ -170,3 +170,5 @@ dialog > .x { float: right; margin-left: 12px; }
 .trip p { margin-top: 6px; } #book .trip .tabs { margin: 8px 0 0; } #book .trip ~ .hire { margin: 4px 3px 12px; }
 #book label + .tabs { margin-top: 10px; }
 .trip .stops { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+#book h4 { font: 700 13.5px Sora, sans-serif; margin: 14px 0 4px; color: var(--muted); }
+@media (max-width: 700px) { #book .know button { max-width: 128px; } }

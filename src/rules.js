@@ -7,7 +7,7 @@ import { guests, sellerWork, shopOf, sellers, isShop, allShops, customersAt, mos
 import { LANDS, is, sailing, ownBoats, gateOf, seen, tended, comeBack, freeSpot } from './valley.js';
 import { stewardWork } from './steward.js';
 import { ANIMALS, wild, closeTo, LIVELY, POLLEN } from './nature.js';
-import { knows, during, firstTime, dayInTown } from './town.js';
+import { knows, during, firstTime, dayInTown, studied, KNOWLEDGE } from './town.js';
 import { supplied, advance, bridgeFits, PROJECTS } from './projects.js';
 import { SEASON_DAYS, SEASONS, STAGES, CROPS, GOODS, OUTSIDE, BUILDINGS, DECOR, PATHS, WELL_NEAR, FAMILIES, IMPORTS, HOME_MORE, ROOMS, RIVER_NEAR, CHARACTERS, makesOf, outputOf, riseOf, ABROAD, FRUIT, HALL, STALLS } from './data.js';
 import { hauling, away, unpack, trading, marketDay, addTrip } from './trade.js';
@@ -50,7 +50,7 @@ export const emptyGoods = () => Object.fromEntries(STORED.map((k) => [k, { n: 0,
 /** guided: the first steps are led, and building and the first harvest go faster until they are done. */
 export function newGame(guided = false) {
   const { ground, plants, buildings } = newMap(), s = wake(single({
-    version: 24, hour: 0, coins: 370, wood: 72, planks: 0, clay: 0, bricks: 0, next: 7, order: 1, stage: 0, goal: 0,
+    version: 25, hour: 0, coins: 370, wood: 72, planks: 0, clay: 0, bricks: 0, next: 7, order: 1, stage: 0, goal: 0,
     ground, plants, buildings, plots: [], chop: {}, young: {}, stay: {}, seeds: Object.fromEntries(Object.keys(CROPS).map((k) => [k, 0])),
     goods: emptyGoods(), made: {}, prices: {}, hold: {}, points: 0, learned: {}, orders: [], trust: 30,
     people: [],
@@ -78,7 +78,8 @@ export const stored = (s) => sum(s.goods);
 /** What lies on the counters of all shops. */
 export const shown = (s) => allShops(s).reduce((n, b) => n + sum(b.store), 0);
 export const ready = (s, type) => s.buildings.filter((b) => b.type === type && b.built >= 1);
-export const room = (s) => ready(s, 'barn').reduce((n, b) => n + step(b).room, 0);
+export const roomIn = (s, b) => Math.round(step(b).room * (knows(s, 'shelves') ? 1.25 : 1) * studied(s, 'Village'));
+export const room = (s) => ready(s, 'barn').reduce((n, b) => n + roomIn(s, b), 0);
 /** Homes with room for a family. */
 export const homes = (s) => s.buildings.filter((b) => BUILDINGS[b.type].home && b.built >= 1);
 /** Homes with people in them. */
@@ -118,7 +119,7 @@ export const busy = (s) => builders(s).filter((p) => p.task && ['build', 'chop']
 /** Crops of another land open once someone has explored it. */
 export const open = (s, id) => (!CROPS[id]?.land || CROPS[id].land === 'home' || !!s.seen[CROPS[id].land] || s.villages.some((v) => v.place === CROPS[id].land)) && (CROPS[id]?.stage ?? BUILDINGS[id]?.stage ?? PATHS[id]?.stage ?? DECOR[id]?.stage ?? 0) <= s.stage;
 export const flat = (kind) => !kind || FLAT.includes(kind);
-export const yieldOf = (s, crop) => CROPS[crop].yields * SEEDS[s.seeds[crop]].more * (knows(s, 'harvest') ? 1.2 : 1) * ((crop === 'grape' && is(s, 'wine')) || (crop === 'mushroom' && is(s, 'forest')) ? 1.25 : 1);
+export const yieldOf = (s, crop) => CROPS[crop].yields * SEEDS[s.seeds[crop]].more * (knows(s, 'harvest') ? 1.2 : 1) * studied(s, 'Fields') * ((crop === 'grape' && is(s, 'wine')) || (crop === 'mushroom' && is(s, 'forest')) ? 1.25 : 1);
 /** How much of a harvest a plant of this quality gives. Poor soil and thirst lower the quality, so they cost harvest as well. */
 export const bounty = (q) => (q >= 70 ? 1 + (Math.min(100, q) - 70) / 200 : Math.max(0.35, 1 - (70 - q) / 80));
 /** Plants on tired soil grow more slowly. */
@@ -137,9 +138,10 @@ export const bears = (c, crop) => !spent(c) || CROPS[crop].soil > 0;
 export const soilPace = (soil) => (soil < POOR ? 0.6 : soil < TIRED ? 0.85 : 1);
 // ---------- water ----------
 /** How much water a well has now. */
-export const waterIn = (b) => Math.min(step(b).hold, b.water ?? step(b).hold);
+export const waterIn = (b) => b.water ?? step(b).hold;
+export const holdOf = (s, b) => step(b).hold * (knows(s, 'springs') ? 1.25 : 1);
 /** What runs into a well in a day: less in summer, half as much during a dry wind. */
-export const refillOf = (s, b) => step(b).hold * (seasonOf(s).id === 'summer' ? 0.8 : 1) * (during(s, 'dry') ? 0.5 : 1);
+export const refillOf = (s, b) => holdOf(s, b) * (seasonOf(s).id === 'summer' ? 0.8 : 1) * (during(s, 'dry') ? 0.5 : 1);
 /** How far it is from a well to a farm: to the farmhouse or to the closest of its plots. */
 const wellToFarm = (s, b, farm) => { const { w, h } = sizeOf(b), x = b.x + w / 2, y = b.y + h / 2, off = (o) => Math.hypot(Math.max(o.x - x, 0, x - o.x - o.w), Math.max(o.y - y, 0, y - o.y - o.h)); return Math.min(off({ x: farm.x, y: farm.y, ...sizeOf(farm) }), ...s.plots.filter((p) => p.farm === farm.id).map(off)); };
 /** The wells the farmers of a farm use, for all of its plots. */
@@ -158,7 +160,7 @@ const DRINK = 1;
 /** Every hour water runs into the wells, and homes take theirs first. */
 function wellsFill(s) {
   const wells = ready(s, 'well');
-  for (const b of wells) b.water = Math.min(step(b).hold, waterIn(b) + refillOf(s, b) / 24);
+  for (const b of wells) b.water = Math.min(holdOf(s, b), waterIn(b) + refillOf(s, b) / 24);
   for (const h of homes(s)) if (h.family) {
     const n = (familyOf(s, h).length * DRINK) / 24, from = wells.filter((b) => Math.hypot(b.x - h.x, b.y - h.y) <= WELL_NEAR && waterIn(b) >= n).sort((a, b) => waterIn(b) - waterIn(a))[0];
     if (from) draw(from, n, 'homes');
@@ -718,6 +720,7 @@ export function canMarket(s) {
   const need = BUILDINGS.farmersmarket, there = s.villages.find((v) => v.buildings.some((b) => b.type === 'farmersmarket'));
   if (there) return no(`The farmers market is in ${there.title}`);
   if (s.stage < need.stage) return no(`Opens as a ${STAGES[need.stage].name.toLowerCase()}`);
+  if (!knows(s, 'shops2')) return no(`Learn “${KNOWLEDGE.shops2.name}” first`);
   if (!marketFrom(s)) return no('Needs a farm shop of the highest level');
   if (s.coins < need.coins) return no('Not enough coins');
   for (const k of ['planks', 'bricks']) if (s[k] < need[k]) return no(`Needs ${need[k]} ${k}`);
@@ -754,7 +757,7 @@ export const FIXED = ['yard', 'shop', 'dock'];
 export function demolish(s, b) {
   if (b.type === 'farmersmarket') return no('The farmers market stays');
   if ((FIXED.includes(b.type) && !(b.type === 'yard' && (b.built < 1 || ready(s, 'yard').length > 1)) && !(b.type === 'shop' && (b.built < 1 || b !== shopOf(s)))) || (PROJECTS[b.type] && b.built >= 1)) return no(`${BUILDINGS[b.type].name} stays`);
-  if (b.type === 'barn' && b.built >= 1 && stored(s) > room(s) - step(b).room) return no('The barn is needed for your goods');
+  if (b.type === 'barn' && b.built >= 1 && stored(s) > room(s) - roomIn(s, b)) return no('The barn is needed for your goods');
   if (b.type === 'barn' && b.built >= 1 && ready(s, 'barn').length < 2) return no('This is your only barn');
   if (b.type === 'steward' && familyOf(s, b).length) return no('The steward lives here');
   if (familyOf(s, b).length) return no(`The ${b.family} family lives here`);
@@ -798,7 +801,7 @@ export function upgrades(s) {
   const list = [];
   const add = (group, key, name, icon, steps, level, more = {}) => {
     const next = steps[level + 1] ?? null;
-    const why = !next ? null : more.work ? 'Being built' : (next.stage ?? 0) > s.stage ? `Opens as a ${STAGES[next.stage].name.toLowerCase()}` : s.coins < next.coins ? 'Not enough coins' : s.wood < (next.wood ?? 0) ? `Needs ${next.wood} wood` : s.planks < (next.planks ?? 0) ? `Needs ${next.planks} planks` : s.bricks < (next.bricks ?? 0) ? `Needs ${next.bricks} bricks from a brickworks` : null;
+    const why = !next ? null : more.work ? 'Being built' : (next.stage ?? 0) > s.stage ? `Opens as a ${STAGES[next.stage].name.toLowerCase()}` : next.know && !knows(s, next.know) ? `Learn “${KNOWLEDGE[next.know].name}” first` : s.coins < next.coins ? 'Not enough coins' : s.wood < (next.wood ?? 0) ? `Needs ${next.wood} wood` : s.planks < (next.planks ?? 0) ? `Needs ${next.planks} planks` : s.bricks < (next.bricks ?? 0) ? `Needs ${next.bricks} bricks from a brickworks` : null;
     list.push({ group, key, name, icon, level, now: steps[level], next, max: steps.length - 1, ok: !!next && !why, why, ...more });
   };
   for (const [crop, c] of Object.entries(CROPS)) if (open(s, crop)) add('Seeds', `seed:${crop}`, c.name, `icon_${crop}`, SEEDS, s.seeds[crop]);
@@ -826,6 +829,7 @@ export function upgrades(s) {
   return list;
 }
 export function buy(s, key) {
+  if (key.startsWith('home:')) return moveUp(s, s.buildings.find((o) => o.id === +key.split(':')[1]));
   const u = upgrades(s).find((o) => o.key === key);
   if (!u?.next) return no('It can\'t get any better');
   if (u.why) return no(u.why);
@@ -1050,7 +1054,7 @@ function finish(s, p) {
     for (const o of along(hands, (o) => o.ripe > 0 && o.crop === c.crop, tool(farm, 'sickle')).reverse()) {
       blend(p.bag, yieldOf(s, o.crop) * pollen * seasonOf(s).yields * bounty(o.q), Math.min(100, o.q + (knows(s, 'quality') ? 12 : 0) + (s.wonders?.garden ? 8 : 0)));
       if (o.q >= 82) firstTime(s, 'excellent');
-      o.soil = Math.max(10, o.soil + CROPS[o.crop].soil);
+      o.soil = Math.max(10, o.soil + CROPS[o.crop].soil * (CROPS[o.crop].soil < 0 && knows(s, 'rotation') ? 2 / 3 : 1));
       o.own ??= o.crop;
       Object.assign(o, { crop: null, growth: 0, ripe: 0 });
     }
@@ -1081,7 +1085,7 @@ function finish(s, p) {
   if (t.type === 'leave') away(s, p);
   if (t.type === 'unpack') unpack(s, p);
   if (t.type === 'make') finishTrip(s, p, 'make', t);
-  if (t.type === 'teach') s.points += 3 / DAY;
+  if (t.type === 'teach') s.points += (3 * (step(s.buildings.find((o) => o.id === p.job) ?? {}).teach ?? 1)) / DAY;
   if (t.type === 'fetch' || t.type === 'home') finishShopping(s, p, home, t);
 }
 
@@ -1114,7 +1118,7 @@ function act(s, p, dt) {
     const b = s.buildings.find((o) => o.id === t.id);
     if (!b || !openSite(b)) { p.task = null; return; }
     p.dir = b.face === 3 ? 'left' : 'right';
-    const pace = step(s.buildings.find((o) => o.id === p.job) ?? b).pace ?? 1;
+    const pace = step(s.buildings.find((o) => o.id === p.job) ?? b).pace * (knows(s, 'plans') ? 4 / 3 : 1) || 1;
     const [tree] = b.built < 1 && b.type !== 'greatbridge' ? treesOn(s, b.type, b.x, b.y, b.face) : [];
     t.fells = tree !== undefined;
     if (tree !== undefined) {
@@ -1185,7 +1189,7 @@ export function tick(s, dt) { countOnce(true); try { oneStep(s, dt); } finally {
 function oneStep(s, dt) {
   const before = Math.floor(s.hour / DAY + 1e-9), home = capital(s);
   s.hour += dt;
-  for (const o of [s, ...allShops(s)]) for (const k in o.glut) o.glut[k] *= Math.exp(-0.012 * dt);
+  for (const o of [s, ...allShops(s)]) for (const k in o.glut) o.glut[k] *= Math.exp(-0.012 * (knows(s, 'ledgers') ? 1.25 : 1) * dt);
   for (const [i, at] of Object.entries(s.young)) if (s.hour - at >= GROWN) delete s.young[i];
   const beats = Math.floor(s.hour * BEATS + 1e-6) - Math.floor((s.hour - dt) * BEATS + 1e-6);
   if (beats) for (const v of s.villages) { fieldsGrow(v, beats / BEATS); settlers(v); planOrders(v); }
@@ -1264,7 +1268,7 @@ function fieldsGrow(s, dt) {
     const dead = {};
     const warm = underGlass(s, p, glass) ? 1 : 0;
     for (const c of p.cells) {
-      c.water = Math.max(0, c.water - season.dries * dt * (during(s, 'dry') ? 2 : 1));
+      c.water = Math.max(0, c.water - season.dries * (knows(s, 'mulch') ? 0.75 : 1) * dt * (during(s, 'dry') ? 2 : 1));
       if (!c.crop) { c.soil = Math.min(90, c.soil + 0.2 * dt * (knows(s, 'compost') ? 2 : 1)); if (c.soil >= FIT) delete c.spent; else if (c.soil < SPENT) c.spent = true; continue; }
       // Beans that only help the soil are dug in as soon as they are grown. Nobody harvests them, so they never fill the barn.
       if (c.cure && c.growth >= 1) { c.soil = Math.min(90, c.soil + DUG); delete c.cure; Object.assign(c, { crop: null, growth: 0, ripe: 0 }); continue; }
@@ -1572,7 +1576,7 @@ export function load(text) {
   if (s?.version === 2) { enlarge(s, 64, 48); carryOver(s); } else if (s?.version === 3 || s?.version === 4) enlarge(s, HOME_W, HOME_H);
   if (s?.version === 3) openShop(s);
   if (s?.version === 4) s = openValley(s);
-  if (![5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24].includes(s?.version)) return null;
+  if (![5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25].includes(s?.version)) return null;
   const old = s.version < 6, raw = s.version < 7;
   touch();
   s = wake(s);
@@ -1684,6 +1688,16 @@ export function load(text) {
     // Large projects cost ten times the coins now. A part that was started keeps its old price.
     for (const v of s.villages) for (const b of v.buildings) if (PROJECTS[b.type] && b.built < 1 && Object.values(b.given ?? {}).some((n) => n > 0)) b.old = b.part ?? 0;
     s.version = 24;
+  }
+  if (s.version < 25) {
+    // Large upgrades need knowledge now. Whatever stands anywhere in the valley counts as learned.
+    const learnt = (id) => { for (let k = id; k; k = KNOWLEDGE[k].after) (s.learned ??= {})[k] = true; }, have = (steps, level) => { for (const o of steps.slice(0, level + 1)) if (o.know) learnt(o.know); };
+    for (const n of Object.values(s.seeds)) have(SEEDS, n);
+    for (const v of s.villages) for (const b of v.buildings) {
+      if (works(b.type)) have(works(b.type).steps, b.type === 'farmersmarket' ? 1 : (b.level ?? 0) + (b.work && !b.turn ? 1 : 0));
+      for (const [k, n] of Object.entries(b.tools ?? {})) if (TOOLS[k] && BUILDINGS[b.type].fields) have(TOOLS[k].steps, n);
+    }
+    s.version = 25;
   }
   // Grapes and apples once grew on the flat land between the hills too. Orders for them there would never be carried out.
   for (const v of s.villages) for (const p of v.plots) if (CROPS[p.again]?.land === 'hills' && !growsOn(p, p.again)) p.again = 'auto';
