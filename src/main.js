@@ -755,7 +755,7 @@ function steward(b, out, note, pair) {
   if (!p) {
     const next = g.applicants(s)[0];
     note('A steward sows bare plots, draws new ones as large as the farmers manage, builds huts, improves homes and finds people for the workshops. You decide how much may be spent a day.');
-    if (next) pair([`Appoint ${next.p.name} ${next.from.buildings.find((o) => o.id === next.p.home).family} from ${next.from.title}`, () => { const can = g.appoint(s); if (!can.ok) say(can.why); }]); else note('Only people from townhouses can become stewards, and one of the family stays at home.');
+    if (next) pair([`Appoint ${next.p.name} ${next.from.buildings.find((o) => o.id === next.p.home).family} from ${next.from.title}`, () => { const can = g.appoint(s); if (!can.ok) say(can.why); }]); else note('Only people from townhouses and manors can become stewards, and one of the family stays at home.');
     return;
   }
   note(`${p.name} ${p.family} runs ${s.title}. Spent today: ${Math.round(g.spentToday(s))} of ${r.spend} coins. The last ${g.PURSE} coins are never touched.`);

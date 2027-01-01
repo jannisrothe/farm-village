@@ -167,6 +167,8 @@ export const LEAD = 2;
 export const workersOf = (s, b) => s.people.filter((p) => p.job === b.id && !p.lead);
 /** How many people can work here. Some buildings have room for more once they are improved. */
 export const placesOf = (s, b) => { const d = BUILDINGS[b.type]; return !d.jobs || b.built < 1 || s.stage < (d.jobStage ?? 0) ? 0 : step(b).jobs ?? d.jobs; };
+/** Homes whose people can do skilled work, in words. Every better home counts as well. */
+const homesFor = (skill) => (skill === 3 ? 'townhouses and manors' : 'cottages and better homes');
 /** Some work takes people from better homes. In a workshop that counts for the first person only, anyone can help. */
 export const canWork = (s, p, b) => !hired(p) && !p.trek && !p.haul && (BUILDINGS[byId(s, p.home).type].tier >= (BUILDINGS[b.type].skill ?? 0) || (!!makesOf(b) && workersOf(s, b).some((q) => q !== p)));
 /** People without work who could start here. Those from simple homes come first, so that skilled people stay free for skilled work. */
@@ -176,7 +178,7 @@ export function candidates(s, b) {
 }
 export function assign(s, p, b) {
   if (b && workersOf(s, b).length >= placesOf(s, b)) return no('Every place is taken');
-  if (b && !canWork(s, p, b)) return no('Only people from cottages can do this');
+  if (b && !canWork(s, p, b)) return no(`Only people from ${homesFor(BUILDINGS[b.type].skill)} can do this`);
   p.job = b?.id ?? null; p.idle = null; delete p.lead; delete p.sent; delete p.last; delete p.can; p.pause = 0; p.counter = false;
   if (b) { p.inside = false; p.rest = 0; }
   if (p.task && !p.trip && !p.haul && !p.basket && !p.bag && p.task.type !== 'sleep') { p.task = null; p.way = []; }
@@ -189,7 +191,7 @@ export function canHire(s, b) {
   const next = candidates(s, b)[0];
   if (next) return { ok: true, p: next.p };
   if (skill > 1) {
-    const where = skill === 3 ? 'townhouses' : 'cottages', busy = s.people.find((p) => p.job && (BUILDINGS[byId(s, p.job)?.type]?.skill ?? 0) < skill && canWork(s, p, b));
+    const where = homesFor(skill), busy = s.people.find((p) => p.job && (BUILDINGS[byId(s, p.job)?.type]?.skill ?? 0) < skill && canWork(s, p, b));
     if (busy) return no(`Everyone from the ${where} has work already. ${busy.name} could do this, but works at the ${nameOf(s, byId(s, busy.job)).toLowerCase()}. Let them go there first, or improve another ${skill === 3 ? 'cottage' : 'hut'}`);
     return no(homes(s).some((o) => o.family && BUILDINGS[o.type].tier >= skill) ? `Everyone from the ${where} has work already. Improve another ${skill === 3 ? 'cottage' : 'hut'}` : `Only people from ${where} can do this. Improve a happy ${skill === 3 ? 'cottage' : 'hut'}`);
   }

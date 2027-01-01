@@ -91,7 +91,7 @@ export const ABROAD = Object.keys(GOODS).filter((k) => GOODS[k].far && GOODS[k].
 for (const [k, o] of Object.entries(CROPS)) if (GOODS[k].keeps) o.note += `. Keeps ${GOODS[k].keeps} days`;
 export const OUTSIDE = ['wood', 'planks', 'clay', 'bricks'];
 
-// hours: work for one builder. tier: a family can live here. jobs: how many people can work here. One is enough, a second one is a bonus. skill: only people from homes of this tier.
+// hours: work for one builder. tier: a family can live here. jobs: how many people can work here. One is enough, a second one is a bonus. skill: only people from homes of this tier or a better one.
 // next and rise: what a building can grow into, and what that takes. Both have the same size.
 // fields: people from here work plots. makes: one batch. hours in makes: for one person. paves: rows of paving laid in front.
 const HUT = 'A family of two moves in. Both can work anywhere';
@@ -155,7 +155,7 @@ export const BUILDINGS = {
   brickworks: { name: 'Brickworks', w: 5, h: 2, door: 1, planks: 28, hours: 10, stage: 3, jobs: 2, skill: 2, trade: 'Brickmaker', recipes: [{ name: 'Clay jars', from: 'clay', n: 3, and: ['wood', 1], to: 'jars', gives: 6, hours: 0.7 }, { name: 'Bricks', from: 'clay', n: 4, and: ['wood', 1], to: 'bricks', gives: 4, hours: 0.7 }, GLASS_JARS], output: 'jars', note: 'Fires clay into bricks and jars' },
   weaver: { name: 'Weaver\'s house', w: 5, h: 2, door: 1, coins: 220, wood: 0, planks: 28, hours: 9, stage: 3, jobs: 2, skill: 2, trade: 'Weaver', makes: { from: 'flax', n: 3, to: 'linen', gives: 2, hours: 0.8 }, output: 'linen', note: 'Weaves flax into linen' },
   tailor: { name: 'Tailor\'s shop', w: 4, h: 2, door: 1, coins: 260, wood: 0, planks: 28, hours: 9, stage: 3, jobs: 2, skill: 2, trade: 'Tailor', makes: { from: 'linen', n: 2, to: 'clothes', gives: 1, hours: 0.9 }, output: 'clothes', note: 'Sews linen into clothes' },
-  school: { name: 'School', w: 5, h: 2, door: 2, coins: 320, wood: 0, planks: 40, hours: 12, stage: 3, jobs: 2, skill: 3, trade: 'Teacher', note: 'Teachers from townhouses bring knowledge' },
+  school: { name: 'School', w: 5, h: 2, door: 2, coins: 320, wood: 0, planks: 40, hours: 12, stage: 3, jobs: 2, skill: 3, trade: 'Teacher', note: 'Teachers from townhouses and manors bring knowledge' },
   dock: { name: 'Landing stage', w: 5, h: 2, door: 2, coins: 260, wood: 20, planks: 40, hours: 10, stage: 3, one: true, jobs: 2, trade: 'Dock carrier', note: 'Half in the water. Boats bring goods from village to village' },
   tradepost: { name: 'Merchant house', w: 5, h: 2, door: 2, coins: 240, wood: 0, planks: 30, hours: 9, stage: 3, one: true, jobs: 1, trade: 'Trader', note: 'A trader goes to other villages with your list, buys what nobody here can grow or make, and sells your goods there' },
   steward: { name: 'Steward\'s office', w: 4, h: 2, door: 1, coins: 300, wood: 0, planks: 40, hours: 10, stage: 4, one: true, note: 'A steward sows, builds and hires here by your rules' },

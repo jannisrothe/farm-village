@@ -133,7 +133,7 @@ export const EXPLAIN = {
   pickler: ['Pickles', 'Vegetables, jars and a little salt become pickles, which never go bad. Your trader buys the salt.'],
   tradepost: ['The merchant house', 'Its trader travels to other villages. Under Valley, Neighbours you write a list for each place, and plan the trips.'],
   weaver: ['Clothes', 'Flax becomes linen here, and a tailor makes clothes from it. Townhouses want them.'],
-  school: ['The school', 'A teacher from a townhouse earns knowledge. Choose what to learn under Village, Knowledge.'],
+  school: ['The school', 'A teacher from a townhouse or manor earns knowledge. Choose what to learn under Village, Knowledge.'],
   dock: ['The landing stage', 'Boats carry goods between your villages. Each village needs one, with someone who works there.'],
   up: ['Upgrades', 'Better tools work at once. Bigger steps take the builders a few hours. A yellow arrow above a building means it can grow into something better.'],
 };
