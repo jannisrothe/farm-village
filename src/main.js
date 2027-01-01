@@ -1235,6 +1235,7 @@ function choice(label, options, now, run) {
   return pick;
 }
 const SAILS = { full: 'By itself, as soon as it is well loaded', always: 'By itself, again and again with whatever is there', 1: 'Every day', 2: 'Every 2 days', 3: 'Every 3 days', 6: 'Once a season', hand: 'Only when I send it' };
+const HASTES = { first: 'Before almost everything else', same: 'Like goods for other villages', last: 'Only when nothing else is waiting' };
 const hoursText = (h) => (h > 36 ? `${Math.round(h / 24)} days` : count(Math.max(1, Math.ceil(h)), 'hour'));
 /** What a boat is doing, in one sentence. */
 function boatNow(boat) {
@@ -1249,11 +1250,18 @@ function shipNow(boat) {
   const when = boat.when ?? 'full';
   if (boat.home) return `On the way back with ${Math.round(boat.coins)} coins.`;
   if (!g.moored(boat)) return `On the way down the river${aboard(boat) ? ` with ${aboard(boat)}` : ''}.`;
-  return `Loading surplus. On board: ${aboard(boat) || 'nothing yet'}. ${boat.go ? 'It sails as soon as something is on board.' : when === 'hand' ? 'It waits until you send it.' : when === 'full' ? 'It sails as soon as it is well loaded, or after a few hours.' : when === 'always' ? 'It sails again in a moment, with whatever is there.' : g.sailsIn(s, boat) ? `It sails in ${hoursText(g.sailsIn(s, boat))}.` : 'It sails as soon as something is on board.'}`;
+  return `Loading surplus. On board: ${aboard(boat) || 'nothing yet'}. ${boat.call ? 'You called it: carriers load it before anything else, and it sails once it is full or nothing more comes.' : boat.go ? 'It sails as soon as something is on board.' : when === 'hand' ? 'It waits until you send it.' : when === 'full' ? 'It sails as soon as it is well loaded, or after a few hours.' : when === 'always' ? 'It sails again in a moment, with whatever is there.' : g.sailsIn(s, boat) ? `It sails in ${hoursText(g.sailsIn(s, boat))}.` : 'It sails as soon as something is on board.'}`;
 }
 /** Its destination, with a number if others before it go there as well. */
 const boatName = (boat, before) => { const name = (o) => (o.ship ? 'Trading boat' : `To ${g.goalOf(s, o).title}`), n = before.filter((o) => name(o) === name(boat)).length; return `${name(boat)}${n ? `, boat ${n + 1}` : ''}`; };
-const shipButton = (boat, after) => el('button', boat.go ? 'Call it off' : g.moored(boat) ? 'Send it now' : 'Send again', { onclick: () => { if (boat.go) delete boat.go; else boat.go = true; holding = false; after(); save(); } });
+const shipButton = (boat, after) => {
+  const box = el('div', '', { className: 'calls' }), call = el('button', boat.call ? 'Call it off' : g.moored(boat) ? 'Load it now' : 'Load it next', { onclick: () => { if (boat.call) delete boat.call; else callShips([boat]); holding = false; after(); save(); } });
+  if (boat.call) box.append(call); else box.append(call, sendShip(boat, after));
+  return box;
+};
+/** Carriers load these trading boats before anything else. */
+function callShips(list) { const r = list.map((b) => g.callShip(s, b)), ok = r.some((o) => o.ok); sound.play(ok ? 'pop' : 'no'); say(ok ? 'The carriers load surplus first now. The boat sails once it is full or nothing more comes.' : `${r[0].why}.`); }
+const sendShip = (boat, after) => el('button', boat.go ? 'Call it off' : g.moored(boat) ? 'Send it now' : 'Send again', { onclick: () => { if (boat.go) delete boat.go; else boat.go = true; holding = false; after(); save(); } });
 const sendButton = (boat, after) => boat.ship ? shipButton(boat, after) : el('button', boat.go ? 'Call it off' : g.atStart(s, boat) ? 'Send it now' : 'Send again', { onclick: () => { if (boat.go) delete boat.go; else { const r = g.sendBoat(s, boat); sound.play(r.ok ? 'pop' : 'no'); say(r.ok ? (g.atStart(s, boat) ? `The boat sets off for ${g.goalOf(s, boat).title}.` : 'It goes again as soon as it is back.') : `${r.why}.`); } holding = false; after(); save(); } });
 /** The boats of one landing stage: what they take along, and when they sail. */
 function boatsPage(out, again, row, visit) {
@@ -1290,10 +1298,12 @@ function moreButton(text, now, cost, run) { const full = now >= g.MOST, b = el('
 /** Trading boats of a landing stage, and what they may take. */
 function shipsPage(out, from, again, row) {
   const all = g.shipsOf(s, from), room = g.shipRoom(from);
-  out.push(el('h3', `Trading boats of ${from.title}`), el('p', `They take surplus to towns down the river and come back with coins after about a day. They only carry what you choose below, and only after your other boats have what they need. One holds ${room} goods.`));
+  out.push(el('h3', `Trading boats of ${from.title}`), el('p', `They take surplus to towns down the river and come back with coins after about a day. They only carry what you choose below. One holds ${room} goods.`));
   for (const [n, b] of all.entries()) row('icon_boat', `Trading boat${all.length > 1 ? ` ${n + 1}` : ''}`, [shipNow(b), ...(b.sold ? [`Sold last time: ${b.sold.goods.map(([k, m, c]) => `${m} ${small(k)} for ${c}`).join(', ')} coins.`] : [])], sendButton(b, pages));
   out.push(moreButton(all.length ? 'Add a trading boat' : 'Buy a trading boat', all.length, g.boatCost(all.length), again(() => { const r = g.moreShips(s, from); say(r.ok ? 'The trading boat is ready at the landing stage.' : `${r.why}.`); })));
   if (all.length) { const when = el('label', 'Sails '); when.append(choice('When the trading boats sail', g.SAILS.map((k) => [k, SAILS[k]]), all[0].when ?? 'full', (k) => again(() => g.setSail(s, all[0], k))())); out.push(when); }
+  const haste = el('label', 'Carriers bring surplus ', { className: 'line' }); haste.append(choice('How important surplus is', g.HASTES.map((k) => [k, HASTES[k]]), g.hasteOf(from), (k) => again(() => { from.haste = k; })())); out.push(haste);
+  if (all.length > 1 && all.some((b) => !b.call)) out.push(el('button', 'Load all boats now', { className: 'hire', onclick: again(() => callShips(all.filter((b) => !b.call))) }));
   surplusList(out, from, again);
 }
 /** What counts as surplus in a village: everything above a number you choose. */

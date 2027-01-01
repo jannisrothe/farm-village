@@ -1,5 +1,5 @@
 // Beyond the first village: exploring, founding villages, boats between them, and what each village is known for.
-import { fleet, forShips, shipsOf, trade } from './surplus.js';
+import { fleet, forShips, hasteOf, shipsOf, trade } from './surplus.js';
 import { W, H, cell, WATER, BRIDGE, GATE, regionAt, placeAt } from './map.js';
 import { lay, ageOf } from './fresh.js';
 import { DAY, ABROAD, BUILDINGS, CHARACTERS, GOODS, OUTSIDE, homes, ready, stored, room, sum, doorOf, familyOf, sizeOf, fits, touch, tell, news, book, emptyGoods, blend, all, capital, moveIn, hired, farmName, reachOf, plotFits, gangway } from './rules.js';
@@ -196,7 +196,7 @@ export function setCargo(s, boat, good, n) {
 }
 /** When a boat sails: as soon as it is well loaded, every so many days, or only when it is sent. */
 export const SAILS = ['full', 'always', 1, 2, 3, 6, 'hand'];
-export const setSail = (s, boat, when) => { for (const b of boat.ship ? s.ships.filter((o) => o.village === boat.village) : fleet(s, boat)) { b.when = when; delete b.go; } };
+export const setSail = (s, boat, when) => { for (const b of boat.ship ? s.ships.filter((o) => o.village === boat.village) : fleet(s, boat)) { b.when = when; delete b.go; delete b.call; } };
 /** Hours until the next trip of a boat with fixed days. */
 export const sailsIn = (s, boat) => (boat.when > 0 ? Math.max(0, (boat.last ?? -1e9) + boat.when * DAY - s.hour) : 0);
 /** Sends a boat with what is ready. One that is under way goes again as soon as it is back. */
@@ -245,11 +245,14 @@ export function shipments(s, dock) {
   const own = (good) => routes.filter((r) => r.list.includes(good)), roomOf = (good) => Math.max(left, ...own(good).map((r) => r.free)), late = (good) => Math.min(...own(good).map((r) => (r.full < 0.5 ? 0 : 1)));
   // Routes with little ready come first, then whatever is worth most.
   const goods = Object.entries(need).map(([good, n]) => ({ good, n: Math.floor(Math.min(roomOf(good), n - (dock.store[good]?.n ?? 0) - carried(good), spare(s, good, dock))) })).filter((o) => o.n >= 1).sort((a, b) => late(a.good) - late(b.good) || b.n * (GOODS[b.good]?.price ?? 2) - a.n * (GOODS[a.good]?.price ?? 2));
-  // Other villages first, then what is too much. rest: nothing but surplus is left to bring.
+  // Other villages first, then what is too much, unless you want the surplus gone first. rest: nothing but surplus is left to bring. rush: how urgent it is.
   const rest = !goods.length, fill = (sum(dock.store) - extra.lies) / step(dock).shelf;
   let free = extra.room - s.people.reduce((n, p) => n + (p.trip?.to === dock.id && p.trip.leg === 'out' && p.cart && !goods.some((o) => o.good === p.cart.good) ? p.cart.n : 0), 0);
-  for (const o of extra.goods) { const had = goods.find((q) => q.good === o.good), n = Math.min(free, o.n - (had?.n ?? 0)); if (n < 1) continue; free -= n; if (had) had.n += n; else goods.push({ good: o.good, n }); }
-  return { room: Math.max(0, left, ...goods.map((o) => o.n)) + Math.max(0, extra.room), goods, rest, fill };
+  const surplus = [];
+  for (const o of extra.goods) { const had = goods.find((q) => q.good === o.good), n = Math.min(free, o.n - (had?.n ?? 0)); if (n < 1) continue; free -= n; if (had) had.n += n; else surplus.push({ good: o.good, n }); }
+  const rush = !surplus.length ? null : extra.called ? 'called' : hasteOf(s);
+  if (rush === 'called' || rush === 'first') goods.unshift(...surplus); else goods.push(...surplus);
+  return { room: Math.max(0, left, ...goods.map((o) => o.n)) + Math.max(0, extra.room), goods, rest, fill, rush, full: extra.full };
 }
 /** Whether an empty boat waits only because the carriers of the barn have not come yet. */
 export const waitsForCarriers = (s, boat) => { const from = startOf(s, boat), dock = dockOf(from); return !!dock && atStart(s, boat) && loadOf(boat) < 1 && Object.keys(cargoOf(s, boat)).some((k) => !(dock.store[k]?.n >= 1) && missing(s, boat, k) >= 1 && spare(from, k, dock) >= 1); };

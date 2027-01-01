@@ -70,18 +70,32 @@ export function moreShips(s, v) {
 /** They hold three times as much as the other boats. */
 export const shipRoom = (v) => step(ready(v, 'dock')[0] ?? { type: 'dock' }).boat * 3;
 const loaded = (b) => b.load.reduce((n, o) => n + o.n, 0);
+/** How much surplus for the boats counts for the carriers of the barn: before everything else, like other goods for boats, or only when they have time. */
+export const HASTES = ['first', 'same', 'last'];
+export const hasteOf = (v) => v.haste ?? 'same';
+/** Calls a trading boat to be loaded before anything else is carried. It sails as soon as it is full or nothing more comes. */
+export function callShip(s, b) {
+  const v = s.villages.find((o) => o.id === b.village), dock = ready(v, 'dock')[0];
+  if (!Object.keys(v.surplus ?? {}).length) return no('Choose below what counts as surplus first');
+  if (moored(b) && loaded(b) < 1 && surplusIn(v, dock) < 1 && !Object.keys(v.surplus).some((k) => dock.store[k]?.n >= 1)) return no('There is no surplus in the barn right now');
+  if (!ready(v, 'barn').some((o) => v.people.some((p) => p.job === o.id))) return no('Nobody works as a carrier at the barn');
+  b.call = true; delete b.go;
+  if (moored(b)) b.waited = Math.min(b.waited, 1);
+  return { ok: true };
+}
 /** At the landing stage, where it can be loaded. */
 export const moored = (b) => !b.way.length && !b.until && !b.home;
 /** Goods at a landing stage that no village has asked for. */
 const unasked = (v, dock, need, k) => Math.max(0, (dock.store[k]?.n ?? 0) - (need[k] ?? 0));
 /** What trading boats still want from the barn. lies: how much of it is there already. */
 export function forShips(s, v, dock, need) {
-  const all = shipsOf(s, v), ships = all.filter(moored), marks = Object.keys(v.surplus ?? {}), lies = marks.reduce((n, k) => n + unasked(v, dock, need, k), 0);
+  // Boats that were called are loaded first, the others wait.
+  const all = shipsOf(s, v), docked = all.filter(moored), called = docked.filter((b) => b.call), ships = called.length ? called : docked, marks = Object.keys(v.surplus ?? {}), lies = marks.reduce((n, k) => n + unasked(v, dock, need, k), 0);
   const most = shipRoom(v) * (ships.length || 1), goods = marks.map((good) => ({ good, n: surplusOf(v, good, dock) })).filter((o) => o.n >= 1).sort((x, y) => y.n - x.n);
   // Everything gets an equal part of the boats first, so that one product does not fill them alone.
   const part = Math.max(FEW, Math.floor(most / (goods.length || 1))), here = (k) => unasked(v, dock, need, k) + ships.reduce((n, b) => n + (b.load.find((o) => o.good === k)?.n ?? 0), 0) + coming(v, dock, k);
   const fair = goods.map((o) => ({ ...o, n: Math.min(o.n, Math.floor(part - here(o.good))) })).filter((o) => o.n >= 1);
-  return { lies, room: Math.max(0, Math.floor((ships.length || !all.length ? ships.reduce((n, b) => n + shipRoom(v) - loaded(b), 0) : shipRoom(v)) - lies)), goods: fair.length ? fair : goods };
+  return { lies, called: called.length > 0, full: lies / most, room: Math.max(0, Math.floor((ships.length || !all.length ? ships.reduce((n, b) => n + shipRoom(v) - loaded(b), 0) : shipRoom(v)) - lies)), goods: fair.length ? fair : goods };
 }
 const FEW = 20;
 /** Hours a trading boat spends in the towns down the river. */
@@ -95,7 +109,7 @@ function wayOut(s, from) {
 }
 /** One step for every trading boat: load, down the river, sell everything, and back. */
 export function trade(s, dt, glide) {
-  for (const b of s.ships ?? []) {
+  for (const b of [...(s.ships ?? [])].sort((x, y) => !!y.call - !!x.call)) {
     const v = s.villages.find((o) => o.id === b.village), dock = v && ready(v, 'dock')[0];
     if (!dock) continue;
     if (b.until) {
@@ -125,8 +139,10 @@ export function trade(s, dt, glide) {
     }
     // By itself it never goes for a handful.
     const n = loaded(b), when = b.when ?? 'full', some = n >= FEW;
-    if (n < 1 || !(b.go || (when === 'full' ? n >= most * 0.6 || (some && b.waited > 8) : when === 'always' ? some && b.waited > 2 : when > 0 && !sailsIn(s, b)))) continue;
-    delete b.go; b.last = s.hour; b.way = wayOut(s, berth(s, dock, b));
+    // One that was called waits until it is full or nothing more comes, but not much longer than a day.
+    if (b.call && !(n >= 1 && (n >= most * 0.95 || b.waited > 25 || (surplusIn(v, dock) < 1 && !coming(v, dock))))) continue;
+    if (n < 1 || !(b.call || b.go || (when === 'full' ? n >= most * 0.6 || (some && b.waited > 8) : when === 'always' ? some && b.waited > 2 : when > 0 && !sailsIn(s, b)))) continue;
+    delete b.go; delete b.call; b.last = s.hour; b.way = wayOut(s, berth(s, dock, b));
     if (!b.way.length) { b.until = s.hour + AWAY; b.dock = false; }
   }
 }

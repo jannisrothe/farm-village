@@ -2,7 +2,7 @@
 // Everything else (land, coins, time, knowledge, the farm shop) belongs to the valley as a whole.
 const SHARED = ['version', 'hour', 'coins', 'next', 'order', 'stage', 'goal', 'ground', 'plants', 'chop', 'young', 'stay', 'seeds', 'made', 'prices', 'asks', 'hold', 'points', 'learned', 'studies', 'orders', 'trust', 'copied', 'glut',
   'visitors', 'guest', 'name', 'served', 'missed', 'gift', 'today', 'yesterday', 'known', 'wish', 'wait', 'innWait', 'lastMerchant', 'why', 'soldToday', 'soldYesterday', 'firsts', 'until', 'event', 'lastEvent', 'nextEvent', 'feast', 'party', 'evening', 'quiet', 'priced', 'seen', 'boats', 'ships', 'bulk', 'wonders', 'market', 'farFrom', 'guide', 'taught', 'hide', 'shown', 'tasks', 'villages'];
-const OWN = ['id', 'place', 'title', 'character', 'buildings', 'plots', 'people', 'goods', 'wood', 'planks', 'clay', 'bricks', 'route', 'rules', 'plan', 'surplus'];
+const OWN = ['id', 'place', 'title', 'character', 'buildings', 'plots', 'people', 'goods', 'wood', 'planks', 'clay', 'bricks', 'route', 'rules', 'plan', 'surplus', 'haste'];
 const lists = new Set();
 /** Forgets which chores could not be reached. */
 export const forget = () => { for (const l of lists) { const set = l.deref(); if (set) set.clear(); else lists.delete(l); } };

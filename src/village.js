@@ -261,10 +261,11 @@ export function carry(s, p, b) {
     if (!some) { delete to.late; continue; }
     const all = Math.min(w.room, w.goods.reduce((n, o) => n + o.n, 0)), fill = m ? 0 : w.fill ?? sum(to.store) / step(to).shelf;
     let worth = 0;
-    // Surplus for the boats only goes when nothing else has to be carried.
-    // The longer a landing stage waits, the more it counts. Otherwise busy carriers would never get there. Surplus waits longer.
+    // The longer a landing stage waits, the more it counts. Otherwise busy carriers would never get there. How much surplus counts is up to you, and a boat that was called comes before everything.
     const late = to.type === 'dock' ? s.hour - (to.late ??= s.hour) : 0;
-    if (w.rest) worth = 5 + 3 * late;
+    if (w.rush === 'called') worth = 200;
+    else if (w.rush === 'first') worth = 110 + 8 * late;
+    else if (w.rest) worth = w.rush === 'last' ? 5 + 3 * late : 65 - 60 * Math.min(1, w.full) + 8 * late;
     else if (m && GOODS[w.goods[0].good].meal) worth = 90 - (60 * (to.table?.[w.goods[0].good]?.n ?? 0)) / tableOf(to);
     else if (m) { const lacks = parts.filter(([k]) => w.goods.some((o) => o.good === k)); worth = 90 - 9 * Math.min(...(lacks.length ? lacks : parts).map(([k, n]) => have(s, to, k) / n)); }
     else if (to.type === 'tradepost') worth = 75;
@@ -448,8 +449,8 @@ export function finishTrip(s, p, type, t) {
     if (to) { lay(s, p, to); p.cart = { n: 0 }; if (base) next = lift(s, p, to, base); }
     p.trip.stops = (p.trip.stops ?? 0) + 1;
     if (next) { p.trip.to = next.id; return; }
-    // With an empty cart a carrier comes back past a farm where something waits.
-    const farm = !p.cart.n && p.trip.stops < STOPS && byId(s, p.job)?.type === 'barn' && !(to && BUILDINGS[to.type].fields) && s.buildings.filter((b) => BUILDINGS[b.type].fields && waitsAt(s, b)).sort((a, b) => sum(b.store) - sum(a.store) - 3 * (Math.hypot(b.x - p.x, b.y - p.y) - Math.hypot(a.x - p.x, a.y - p.y)))[0];
+    // With an empty cart a carrier comes back past a farm where something waits, unless a boat was called and is not full yet.
+    const farm = !p.cart.n && !(to?.type === 'dock' && wants(s, to).rush === 'called') && p.trip.stops < STOPS && byId(s, p.job)?.type === 'barn' && !(to && BUILDINGS[to.type].fields) && s.buildings.filter((b) => BUILDINGS[b.type].fields && waitsAt(s, b)).sort((a, b) => sum(b.store) - sum(a.store) - 3 * (Math.hypot(b.x - p.x, b.y - p.y) - Math.hypot(a.x - p.x, a.y - p.y)))[0];
     if (farm) { p.trip.to = farm.id; return; }
     p.trip.leg = 'back';
   } else { if (base) lay(s, p, base); p.cart = null; p.trip = null; }
