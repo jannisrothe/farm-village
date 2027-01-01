@@ -1,6 +1,6 @@
 // Draws the valley. Knows nothing about rules beyond reading the state.
 import { W, H, cell, chance, WATER, GRASS, TREES, paved, riverAt, armAt, onWater, regionAt, MARKS, ROAD_Y } from './map.js';
-import { BUILDINGS, DRY, changed, grown, reachOf, seasonOf, ways, outputsOf, sellers, isShop, customersAt, HALL, STALLS, LODGE_REACH, WELL_NEAR, riseOf, seen, treesOn, shapeOf, sizeOf, troubleOf, spent, wellsOf, farmsAt, shopOf, doorOf, FEASTS, MIDDLE, TABLES, lampsLit } from './rules.js';
+import { BUILDINGS, mixOf, DRY, changed, grown, reachOf, seasonOf, ways, outputsOf, sellers, isShop, customersAt, HALL, STALLS, LODGE_REACH, WELL_NEAR, riseOf, seen, treesOn, shapeOf, sizeOf, troubleOf, spent, wellsOf, farmsAt, shopOf, doorOf, FEASTS, MIDDLE, TABLES, lampsLit } from './rules.js';
 import { PROJECTS } from './projects.js';
 import { problem, charm, canMoveUp } from './village.js';
 import { nature } from './nature.js';
@@ -175,6 +175,25 @@ const CRATES = ['salt', 'glass', 'tea', 'nutcake', 'lemon', 'spice', 'jars', 'cu
 const CLOTHES = { yard: { man: 'builder' }, shop: { woman: 'seller' }, farmersmarket: { woman: 'seller' }, barn: { man: 'porter' }, dock: { man: 'porter' } };
 const dressed = (n, p) => { const at = n.buildings.find((b) => b.id === p.job), who = CLOTHES[p.lead ? 'yard' : at?.type]?.[p.who], load = p.bag ? { basketSize: at?.tools?.cart ?? 0 } : null; return who || load ? { ...p, ...load, ...(who ? { who, look: who === 'seller' ? (p.look ?? 0) % 3 : 0 } : {}) } : p; };
 const away = (p) => p.inside || p.trek || (['make', 'teach', 'tend'].includes(p.task?.type) && !p.way.length);
+/** Whether someone is behind a door: at work in a workshop, also in the moments between two batches, or on the way through the shed of a farm. */
+const indoors = (n, p) => {
+  if (p.way.length) { const x = Math.round(p.x), y = Math.round(p.y); return !p.cart && n.buildings.some((b) => BUILDINGS[b.type].fields && b.built >= 1 && x >= b.x && x < b.x + BUILDINGS[b.type].w && y >= b.y && y < b.y + BUILDINGS[b.type].h); }
+  if (p.cart || p.bag || p.basket || (p.task && p.task.type !== 'load')) return false;
+  const at = n.buildings.find((b) => b.id === p.job);
+  if (!at || at.built < 1 || !mixOf(at).length) return false;
+  const [x, y] = doorOf(at); return Math.hypot(p.x - x, p.y - y) < 0.6;
+};
+// How everyone on the screen looks right now: show fades in and out at doors, x and y move people a little aside, so that many on one street don't walk inside each other.
+const looks = new WeakMap();
+let many = 0;
+function looked(p, show, loose, dt) {
+  let o = looks.get(p);
+  if (!o) { const n = many++; looks.set(p, (o = { show: show ? 1 : 0, x: 0, y: 0, ax: ((n * 0.618) % 1 - 0.5) * 0.5, ay: ((n * 0.382) % 1 - 0.5) * 0.44 })); if (loose) { o.x = o.ax; o.y = o.ay; } }
+  const k = Math.min(1, dt * 5), step = dt * 4;
+  o.show = show ? Math.min(1, o.show + step) : Math.max(0, o.show - step);
+  o.x += ((loose ? o.ax : 0) - o.x) * k; o.y += ((loose ? o.ay : 0) - o.y) * k;
+  return o;
+}
 const lived = (b) => !BUILDINGS[b.type].tier || b.family;
 const CHANGES = new Set([...TREES, 'bush']);
 const HANDS = { sow: 0.34, water: 0.36, dig: 0.42, hammer0: 0.5, hammer1: 0.36, chop0: 0.55, chop1: 0.36 };
@@ -200,6 +219,8 @@ export const small = {
 const SPEED = { rabbit: 2.4, deer: 1.3, butterfly: 1.2, robin: 5, squirrel: 3, hedgehog: 0.5, fox: 1.7, duck: 0.35 };
 const REST = { rabbit: 6, deer: 9, butterfly: 1, robin: 6, squirrel: 5, hedgehog: 4, fox: 7, duck: 4 };
 const wild = [];
+/** The same person, drawn a little aside. */
+const beside = (q, p, o) => ({ ...q, x: p.x + o.x, y: p.y + o.y });
 let counted = 0, homesOf = {};
 function live(s, dt) {
   counted -= dt;
@@ -433,10 +454,13 @@ export function view(canvas) {
       if (b.type === 'mill' && b.built >= 1) put(base - (b.face === 2 ? 0.16 : 0.13), () => sails(n, b, b.x + w / 2, base));
       if (b.type === 'barn' && b.built >= 1 && !n.people.some((p) => p.trip?.base === b.id)) put(base + 0.9, () => { shade(b.x + w - 1.1, base + 1.3, 0.55, 0.12); sprite('cart_side_empty', b.x + w - 1.1, base + 1.4); });
     }
-    for (const p of n.people) if (onScreen(p) && !away(p) && !p.counter) put(p.y + (['chop', 'fell'].includes(p.task?.type) && !p.way.length ? 1.2 : 0.8), () => body(dressed(n, p), { hit: { kind: 'person', ref: p }, mark: mark('person', p) }));
+    for (const p of n.people) if (onScreen(p) && !p.trek && !p.counter) {
+      const o = looked(p, !away(p) && !indoors(n, p), p.way.length > 0, dt);
+      if (o.show) put(p.y + o.y + (['chop', 'fell'].includes(p.task?.type) && !p.way.length ? 1.2 : 0.8), () => body(beside(dressed(n, p), p, o), { hit: { kind: 'person', ref: p }, mark: mark('person', p), alpha: o.show }));
+    }
     }
     if (s.party && s.party.x < x1 + 3 && s.party.x + 12 > x0 && s.party.y < y1 + 4 && s.party.y + 11 > y0) feastOn(s.party, put, calm);
-    for (const v of s.visitors) if (onScreen(v)) put(v.y + 0.8, () => { body(v, { hit: { kind: 'visitor', ref: v }, mark: mark('visitor', v) }); bubble(s, v); });
+    for (const v of s.visitors) if (onScreen(v)) { const o = looked(v, true, v.way.length > 0, dt); put(v.y + o.y + 0.8, () => { const q = beside(v, v, o); body(q, { hit: { kind: 'visitor', ref: v }, mark: mark('visitor', v), alpha: o.show }); bubble(s, q); }); }
     for (const a of wild) {
       const alpha = a.show;
       if (a.kind === 'butterfly') { if (look === 'spring' || look === 'summer') put(a.y + 1.4, () => sprite(`butterfly${Math.floor(time * 9 + a.x) % 2}`, a.x, a.y, { lift: 0.5 + 0.18 * Math.sin(time * 4 + a.y), flip: a.left, alpha })); continue; }
@@ -931,7 +955,7 @@ export function view(canvas) {
   function body(p, own) {
     const dances = !p.way.length && p.task?.type === 'party' && p.task.act === 'dance', moving = p.way.length > 0 || dances, t = moving ? null : p.task?.type, x = p.x + 0.5, y = p.y + 0.92;
     const who = `${p.who}${p.look || ''}`;
-    shade(x, p.y + 0.86, 0.3, 0.1);
+    shade(x, p.y + 0.86, 0.3, 0.1, 0.2 * (own.alpha ?? 1));
     const side = p.dir === 'left' || p.dir === 'right', flip = p.dir === 'left', beat = Math.floor(time * 3.2) % 2;
     // Builders fell trees with an axe, and use a hammer for everything else.
     const fells = t === 'chop' || (t === 'build' && p.task.fells);

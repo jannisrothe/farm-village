@@ -160,3 +160,13 @@ dialog > .x { float: right; margin-left: 12px; }
 #cost.warn { background: var(--honey); color: var(--ink); }
 #groups button:disabled, #side button:disabled { cursor: default; background: var(--soft); color: #a08a6c; } #groups button:disabled canvas, #side button:disabled canvas { opacity: .45; }
 @media (max-width: 860px) { #guide { left: 10px; right: 66px; top: 112px; width: auto; min-width: 0; transform: none; padding: 9px 12px; font-size: 14px; } #guide.low { right: 10px; top: auto; bottom: 178px; } }
+
+/* What grows on a plot, and the trips of the trader. */
+.grows { display: flex; gap: 10px; align-items: center; margin: 6px 0; }
+.grows > div { flex: 1; min-width: 0; }
+.grows .line { display: flex; justify-content: space-between; gap: 10px; }
+.grows .meter { margin: 4px 0; }
+.trip { border: 2px solid var(--line); padding: 10px 12px; margin: 10px 0; }
+.trip p { margin-top: 6px; } #book .trip .tabs { margin: 8px 0 0; } #book .trip ~ .hire { margin: 4px 3px 12px; }
+#book label + .tabs { margin-top: 10px; }
+.trip .stops { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }

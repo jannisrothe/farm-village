@@ -4,15 +4,15 @@ import { wake, single, forget } from './world.js';
 import { route, cost, gridOf } from './path.js';
 import { TOOLS, SEEDS, CARTS, tool, cartOf, manages, works, step } from './upgrades.js';
 import { guests, sellerWork, shopOf, sellers, isShop, allShops, customersAt, mostShops, follow } from './shop.js';
-import { LANDS, is, sailing, gateOf, seen, tended, comeBack, freeSpot } from './valley.js';
+import { LANDS, is, sailing, ownBoats, gateOf, seen, tended, comeBack, freeSpot } from './valley.js';
 import { stewardWork } from './steward.js';
 import { ANIMALS, wild, closeTo, LIVELY, POLLEN } from './nature.js';
 import { knows, during, firstTime, dayInTown } from './town.js';
 import { supplied, advance, bridgeFits, PROJECTS } from './projects.js';
 import { SEASON_DAYS, SEASONS, STAGES, CROPS, GOODS, OUTSIDE, BUILDINGS, DECOR, PATHS, WELL_NEAR, FAMILIES, IMPORTS, HOME_MORE, ROOMS, RIVER_NEAR, CHARACTERS, makesOf, outputOf, riseOf, ABROAD, FRUIT, HALL, STALLS } from './data.js';
-import { hauling, away, unpack, trading, marketDay } from './trade.js';
+import { hauling, away, unpack, trading, marketDay, addTrip } from './trade.js';
 import { lay, badIn, perish, ageOf } from './fresh.js';
-import { jobWork, finishTrip, tripWay, shopping, finishShopping, newDay, wants, planOrders, orderOf, foremanOf, canLead, lead, tenths, canMoveUp, problems, placesOf, workersOf, candidates, canWork, assign, emptyInto, growsOn, stays, barnTakes, enough } from './village.js';
+import { countOnce, jobWork, finishTrip, tripWay, shopping, finishShopping, newDay, wants, planOrders, orderOf, foremanOf, canLead, lead, tenths, canMoveUp, problems, placesOf, workersOf, candidates, canWork, assign, emptyInto, growsOn, stays, barnTakes, enough } from './village.js';
 
 export * from './data.js';
 export * from './shop.js';
@@ -48,7 +48,7 @@ export const emptyGoods = () => Object.fromEntries(STORED.map((k) => [k, { n: 0,
 /** guided: the first steps are led, and building and the first harvest go faster until they are done. */
 export function newGame(guided = false) {
   const { ground, plants, buildings } = newMap(), s = wake(single({
-    version: 22, hour: 0, coins: 370, wood: 72, planks: 0, clay: 0, bricks: 0, next: 7, order: 1, stage: 0, goal: 0,
+    version: 23, hour: 0, coins: 370, wood: 72, planks: 0, clay: 0, bricks: 0, next: 7, order: 1, stage: 0, goal: 0,
     ground, plants, buildings, plots: [], chop: {}, young: {}, stay: {}, seeds: Object.fromEntries(Object.keys(CROPS).map((k) => [k, 0])),
     goods: emptyGoods(), made: {}, prices: {}, hold: {}, points: 0, learned: {}, orders: [], trust: 30,
     people: [],
@@ -1082,6 +1082,7 @@ function finish(s, p) {
   if (t.type === 'fetch' || t.type === 'home') finishShopping(s, p, home, t);
 }
 
+const AHEAD = { right: [1, 0], left: [-1, 0], down: [0, 1], up: [0, -1] };
 /** Moves along the way. Returns true while still walking. */
 export function walk(s, p, dt, pace = 1) {
   if (!p.way.length) return false;
@@ -1089,10 +1090,11 @@ export function walk(s, p, dt, pace = 1) {
   while (far > 0 && p.way.length) {
     const [x, y] = p.way[0], dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy);
     if (d > 0.01) {
-      // On a slanted way people keep looking where they looked before.
-      const wide = Math.abs(dx), high = Math.abs(dy), side = p.dir === 'left' || p.dir === 'right';
-      if (wide > high * 1.3 || (wide > 0.01 && high <= wide * 1.3 && side)) p.dir = dx > 0 ? 'right' : 'left';
-      else if (high > 0.01) p.dir = dy > 0 ? 'down' : 'up';
+      // On a slanted way people keep looking where they looked before, and for a single step aside nobody turns around with a cart.
+      const wide = Math.abs(dx), high = Math.abs(dy), side = p.dir === 'left' || p.dir === 'right', next = p.way[1];
+      const turn = (wide > high * 1.3 || (wide > 0.01 && high <= wide * 1.3 && side)) ? (dx > 0 ? 'right' : 'left') : high > 0.01 ? (dy > 0 ? 'down' : 'up') : p.dir;
+      const [ax, ay] = AHEAD[p.dir] ?? [0, 0];
+      if (turn === p.dir || !next || (next[0] - x) * ax + (next[1] - y) * ay <= 0) p.dir = turn;
     }
     if (d <= far) { p.x = x; p.y = y; p.way.shift(); far -= d; const i = cell(x, y); if (s.ground[i] === GRASS && !s.plants[i] && !ways(s).inside.has(i)) (s.worn ??= {})[i] = (s.worn[i] ?? 0) + 1; } else { p.x += (dx / d) * far; p.y += (dy / d) * far; far = 0; }
   }
@@ -1173,13 +1175,17 @@ export function stillNeeds(s, what = null) {
 }
 /** A finished home that no well reaches, also none that is being built. */
 const parched = (s) => homes(s).some((b) => !b.family && !s.buildings.some((w) => w.type === 'well' && Math.hypot(w.x - b.x, w.y - b.y) <= WELL_NEAR));
+/** Fields and orders are looked at this often in an hour, however fast pictures follow each other. */
+const BEATS = 20;
 /** One small step in time for the whole valley, in hours. */
-export function tick(s, dt) {
+export function tick(s, dt) { countOnce(true); try { oneStep(s, dt); } finally { countOnce(false); } }
+function oneStep(s, dt) {
   const before = Math.floor(s.hour / DAY + 1e-9), home = capital(s);
   s.hour += dt;
   for (const o of [s, ...allShops(s)]) for (const k in o.glut) o.glut[k] *= Math.exp(-0.012 * dt);
   for (const [i, at] of Object.entries(s.young)) if (s.hour - at >= GROWN) delete s.young[i];
-  for (const v of s.villages) { fieldsGrow(v, dt); settlers(v); planOrders(v); }
+  const beats = Math.floor(s.hour * BEATS + 1e-6) - Math.floor((s.hour - dt) * BEATS + 1e-6);
+  if (beats) for (const v of s.villages) { fieldsGrow(v, beats / BEATS); settlers(v); planOrders(v); }
   if (Math.floor(s.hour) > Math.floor(s.hour - dt)) for (const v of s.villages) { perish(v); wear(v); wellsFill(v); for (const k of v.lost) if (!k.startsWith('fell') || Math.floor(s.hour) % DAY === 0) v.lost.delete(k); } // What one person could not reach is tried again every hour. Woodcutters have other trees, so for them once a day is enough.
   if (nextStage(s)?.ready) { s.stage++; news.push({ kind: 'stage', stage: s.stage }); }
   if (Math.floor(s.hour / DAY + 1e-9) > before) {
@@ -1563,7 +1569,7 @@ export function load(text) {
   if (s?.version === 2) { enlarge(s, 64, 48); carryOver(s); } else if (s?.version === 3 || s?.version === 4) enlarge(s, HOME_W, HOME_H);
   if (s?.version === 3) openShop(s);
   if (s?.version === 4) s = openValley(s);
-  if (![5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].includes(s?.version)) return null;
+  if (![5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23].includes(s?.version)) return null;
   const old = s.version < 6, raw = s.version < 7;
   touch();
   s = wake(s);
@@ -1657,6 +1663,19 @@ export function load(text) {
     // The task about the character comes earlier now.
     if (!s.tasks && s.goal >= GOAL_HAMLET && s.goal <= GOAL_CHARACTER) s.goal++;
     s.version = 22;
+  }
+  if (s.version < 23) {
+    // Every landing stage has boats of its own, lists for neighbours became trips, and shares of a sowing plan go in steps of 5%.
+    ownBoats(s);
+    // Whoever is on the road already goes along with others, as new customers do.
+    if (s.visitors.length > 60) { let n = 0; s.visitors = s.visitors.filter((v) => v.merchant || v.order || v.nature || n++ % 4 === 0); for (const v of s.visitors) if (v.list && !v.nature && v.phase === 'come') { v.heads = 4; for (const o of v.list) o.n *= 4; } }
+    for (const v of s.villages) {
+      for (const list of Object.values(v.plan ?? {})) for (const k in list) list[k] *= 2;
+      for (const b of v.buildings) for (const [id, o] of Object.entries(b.plans ?? {})) { if (o.go || o.again) Object.assign(addTrip(s, b, [id], o.again ? 'need' : 'hand'), o.go ? { go: true } : {}, o.last !== undefined ? { last: o.last } : {}); delete o.go; delete o.again; delete o.last; }
+      for (const b of v.buildings) delete b.waits;
+      for (const b of v.buildings) if (b.last?.to) { b.last.stops = [b.last.to]; delete b.last.to; }
+    }
+    s.version = 23;
   }
   // Grapes and apples once grew on the flat land between the hills too. Orders for them there would never be carried out.
   for (const v of s.villages) for (const p of v.plots) if (CROPS[p.again]?.land === 'hills' && !growsOn(p, p.again)) p.again = 'auto';

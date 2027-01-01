@@ -391,7 +391,7 @@ function pick(e) {
   const [x, y] = v.toTile(e.clientX, e.clientY).map(Math.floor), plot = g.plotAt(s, x, y), o = under(e);
   if (lead && !(lead.whole && plot) && !['building', 'person'].includes(o?.kind) && !g.buildingAt(s, x, y)) { picked = null; return card(); }
   if (!g.seen(s, x, y)) { picked = null; book = { page: 'valley', tab: 'Map', land: regionAt(x, y) }; card(); return pages(); }
-  if (o?.kind === 'boat') { picked = null; book = { page: 'valley', tab: 'Boats' }; card(); return pages(); }
+  if (o?.kind === 'boat') { picked = null; book = { page: 'valley', tab: 'Boats', boat: o.ref.id }; card(); return pages(); }
   // Building sites have gaps to look through. The ground below them counts as well.
   const site = !o && !plot && g.buildingAt(s, x, y);
   picked = site ? { kind: 'building', ref: site.id } : o && !(plot && o.kind === 'plant') ? o : plot ? { kind: 'plot', ref: plot.id, tile: [x, y] } : null;
@@ -420,7 +420,7 @@ for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => 
 /** Why the plants of a farm are thirsty, and what helps. */
 const thirst = (farm) => (g.waterFor(s, farm) ? 'There is water, but the farmers can\'t keep up. More hands or a better can help.' : g.wellsOf(s, farm).length ? 'The wells of this farm give too little water. Improve one or build another.' : 'This farm has no well close by, so water comes from far away. Build one near it.');
 const DOING = { fell: 'Felling a tree', make: 'At work inside', load: 'Loading a cart', swap: 'On the way with a cart', bring: 'Bringing the cart back', fetch: 'Fetching food', home: 'Carrying food home', teach: 'Teaching', tend: 'At work inside', order: 'Looking after the fields', sow: 'Digging and sowing', water: 'Watering', harvest: 'Harvesting', chop: 'Felling a marked tree', fill: 'Fetching water', build: 'Building', leave: 'Setting off for another village', unpack: 'Coming back from another village', store: 'Carrying the harvest to the farm' };
-const IDLE = { list: 'Waiting for your first list', packs: 'Waiting for the goods to sell', coins: 'Waiting: not enough coins for your list', enough: 'Resting: there is enough in the barn', quiet: 'Nothing to do right now', carrier: 'Waiting for a carrier from the barn', ...Object.fromEntries(Object.entries(g.GOODS).map(([k, o]) => [k, `Waiting for ${o.name.toLowerCase()}`])), trees: 'No grown trees nearby', full: 'Waiting: the barn is full', way: 'The way is blocked' };
+const IDLE = { list: 'Waiting for a trip with a list', packs: 'Waiting for the goods to sell', coins: 'Waiting: not enough coins for your list', enough: 'Resting: there is enough in the barn', quiet: 'Nothing to do right now', carrier: 'Waiting for a carrier from the barn', ...Object.fromEntries(Object.entries(g.GOODS).map(([k, o]) => [k, `Waiting for ${o.name.toLowerCase()}`])), trees: 'No grown trees nearby', full: 'Waiting: the barn is full', way: 'The way is blocked' };
 const PLACES = { shop: 'the farm shop', dock: 'the landing stage', tradepost: 'the merchant house' };
 const GUEST = { visitor1: 'A lady from the next village', visitor2: 'A traveller', merchant: 'The merchant' };
 const small = (good) => g.GOODS[good].name.toLowerCase();
@@ -532,6 +532,7 @@ function card() {
     const p = picked.ref;
     if (!s.visitors.includes(p)) return done();
     out.push(el('h2', p.nature ? 'A nature lover' : GUEST[p.who]));
+    if (p.heads > 1) note(`Shops for ${p.heads} households at once.`);
     if (p.nature) note('Came to see the wild animals, and pays a quarter more than your price.');
     const things = (list) => list.map(([k, n]) => `${n} ${small(k)}`).join(' and ');
     if (p.order) note(`Fetches the order for ${p.order.town} and pays at your shop.`);
@@ -566,18 +567,19 @@ function card() {
         if (list.length > 5) note(`and ${list.length - 5} more`);
         if (!list.length) note('Nothing to do right now.');
       } else if (b.type === 'dock') {
-        const list = (o) => Object.entries(o).filter(([, q]) => q.n >= 1).map(([k, q]) => `${Math.floor(q.n)} ${small(k)}`).join(', ') || 'nothing', here = s.place === 'home' ? s.boats : s.boats.filter((o) => g.villageOf(s, o) === s);
-        note(here.length ? `${count(here.length, 'boat')} come and go here. Whoever works here brings what they leave to the barn, or straight to a workshop that needs it. Carriers of the barn bring what they load.` : 'Boats start as soon as there is a second village.');
+        const list = (o) => Object.entries(o).filter(([, q]) => q.n >= 1).map(([k, q]) => `${Math.floor(q.n)} ${small(k)}`).join(', ') || 'nothing', mine = g.boatsFrom(s);
+        note(s.villages.length > 1 ? `The landing stage of ${s.title}. Its ${mine.length > 1 ? 'boats sail' : 'boat sails'} to ${listed(mine.map((o) => g.goalOf(s, o).title)) ?? 'other villages'}. Whoever works here brings in what arrives, carriers of the barn bring what is to be loaded.` : 'Boats start as soon as there is a second village.');
+        for (const o of mine) { out.push(el('h3', `To ${g.goalOf(s, o).title}`)); note(boatNow(o)); const q = el('div', '', { className: 'pair' }); q.append(sendButton(o, card), el('button', 'Goods and times', { onclick: () => { picked = null; book = { page: 'valley', tab: 'Boats', boat: o.id }; holding = false; card(); pages(); } })); out.push(q); }
         rows.push(['Ready for boats', list(b.store)], ['Just landed', list(b.landed)], ['One boat carries', step(b).boat]); table();
-        if (s.villages.length > 1) pair(['Choose what boats carry', () => { picked = null; book = { page: 'valley', tab: 'Boats' }; }]); else pair(['Open the valley', () => { picked = null; book = { page: 'valley', tab: 'Villages' }; }]);
+        if (s.villages.length < 2) pair(['Open the valley', () => { picked = null; book = { page: 'valley', tab: 'Villages' }; }]);
         staff(b);
       } else if (b.type === 'tradepost') {
         const gone = g.onRoad(s, b), next = g.nextTrip(s, b), list = (o) => Object.entries(o).filter(([, q]) => q.n >= 1).map(([k, q]) => `${Math.floor(q.n)} ${small(k)}`).join(', ') || 'nothing';
-        note(gone ? tripNow(gone) : next ? `Next trip: ${g.NEIGHBOURS[next].name.toLowerCase()}.` : 'Write a list, and the trader sets off with a cart and your coins. What a neighbour has and pays changes from day to day.');
+        note(gone ? tripNow(gone) : next ? `Next trip: ${listed(g.stopsOf(b, next).map(placeName))}.` : 'Write a list, and the trader sets off with a cart and your coins. What a neighbour has and pays changes from day to day.');
         if (gone?.trek) meter((s.hour - gone.trek.from) / (gone.trek.back - gone.trek.from));
         if (b.last) for (const t of report(b.last)) note(t);
         rows.push(['Ready to sell', list(b.store)], ['Just brought', list(b.landed)], ['The cart holds', g.cartRoom(s, b)]); table();
-        pair(['Write a list', () => { picked = null; book = { page: 'valley', tab: 'Neighbours', at: next ?? undefined }; }]);
+        pair(['Trips', () => { picked = null; book = { page: 'valley', tab: 'Neighbours', at: 'trips' }; }], ['Lists', () => { picked = null; book = { page: 'valley', tab: 'Neighbours', at: next ? g.stopsOf(b, next)[0] : 'salt' }; }]);
         staff(b);
       } else if (b.type === 'steward') {
         steward(b, out, note, pair);
@@ -650,6 +652,16 @@ function card() {
     if (!p) return done();
     const farm = g.farmOf(s, p), n = (test) => p.cells.filter(test).length;
     out.push(el('h2', `Plot, ${p.w} × ${p.h}`));
+    // What grows here, crop by crop: how many tiles, and how far they are.
+    const kinds_ = {};
+    for (const q of p.cells) { const k = q.crop ?? q.plan; if (k) (kinds_[k] ??= []).push(q); }
+    for (const [k, list] of Object.entries(kinds_).sort(([, a], [, b]) => b.length - a.length)) {
+      const sown = list.filter((q) => q.crop), done = sown.filter((q) => q.ripe > 0).length, waits = list.length - sown.length, far = sown.length ? sown.reduce((m, q) => m + Math.min(1, q.growth), 0) / sown.length : 0, cure = list.filter((q) => q.cure).length;
+      const row = el('div', '', { className: 'grows' }), text = el('div'), bar = el('div', '', { className: 'meter' }), i = el('i'); i.style.width = `${Math.round(far * 100)}%`; bar.append(i);
+      const top = el('div', '', { className: 'line' }); top.append(el('strong', g.CROPS[k].name), el('span', `${count(list.length, 'tile')}, ${Math.round((list.length / p.cells.length) * 100)}%`));
+      text.append(top, bar, el('small', [sown.length ? (done === sown.length ? 'All ripe' : `${Math.round(far * 100)}% grown`) : '', done && done < sown.length ? `${done} ripe` : '', waits ? `${waits} still to be sown` : '', cure ? `${cure} only for the soil` : ''].filter(Boolean).join(', ')));
+      row.append(icon(`icon_${k}`, 32), text); out.push(row);
+    }
     const label = el('label', 'Worked by'), pick = el('select');
     for (const { b, why } of g.farmsFor(s, p)) { const o = el('option', `${g.nameOf(s, b)}${why ? (/room/.test(why) ? ', no room' : ', too long a way') : g.farmersOf(s, b).length ? '' : ', no farmer'}`, { value: b.id, disabled: !!why }); if (b.id === p.farm) o.setAttribute('selected', ''); pick.append(o); }
     pick.onchange = () => { const b = s.buildings.find((o) => o.id === +pick.value); g.giveTo(s, p, b); say(`${g.nameOf(s, b)} works this plot now.`); holding = false; card(); save(); };
@@ -660,7 +672,7 @@ function card() {
     if (p.gate && !g.gateFree(s, p)) note('Something stands in front of the gate you chose, so people use another one for now.');
     const grows = n((c) => c.crop && !c.ripe), ripe = n((c) => c.ripe > 0), plan = n((c) => c.plan), bare = n((c) => !c.crop && !c.plan), yours = n((c) => !c.crop && (!c.plan || c.led));
     if (slopes(p)) note(`${slopes(p)}.`);
-    if (plan) rows.push(['To be sown', plan]); if (grows) rows.push(['Growing', grows]); if (ripe) rows.push(['Ripe', ripe]); if (bare) rows.push(['Free for seeds', bare]);
+    if (bare) rows.push(['Free for seeds', count(bare, 'tile')]);
     table();
     state([p]);
     if (g.wayRound(s, p) > g.DETOUR) note(`Farmers walk ${g.wayRound(s, p)} steps around things to get here. Move the field, its gate or what stands in between.`);
@@ -875,6 +887,8 @@ function cropsPage(out) {
 }
 
 const seasonName = (id) => g.SEASONS.find((o) => o.id === id).name;
+/** One step of a share, in percent. */
+const PART = 100 / g.WHOLE;
 /** The shares every crop gets, season by season. Foremen sow by it. */
 function planPage(out) {
   const now = g.seasonOf(s).id, at = (book.season ??= now), again = (run) => () => { run(); holding = false; pages(); save(); }, plan = g.planState(s, at), sum = g.plannedIn(s, at);
@@ -887,15 +901,15 @@ function planPage(out) {
   out.push(head, el('p', on ? `The plan counts for ${list.length} of ${count(plots.length, 'plot')}. To leave a farm or a plot out, click it and choose another order under Sow again.` : `Not in use yet. ${led.length ? `Foremen look after ${led.length} of ${count(plots.length, 'plot')}.` : 'You have no foremen yet: click a farm to hire one.'}`));
   if (alone.length) out.push(el('p', `No foreman, so nothing is sown by itself: ${alone.slice(0, 3).join(', ')}${alone.length > 3 ? ` and ${alone.length - 3} more` : ''}.`, { className: 'bad' }));
   const seasons = el('div', '', { className: 'tabs' }); for (const { id, name } of g.SEASONS) { const b = el('button', id === now ? `${name}, now` : name, { onclick: () => { book.season = id; holding = false; pages(); } }); b.setAttribute('aria-pressed', id === at); seasons.append(b); } out.push(seasons);
-  const facts = el('dl'); for (const [k, n] of [['Planned', `${sum * 10}%`], ['Left over for what is needed', `${100 - sum * 10}%`], ...(plan.heals && at === now ? [['Tired soil that gets beans or rests, outside the plan', count(plan.heals, 'tile')]] : [])]) facts.append(el('dt', k), el('dd', n)); out.push(facts);
+  const facts = el('dl'); for (const [k, n] of [['Planned', `${sum * PART}%`], ['Left over for what is needed', `${100 - sum * PART}%`], ...(plan.heals && at === now ? [['Tired soil that gets beans or rests, outside the plan', count(plan.heals, 'tile')]] : [])]) facts.append(el('dt', k), el('dd', n)); out.push(facts);
   const before = g.SEASONS[(g.SEASONS.findIndex((o) => o.id === at) + 3) % 4].id, tools = el('div', '', { className: 'tabs' });
   tools.append(el('button', 'Take over what grows now', { onclick: again(() => g.planAsSown(s, at)) }), el('button', `Same as ${seasonName(before).toLowerCase()}`, { disabled: !g.plannedIn(s, before), onclick: again(() => g.copyPlan(s, before, at)) }), el('button', 'Clear', { disabled: !sum, onclick: again(() => g.clearPlan(s, at)) })); out.push(tools);
   const spot = at === now;
   for (const { k, share, tiles, real, room, why } of [...plan.crops].sort((a, b) => b.share - a.share || b.tiles - a.tiles)) {
     const cold = why === 'cold' || (at === 'winter' && !g.CROPS[k].hardy), row = el('div', '', { className: `row share${share ? '' : ' none'}` }), text = el('div'), bar = el('div', '', { className: 'meter' }), fillUp = el('i'), mark = el('b'), set = el('div', '', { className: 'set' });
-    fillUp.style.width = `${Math.min(100, real * 100)}%`; bar.append(fillUp); if (share) { mark.style.left = `calc(${share * 10}% - 2px)`; bar.append(mark); }
+    fillUp.style.width = `${Math.min(100, real * 100)}%`; bar.append(fillUp); if (share) { mark.style.left = `calc(${share * PART}% - 2px)`; bar.append(mark); }
     text.append(el('strong', g.CROPS[k].name), ...(on ? [bar] : []), el('p', [on ? `Grows on ${Math.round(real * 100)}% now, ${count(tiles, 'tile')}` : '', why === 'land' ? `Only ${Math.floor(room * 100)}% of these fields suit it, the rest goes to what is needed` : cold ? (at === 'winter' ? 'Too cold for it, except near a greenhouse' : 'Would not ripen before winter') : g.CROPS[k].best === at ? 'Its best season' : ''].filter(Boolean).join('. ') || g.CROPS[k].note.split('.')[0]));
-    set.append(el('button', '−', { ariaLabel: `Less ${small(k)}`, disabled: !share, onclick: again(() => g.setShare(s, at, k, share - 1)) }), el('span', `${share * 10}%`), el('button', '+', { ariaLabel: `More ${small(k)}`, disabled: sum >= 10, onclick: again(() => g.setShare(s, at, k, share + 1)) }));
+    set.append(el('button', '−', { ariaLabel: `Less ${small(k)}`, disabled: !share, onclick: again(() => g.setShare(s, at, k, share - 1)) }), el('span', `${share * PART}%`), el('button', '+', { ariaLabel: `More ${small(k)}`, disabled: sum >= g.WHOLE, onclick: again(() => g.setShare(s, at, k, share + 1)) }));
     row.append(icon(`icon_${k}`, 40), text, set); out.push(row);
   }
   if (on && spot) out.push(el('p', 'The green bar is what grows now, the line is your plan.'));
@@ -1145,28 +1159,57 @@ function valleyPage(out) {
       row('icon_map', s.seen[id] ? `New village in the ${g.LANDS[id].name.toLowerCase()}` : g.LANDS[id].name, s.seen[id] ? [`It will be called ${o.title}. A boat brings two families, and a landing stage, a barn, a builders\' yard, a well, a farm and two huts are ready when they arrive. Then you can build here as you do at home. This takes:`, list] : 'Not explored yet. Send someone there from the Map tab.', button('Start village', can, () => { const r = g.found(s, id); if (!r.ok) return say(r.why); const b = r.village.buildings.find((q) => q.type === 'barn'); camera.x = b.x + 2; camera.y = b.y + 3; v.keep(); book = null; })).classList.toggle('up', !!s.seen[id]);
     }
   } else {
-    if (!s.boats.length) return out.push(el('p', 'Boats sail as soon as there is a second village. Every new village brings its own.'));
-    out.push(el('p', 'Every village has a boat to your first village and back. Choose for each good which way it goes. What a village needs for itself is never taken.'));
-    if (!s.boats.some((b) => b.id === book.boat)) book.boat = s.boats[0].id;
-    if (s.boats.length > 1) { const pick = el('div', '', { className: 'tabs' }); for (const b of s.boats) { const o = el('button', g.villageOf(s, b).title, { onclick: again(() => { book.boat = b.id; }) }); o.setAttribute('aria-pressed', b.id === book.boat); pick.append(o); } out.push(pick); }
-    const boat = s.boats.find((b) => b.id === book.boat), n = g.villageOf(s, boat), first = g.capital(s), load = boat.load.filter((o) => o.n >= 1).map((o) => `${Math.round(o.n)} ${small(o.good)}`).join(', ');
-    row('icon_boat', `Boat of ${n.title}`, `${boat.way.length ? `On the way to ${boat.at === 'home' ? n.title : first.title}` : `Loading in ${boat.at === 'home' ? first.title : n.title}`}. On board: ${load || 'nothing'}.`, visit(boat.x, boat.y));
-    for (const [k, o] of Object.entries(g.GOODS)) {
-      const has = (q) => Math.floor(g.OUTSIDE.includes(k) ? q[k] : q.goods[k].n);
-      if (!n.route.out[k] && !n.route.in[k] && !has(first) && !has(n) && !(g.CROPS[k] && g.open(s, k)) && !s.made[k]) continue;
-      const pick = el('select', '', { ariaLabel: `Where ${o.name.toLowerCase()} go` }), now = n.route.out[k] ? 'out' : n.route.in[k] ? 'in' : '';
-      pick.append(el('option', 'Stays', { value: '' }), el('option', `To ${first.title}`, { value: 'out' }), el('option', `To ${n.title}`, { value: 'in' }));
-      for (const q of pick.options) if (q.value === now) q.setAttribute('selected', '');
-      pick.onchange = again(() => { delete n.route.out[k]; delete n.route.in[k]; if (pick.value) n.route[pick.value][k] = true; });
-      row(`icon_${k}`, o.name, `${has(first)} in ${first.title}, ${has(n)} in ${n.title}`, pick);
-    }
+    if (!s.boats.length) return out.push(el('p', 'Boats sail as soon as there is a second village. Every landing stage has boats of its own.'));
+    boatsPage(out, again, row, visit);
   }
 }
+/** A list to choose from. */
+function choice(label, options, now, run) {
+  const pick = el('select', '', { ariaLabel: label });
+  for (const [value, text] of options) { const o = el('option', text, { value: String(value) }); if (String(value) === String(now)) o.setAttribute('selected', ''); pick.append(o); }
+  pick.onchange = () => run(options.find(([value]) => String(value) === pick.value)[0]);
+  return pick;
+}
+const SAILS = { full: 'When it is well loaded', 1: 'Every day', 2: 'Every 2 days', 3: 'Every 3 days', 6: 'Once a season', hand: 'Only when I send it' };
+const hoursText = (h) => (h > 36 ? `${Math.round(h / 24)} days` : count(Math.max(1, Math.ceil(h)), 'hour'));
+/** What a boat is doing, in one sentence. */
+function boatNow(boat) {
+  const from = g.startOf(s, boat).title, to = g.goalOf(s, boat).title, load = boat.load.filter((o) => o.n >= 1).map((o) => `${Math.round(o.n)} ${small(o.good)}`).join(', '), when = boat.when ?? 'full';
+  if (g.atStart(s, boat)) return `Loading in ${from}. On board: ${load || 'nothing yet'}. ${boat.go ? 'It sails in a moment.' : when === 'hand' ? 'It waits until you send it.' : when === 'full' ? 'It sails as soon as it is well loaded, or after a few hours.' : g.sailsIn(s, boat) ? `It sails in ${hoursText(g.sailsIn(s, boat))}.` : 'It sails as soon as something is on board.'}`;
+  return boat.load.length ? `On the way to ${to} with ${load}.` : `On the way back to ${from}.${boat.go ? ' Then it goes again.' : ''}`;
+}
+const sendButton = (boat, after) => el('button', boat.go ? 'Call it off' : g.atStart(s, boat) ? 'Send it now' : 'Send it again when it is back', { onclick: () => { if (boat.go) delete boat.go; else { const r = g.sendBoat(s, boat); sound.play(r.ok ? 'pop' : 'no'); say(r.ok ? (g.atStart(s, boat) ? `The boat sets off for ${g.goalOf(s, boat).title}.` : 'It goes again as soon as it is back.') : `${r.why}.`); } holding = false; after(); save(); } });
+/** The boats of one landing stage: what they take along, and when they sail. */
+function boatsPage(out, again, row, visit) {
+  const clicked = s.boats.find((b) => b.id === book.boat), from = clicked ? g.startOf(s, clicked) : s, mine = g.boatsFrom(from), at = from.buildings.find((b) => b.type === 'dock' && b.built >= 1);
+  const towns = el('div', '', { className: 'tabs' }); for (const n of s.villages) { const o = el('button', `From ${n.title}`, { onclick: again(() => { book.boat = g.boatsFrom(n)[0]?.id; if (!book.boat) say(`${n.title} needs a landing stage first.`); }) }); o.setAttribute('aria-pressed', n === from); towns.append(o); } out.push(towns);
+  if (!at) return out.push(el('p', `${from.title} needs a landing stage before boats can sail from here.`));
+  if (!mine.length) return out.push(el('p', 'The other village has no landing stage.'));
+  const boat = mine.includes(clicked) ? clicked : mine[0], to = g.goalOf(s, boat), list = g.cargoOf(s, boat), room = g.boatRoom(s, boat);
+  if (mine.length > 1) { const pick = el('div', '', { className: 'tabs' }); for (const b of mine) { const o = el('button', `To ${g.goalOf(s, b).title}`, { onclick: again(() => { book.boat = b.id; }) }); o.setAttribute('aria-pressed', b === boat); pick.append(o); } out.push(pick); }
+  out.push(el('h3', `${from.title} to ${to.title}`));
+  row('icon_boat', `Holds ${room} goods`, boatNow(boat), visit(at.x + 1, at.y + 1));
+  const when = el('label', 'Sails '); when.append(choice('When the boat sails', g.SAILS.map((k) => [k, SAILS[k]]), boat.when ?? 'full', (k) => again(() => g.setSail(s, boat, k))())); out.push(when);
+  const go = el('div', '', { className: 'tabs' }); go.append(sendButton(boat, pages)); out.push(go);
+  const has = (q, k) => Math.floor(g.OUTSIDE.includes(k) ? q[k] : q.goods[k].n), names = (k) => `${has(from, k)} in ${from.title}, ${has(to, k)} in ${to.title}`;
+  const amounts = [...new Set([5, 10, 20, 40, 60, 100, 150, 200].filter((n) => n < room).concat(room))], put = (k, n) => again(() => { if (g.setCargo(s, boat, k, n)) say(`${to.title} no longer sends ${small(k)} here, or it would go back and forth.`); });
+  const all = Object.keys(g.GOODS), on = all.filter((k) => list[k]), here = on.filter((k) => list[k] !== true || has(from, k) || has(to, k) || at.store[k]?.n >= 1), later = on.filter((k) => !here.includes(k));
+  const fixed = on.reduce((n, k) => n + (list[k] === true ? 0 : list[k]), 0);
+  out.push(el('h3', 'On this boat'), el('p', on.length ? `Choose how many go on each trip. "What they need" fills up ${to.title} and then stops. What ${from.title} needs for itself stays.` : 'Nothing yet. Add goods below.'));
+  if (fixed > room) out.push(el('p', `That is ${fixed} a trip, and the boat holds ${room}. The rest goes next time.`, { className: 'bad' }));
+  for (const k of here) { const ready = Math.floor((at.store[k]?.n ?? 0)), now = list[k]; row(`icon_${k}`, g.GOODS[k].name, `${names(k)}${ready ? `. ${ready} ready at the landing stage` : ''}`, choice(`How many ${small(k)}`, [[true, 'What they need'], ...[...new Set([...amounts, ...(now === true ? [] : [now])])].sort((a, b) => a - b).map((n) => [n, `${n} a trip`]), ['', 'Take it off']], now, (n) => put(k, n || null)())); }
+  if (later.length) out.push(el('p', `Also, as soon as there is any: ${later.map(small).join(', ')}.`));
+  if (on.length) { const clear = el('div', '', { className: 'tabs' }); clear.append(el('button', 'Take everything off', { onclick: again(() => { for (const k of on) g.setCargo(s, boat, k, null); }) })); out.push(clear); }
+  const off = all.filter((k) => !list[k] && (has(from, k) || (g.CROPS[k] && g.open(s, k)) || s.made[k]));
+  if (off.length) out.push(el('h3', 'Add goods'));
+  for (const k of off.sort((a, b) => has(from, b) - has(from, a))) row(`icon_${k}`, g.GOODS[k].name, names(k), el('button', 'Add', { ariaLabel: `Add ${small(k)}`, onclick: put(k, true) }));
+}
+const placeName = (id) => g.NEIGHBOURS[id].name.toLowerCase(), daysText = (n) => (n === 1 ? '1 day' : `${Math.round(n * 2) / 2} days`);
 /** Where the trader is, in one sentence. */
 function tripNow(p) {
-  const { to, leg, dealt } = p.haul, name = g.NEIGHBOURS[to].name.toLowerCase();
-  if (!p.trek) return leg === 'out' ? `${p.name} sets off for the ${name}.` : `${p.name} is back from the ${name} and brings the cart to the post.`;
-  return `${p.name} is ${dealt ? 'on the way back from' : 'on the way to'} the ${name}, home again in about ${count(Math.max(1, Math.round(p.trek.back - s.hour)), 'hour')}.`;
+  const { to, leg, dealt, stops = [to] } = p.haul, next = stops.slice(stops.indexOf(to) + 1);
+  if (!p.trek) return leg === 'out' ? `${p.name} sets off for the ${listed(stops.map(placeName))}.` : `${p.name} is back and brings the cart to the merchant house.`;
+  return `${p.name} is ${dealt ? 'on the way back from' : 'on the way to'} the ${placeName(to)}${next.length && !dealt ? `, then the ${listed(next.map(placeName))}` : ''}. Home again in about ${hoursText(Math.max(1, p.trek.back - s.hour))}.`;
 }
 /** What came out of the last trip. */
 function report(o) {
@@ -1178,9 +1221,12 @@ function report(o) {
 }
 /** Lists for the trader: what to buy in another village, and what to sell there. */
 function neighboursPage(out, s, again) {
-  if (!g.NEIGHBOURS[book.at]) book.at = 'salt';
-  const id = book.at, o = g.NEIGHBOURS[id], m = g.marketOf(s, id), b = g.postOf(s), gone = b && g.onRoad(s, b), pick = el('div', '', { className: 'tabs' });
-  for (const [k, q] of Object.entries(g.NEIGHBOURS)) { const t = el('button', q.name, { onclick: again(() => { book.at = k; }) }); t.setAttribute('aria-pressed', k === id); pick.append(t); }
+  const b = g.postOf(s), gone = b && g.onRoad(s, b), pick = el('div', '', { className: 'tabs' });
+  if (!g.NEIGHBOURS[book.at] && !(b && book.at === 'trips')) book.at = b && g.tripsOf(b).length ? 'trips' : 'salt';
+  if (b) { const t = el('button', 'Trips', { onclick: again(() => { book.at = 'trips'; }) }); t.setAttribute('aria-pressed', book.at === 'trips'); pick.append(t); }
+  for (const [k, q] of Object.entries(g.NEIGHBOURS)) { const t = el('button', q.name, { onclick: again(() => { book.at = k; }) }); t.setAttribute('aria-pressed', k === book.at); pick.append(t); }
+  if (book.at === 'trips') { out.push(pick); return tripsPage(out, s, b, gone, again); }
+  const id = book.at, o = g.NEIGHBOURS[id], m = g.marketOf(s, id);
   out.push(pick, el('p', `${o.text} ${o.days === 0.5 ? 'Half a day' : o.days === 1 ? 'A day' : `${o.days} days`} each way. ${m.trust ? `Trust: ${m.trust < 25 ? 'just beginning' : m.trust < 60 ? 'growing' : m.trust < 90 ? 'good' : 'full'}. Every trade makes their goods a little cheaper.` : 'They don\'t know you yet. Every trade makes their goods a little cheaper.'}`));
   if (!b) { const site = s.buildings.find((q) => q.type === 'tradepost'); out.push(el('p', site ? 'The builders are still at work on the merchant house.' : 'Build a merchant house to send a trader there.')); if (!site) out.push(el('button', 'Build one', { onclick: () => choose('tradepost', 'homes') })); }
   const plan = b && g.planOf(b, id), used = (list) => Object.values(list).reduce((n, q) => n + (q.n ?? q), 0);
@@ -1191,25 +1237,48 @@ function neighboursPage(out, s, again) {
   /** A number with a button on each side. */
   const turn = (label, text, less, more) => { const t = el('div', '', { className: 'set' }); t.append(el('button', '−', { ariaLabel: `Less: ${label}`, disabled: !less, onclick: again(less ?? (() => {})) }), el('span', text), el('button', '+', { ariaLabel: `More: ${label}`, disabled: !more, onclick: again(more ?? (() => {})) })); return t; };
   const line = (k, text, ...sets) => { const r = el('div', '', { className: 'row price' }), t = el('div'), side = el('div'); t.append(el('strong', g.GOODS[k].name), ...text.map((q) => el('p', q))); side.append(...sets); r.append(icon(`icon_${k}`, 44), t, side); out.push(r); };
-  const room = b ? g.cartRoom(s, b) : 0;
+  const room = b ? g.cartRoom(s, b) : 0, by = room > 300 ? 50 : room > 100 ? 20 : room > 60 ? 10 : 5;
   out.push(el('h3', 'Buy there'));
   if (b) out.push(el('p', `${used(plan.buy)} of ${room} on the cart. Set how many to bring, and the highest price for one.`));
   for (const k of Object.keys(o.sells)) {
     const now = g.askedAt(s, id, k), q = plan?.buy[k], n = q?.n ?? 0;
-    line(k, [USES[k], `${coins(now)} each today, ${Math.floor(m.stock[k])} in stock. You have ${Math.floor(s.goods[k].n)}`], ...(b ? [turn(`${small(k)} to buy`, n, n && (() => g.setBuy(s, b, id, k, n - 5)), used(plan.buy) < room && (() => g.setBuy(s, b, id, k, n + 5))), ...(q ? [el('small', 'At most, each'), turn(`highest price for ${small(k)}`, q.most, q.most > 1 && (() => g.setBuy(s, b, id, k, n, q.most - 1)), () => g.setBuy(s, b, id, k, n, q.most + 1))] : [])] : []));
+    line(k, [USES[k], `${coins(now)} each today, ${g.stockAt(s, id, k)} in stock. You have ${Math.floor(s.goods[k].n)}`], ...(b ? [turn(`${small(k)} to buy`, n, n && (() => g.setBuy(s, b, id, k, n - by)), used(plan.buy) < room && (() => g.setBuy(s, b, id, k, n + by))), ...(q ? [el('small', 'At most, each'), turn(`highest price for ${small(k)}`, q.most, q.most > 1 && (() => g.setBuy(s, b, id, k, n, q.most - 1)), () => g.setBuy(s, b, id, k, n, q.most + 1))] : [])] : []));
   }
   out.push(el('h3', 'Sell there'));
   if (b) out.push(el('p', `${used(plan.sell)} of ${room} on the cart. Carriers of the barn bring the goods to the post. What the families need stays.`));
   for (const k of o.wants) {
     const n = plan?.sell[k] ?? 0, has = Math.floor(s.goods[k].n);
     if (!has && !s.made[k] && !n && !(g.CROPS[k] && g.open(s, k))) continue;
-    line(k, [`They pay ${coins(g.paidAt(s, id, k, s.goods[k].q))} each today and take ${Math.floor(m.needs[k])}. You have ${has}`], ...(b ? [turn(`${small(k)} to sell`, n, n && (() => g.setSell(s, b, id, k, n - 5)), used(plan.sell) < room && (() => g.setSell(s, b, id, k, n + 5)))] : []));
+    line(k, [`They pay ${coins(g.paidAt(s, id, k, s.goods[k].q))} each today and take ${g.needAt(s, id, k)}. You have ${has}`], ...(b ? [turn(`${small(k)} to sell`, n, n && (() => g.setSell(s, b, id, k, n - by)), used(plan.sell) < room && (() => g.setSell(s, b, id, k, n + by)))] : []));
   }
   if (!b) return;
-  const ready = g.listed(b, id), foot = el('div', '', { className: 'tabs foot' }), send = el('button', plan.go ? 'Call the trip off' : 'Send the trader once', { disabled: !ready, onclick: again(() => { plan.go = !plan.go; if (plan.go) say(gone ? 'The trader goes there after this trip.' : 'The trader gets ready.'); }) }), repeat = el('button', plan.again ? 'Repeats: yes' : 'Repeats: no', { disabled: !ready, onclick: again(() => { plan.again = !plan.again; }) });
-  repeat.setAttribute('aria-pressed', plan.again); foot.append(send, repeat);
-  out.push(foot, el('p', used(plan.buy) ? 'With repeats on, the trader goes again as soon as half of something on the list is used up, and fills up what is missing.' : 'With repeats on, the trader goes again as soon as everything to sell is there.'));
-  if (b.last?.to === id) out.push(...report(b.last).map((t) => el('p', t)));
+  const ready = g.listed(b, id), trips = g.tripsOf(b).filter((t) => t.stops.includes(id)), foot = el('div', '', { className: 'tabs foot' });
+  foot.append(el('button', 'Send the trader now', { disabled: !ready, onclick: again(() => { const t = g.tripsOf(b).find((q) => q.stops.length === 1 && q.stops[0] === id) ?? g.addTrip(s, b, [id]); t.go = true; say(gone ? 'The trader goes there after this trip.' : 'The trader gets ready.'); }) }), el('button', trips.length ? 'See the trips' : 'Plan a trip there', { disabled: !ready && !trips.length, onclick: again(() => { if (!trips.length) g.addTrip(s, b, [id], 'need'); book.at = 'trips'; }) }));
+  out.push(foot, el('p', trips.length ? `Part of ${count(trips.length, 'trip')}. Under Trips you choose when the trader goes, and which places come one after the other.` : 'Under Trips you choose when the trader goes, and which places come one after the other.'));
+  if (b.last?.stops?.includes(id)) out.push(...report(b.last).map((t) => el('p', t)));
+}
+const SETS = { need: 'When something is needed', 1: 'Every day', 2: 'Every 2 days', 3: 'Every 3 days', 6: 'Once a season', hand: 'Only when I send it' };
+/** The trader's trips: which places one after the other, and when. */
+function tripsPage(out, s, b, gone, again) {
+  const trips = g.tripsOf(b), next = g.nextTrip(s, b), ids = Object.keys(g.NEIGHBOURS);
+  out.push(el('p', `Each trip can go to several places, one after the other. The wagon holds ${g.cartRoom(s, b)} goods. What to buy and sell is on the list of each place.`));
+  if (!vil.workersOf(s, b).length) { const hire = vil.canHire(s, b); out.push(el('p', 'Nobody works at the merchant house yet.', { className: 'bad' })); if (hire.ok) out.push(hireButton(b, () => { pages(); panels(); })); }
+  if (gone) out.push(el('p', tripNow(gone)));
+  trips.forEach((t, i) => {
+    const box = el('div', '', { className: 'trip' }), head = el('div', '', { className: 'bar' }), stops = el('div', '', { className: 'stops' }), busy = gone?.haul.trip === t.id, todo = g.stopsOf(b, t);
+    head.append(el('strong', `${i + 1}. ${t.stops.map((id) => g.NEIGHBOURS[id].name).join(', then ')}`), cross(again(() => g.dropTrip(b, t)))); head.lastChild.setAttribute('aria-label', 'Remove this trip');
+    for (let n = 0; n < Math.min(ids.length, t.stops.length + 1); n++) stops.append(choice(`Stop ${n + 1}`, [...(n || t.stops.length > 1 ? [['', n < t.stops.length ? 'Leave it out' : 'Add a stop']] : []), ...ids.map((id) => [id, g.NEIGHBOURS[id].name])], t.stops[n] ?? '', (id) => again(() => g.setStop(t, n, id))()));
+    const when = el('label', 'Goes '); when.append(choice('When this trip starts', g.SETS.map((k) => [k, SETS[k]]), t.when, (k) => again(() => { t.when = k; })()));
+    const says = !todo.length ? 'Nothing to do there yet. Write a list for one of these places.' : busy ? 'Under way now.' : t.go ? (gone ? 'Comes next, as soon as the trader is back.' : 'The trader gets ready.') : t.when === 'hand' ? 'Waits until you send it.' : t.when > 0 ? (g.tripIn(s, t) ? `Goes again in ${hoursText(g.tripIn(s, t))}.` : 'Due now.') : t === next ? 'Something is needed, so this one comes next.' : 'Nothing is needed right now.', skip = t.stops.filter((id) => !todo.includes(id));
+    const list = (what, get) => todo.flatMap((id) => Object.entries(b.plans[id][what]).map(([k, o]) => `${get(o)} ${small(k)}`)).join(', '), buys = list('buy', (o) => o.n), sells = list('sell', (o) => o);
+    const acts = el('div', '', { className: 'tabs' }); acts.append(el('button', t.go ? 'Call it off' : busy ? 'Send it again' : 'Send it now', { disabled: !todo.length, onclick: again(() => { if (t.go) delete t.go; else t.go = true; }) }), ...t.stops.map((id) => el('button', `List: ${placeName(id)}`, { onclick: again(() => { book.at = id; }) })), ...(i ? [el('button', 'Move up', { onclick: again(() => g.tripUp(b, t)) })] : []));
+    box.append(head, stops, when, el('p', `${daysText(g.daysOf(todo.length ? todo : t.stops))} there and back. ${says}${todo.length && skip.length ? ` No list for the ${listed(skip.map(placeName))}, so the trader leaves it out.` : ''}`), ...(sells ? [el('p', `Sells: ${sells}.`)] : []), ...(buys ? [el('p', `Buys: ${buys}.`)] : []), acts);
+    const load = todo.reduce((n, id) => n + Object.values(b.plans[id].sell).reduce((m, o) => m + o, 0), 0); if (load > g.cartRoom(s, b)) box.append(el('p', `${load} goods to sell are too many for one trip. The first places come first.`, { className: 'bad' }));
+    out.push(box);
+  });
+  out.push(el('button', 'Add a trip', { className: 'hire', onclick: again(() => g.addTrip(s, b, [ids.find((id) => g.listed(b, id) && !trips.some((t) => t.stops.includes(id))) ?? ids[0]])) }));
+  out.push(el('p', '"When something is needed": the trader goes when half of a good on the lists is used up, or when everything to sell is there. Trips you send by hand come first, and bring everything on the lists.'));
+  if (b.last) out.push(el('h3', `Last trip${b.last.stops ? `: ${b.last.stops.map((id) => g.NEIGHBOURS[id].name).join(', ')}` : ''}`), ...report(b.last).map((t) => el('p', t)));
 }
 const USES = { salt: 'For pickles, and for homes', glass: 'For jars, manors and the greenhouse', tea: 'For homes, and for guests at the inn', nutcake: 'For homes and the farm shop', lemon: 'For homes, and for lemonade from the fruit press', spice: 'For homes, and for finer stew, soup and cake' };
 /** Moves the camera to a building and opens its card. */

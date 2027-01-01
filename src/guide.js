@@ -131,7 +131,7 @@ export const EXPLAIN = {
   pottery: ['Clay and jars', 'The pottery needs clay from a clay pit and a little wood. Juice, jam and pickles need its jars.'],
   press: ['The fruit press', 'Fills fruit into jars as juice. Guests drink it at the inn.'],
   pickler: ['Pickles', 'Vegetables, jars and a little salt become pickles, which never go bad. Your trader buys the salt.'],
-  tradepost: ['The merchant house', 'Its trader travels to other villages. You write the list under Valley, Neighbours: what to buy, and what to sell there.'],
+  tradepost: ['The merchant house', 'Its trader travels to other villages. Under Valley, Neighbours you write a list for each place, and plan the trips.'],
   weaver: ['Clothes', 'Flax becomes linen here, and a tailor makes clothes from it. Townhouses want them.'],
   school: ['The school', 'A teacher from a townhouse earns knowledge. Choose what to learn under Village, Knowledge.'],
   dock: ['The landing stage', 'Boats carry goods between your villages. Each village needs one, with someone who works there.'],

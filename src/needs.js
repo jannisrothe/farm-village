@@ -4,7 +4,7 @@ import { step } from './upgrades.js';
 import { homes, livedIn, open, plotTiles, takes, yieldOf } from './rules.js';
 import { between, buyers, inns, shopsOf, pricesOf } from './shop.js';
 import { asked } from './valley.js';
-import { listed } from './trade.js';
+import { stopsOf } from './trade.js';
 import { PROJECTS, lacking } from './projects.js';
 import { needsOf, extrasOf, workersOf, growsOn, tooCold, MEALS } from './village.js';
 
@@ -44,7 +44,7 @@ export function balance(s) {
   for (const [k, n] of Object.entries(asked(s))) add(need, k, n);
   for (const b of s.buildings) {
     if (PROJECTS[b.type] && b.built < 1) for (const [k, n] of lacking(b)) add(need, k, n);
-    for (const id of Object.keys(b.plans ?? {})) if (listed(b, id) && (b.plans[id].go || b.plans[id].again)) for (const [k, n] of Object.entries(b.plans[id].sell)) add(need, k, n);
+    for (const id of new Set((b.trips ?? []).filter((t) => t.go || t.when !== 'hand').flatMap((t) => stopsOf(b, t)))) for (const [k, n] of Object.entries(b.plans[id].sell)) add(need, k, n);
   }
   // From the finished goods back to the field: what is missing has to be made, as far as the workshops manage.
   for (const k of Object.keys(GOODS).sort((a, b) => deep(b) - deep(a))) {

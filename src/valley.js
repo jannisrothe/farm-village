@@ -149,7 +149,7 @@ export function found(s, id) {
   [barn, yard, dock, farm].forEach((b, n) => { v.people[n].job = b.id; });
   // Everything the shop sells goes home, materials and bread come here. All of this can be changed.
   v.route = { out: Object.fromEntries(Object.keys(GOODS).filter((k) => (GOODS[k].sell || k === 'wheat') && !GOODS[k].far && !['bread', 'jars'].includes(k)).map((k) => [k, true])), in: { ...Object.fromEntries(ABROAD.map((k) => [k, true])), bread: true, jars: true, planks: true, bricks: true, wood: true } };
-  s.boats.push({ id: s.next++, village: v.id, at: 'home', x: 0, y: 0, dir: 'down', way: [], load: [], waited: 0, dock: false });
+  s.boats.push(newBoat(s, v, 'in'), newBoat(s, v, 'out'));
   touch();
   tell(dx, dy, `${v.title} is founded. Two families came along on the boat`, 'done');
   return { ok: true, village: v };
@@ -161,22 +161,55 @@ export const gateOf = (s) => (s.place === 'home' ? [GATE.x, GATE.y] : doorOf(s.b
 const BOAT = 20; // tiles an hour
 const dockOf = (s) => ready(s, 'dock')[0];
 export const villageOf = (s, boat) => s.villages.find((v) => v.id === boat.village);
+/** Every landing stage has boats of its own, one for each village it sends goods to. side: 'in' goes from the first village to another one, 'out' from there to the first. */
+const newBoat = (s, v, side) => ({ id: s.next++, village: v.id, side, at: side === 'in' ? 'home' : 'away', x: 0, y: 0, dir: 'down', way: [], load: [], waited: 0, dock: false });
+export const startOf = (s, boat) => (boat.side === 'in' ? capital(s) : villageOf(s, boat));
+export const goalOf = (s, boat) => (boat.side === 'in' ? villageOf(s, boat) : capital(s));
+/** Where a boat lies, or which village it has just left. */
+const hereOf = (s, boat) => (boat.at === 'home' ? capital(s) : villageOf(s, boat));
+export const atStart = (s, boat) => !boat.way.length && hereOf(s, boat) === startOf(s, boat);
+/** What a boat takes along: each good with a number for every trip, or true for as much as they need over there. */
+export const cargoOf = (s, boat) => villageOf(s, boat).route[boat.side];
+/** Puts a good on a boat or takes it off. What comes from over there is not sent back: then the other boat leaves it. Returns true if that happened. */
+export function setCargo(s, boat, good, n) {
+  const { route } = villageOf(s, boat), other = route[boat.side === 'in' ? 'out' : 'in'], both = !!n && !!other[good];
+  if (n) route[boat.side][good] = n; else delete route[boat.side][good];
+  if (both) delete other[good];
+  return both;
+}
+/** When a boat sails: as soon as it is well loaded, every so many days, or only when it is sent. */
+export const SAILS = ['full', 1, 2, 3, 6, 'hand'];
+export const setSail = (s, boat, when) => { boat.when = when; delete boat.go; };
+/** Hours until the next trip of a boat with fixed days. */
+export const sailsIn = (s, boat) => (boat.when > 0 ? Math.max(0, (boat.last ?? -1e9) + boat.when * DAY - s.hour) : 0);
+/** Sends a boat with what is ready. One that is under way goes again as soon as it is back. */
+export function sendBoat(s, boat) {
+  const start = startOf(s, boat);
+  if (!Object.keys(cargoOf(s, boat)).length) return no('Choose what it takes along first');
+  if (atStart(s, boat) && loadOf(boat) < 1 && !(sum(dockOf(start)?.store ?? {}) >= 1)) return no('Nothing is ready yet. Carriers of the barn bring it to the landing stage');
+  boat.go = true;
+  return yes;
+}
 const loadOf = (boat) => boat.load.reduce((n, o) => n + o.n, 0);
+const aboard = (boat, good) => boat.load.reduce((n, o) => n + (o.good === good ? o.n : 0), 0);
+export const boatRoom = (s, boat) => step(dockOf(startOf(s, boat)) ?? { type: 'dock' }).boat;
 /** How much of a good a village still takes in, with everything on the way there. */
 function wanted(s, to, good) {
-  const dock = dockOf(to), afloat = s.boats.filter((b) => b.load.length && (b.at === 'home' ? villageOf(s, b) === to : to === capital(s))).reduce((n, b) => n + b.load.filter((o) => o.good === good).reduce((m, o) => m + o.n, 0), 0);
+  const dock = dockOf(to), afloat = s.boats.reduce((n, b) => n + (goalOf(s, b) === to ? aboard(b, good) : 0), 0);
   const there = (OUTSIDE.includes(good) ? to[good] : to.goods[good].n) + (dock?.landed[good]?.n ?? 0) + afloat;
   return Math.max(0, target(to, good) - there);
 }
 const target = (to, good) => (GOODS[good].far ? 24 : to.place === 'home' ? 160 : OUTSIDE.includes(good) ? 80 : 40);
-/** Whatever the other side has least of goes first, the more valuable good if both are short. */
-const rank = (s, to, good) => wanted(s, to, good) / target(to, good) + (GOODS[good]?.price ?? 0) / 100;
-/** The other end of every boat route from this village, with the goods that go there. */
-const ends = (s) => (s.place === 'home' ? s.villages.slice(1).map((v) => [v, v.route.in]) : [[capital(s), s.route.out]]).filter(([to]) => dockOf(to));
+/** How much of a good this boat still waits for. While it is away, the next load is made ready. */
+const missing = (s, boat, good) => { const n = cargoOf(s, boat)[good]; return !n ? 0 : n === true ? wanted(s, goalOf(s, boat), good) : Math.max(0, n - (hereOf(s, boat) === startOf(s, boat) && !boat.way.length ? aboard(boat, good) : 0)); };
+/** Numbers of your own come first, then whatever the other side has least of, the more valuable good if both are short. */
+const rank = (s, boat, good) => (cargoOf(s, boat)[good] === true ? missing(s, boat, good) / target(goalOf(s, boat), good) + (GOODS[good]?.price ?? 0) / 100 : 9);
+/** The boats that start here. */
+export const boatsFrom = (s) => s.boats.filter((b) => startOf(s, b) === s && dockOf(goalOf(s, b)));
 /** What the other villages still want from here. */
 export function asked(s) {
   const need = {};
-  if (dockOf(s)) for (const [to, list] of ends(s)) for (const k of Object.keys(list)) if (list[k]) need[k] = (need[k] ?? 0) + wanted(s, to, k);
+  if (dockOf(s)) for (const boat of boatsFrom(s)) for (const k of Object.keys(cargoOf(s, boat))) need[k] = (need[k] ?? 0) + missing(s, boat, k);
   return need;
 }
 /** What a landing stage wants from the barn. */
@@ -186,16 +219,25 @@ export function shipments(s, dock) {
   const goods = Object.entries(need).map(([good, n]) => ({ good, n: Math.floor(Math.min(left, n - (dock.store[good]?.n ?? 0) - carried(good), spare(s, good, dock))) })).filter((o) => o.n >= 1).sort((a, b) => b.n * (GOODS[b.good]?.price ?? 2) - a.n * (GOODS[a.good]?.price ?? 2));
   return { room: Math.max(0, left), goods };
 }
-/** The water next to a landing stage, clear of everything. */
-export function berth(s, dock) {
-  const { w, h } = BUILDINGS.dock, cx = dock.x + w / 2, cy = dock.y + h / 2;
-  let best = null;
-  for (let y = dock.y - 4; y < dock.y + h + 4; y++) for (let x = dock.x - 4; x < dock.x + w + 4; x++) {
+/** The water next to a landing stage, clear of everything. Every boat that comes here has a place of its own. */
+export function berth(s, dock, boat = null) {
+  const { w, h } = BUILDINGS.dock, cx = dock.x + w / 2, cy = dock.y + h / 2, spots = new Map();
+  for (let y = dock.y - 6; y < dock.y + h + 6; y++) for (let x = dock.x - 7; x < dock.x + w + 7; x++) {
     if (s.ground[cell(x, y)] !== WATER || (x >= dock.x - 1 && x <= dock.x + w && y >= dock.y - 1 && y < dock.y + h)) continue;
-    const d = Math.hypot(x + 0.5 - cx, (y + 0.5 - cy) * 1.4);
-    if (!best || d < best.d) best = { x, y, d };
+    spots.set(cell(x, y), { x, y, d: Math.hypot(x + 0.5 - cx, (y + 0.5 - cy) * 1.4) });
   }
-  return best ?? { x: Math.round(cx), y: Math.round(cy) };
+  const list = [...spots.values()].sort((a, b) => a.d - b.d), first = list[0];
+  if (!first) return { x: Math.round(cx), y: Math.round(cy) };
+  // Only water that hangs together with the first place, so that no boat ends up in a pond.
+  const open = new Set([cell(first.x, first.y)]), todo = [...open];
+  while (todo.length) { const i = todo.pop(); for (const n of [i - 1, i + 1, i - W, i + W]) if (spots.has(n) && !open.has(n)) { open.add(n); todo.push(n); } }
+  const here = s.boats.filter((b) => dockOf(capital(s)) === dock || dockOf(villageOf(s, b)) === dock), taken = [];
+  for (const b of here) {
+    const at = list.find((o) => open.has(cell(o.x, o.y)) && taken.every((q) => Math.abs(q.x - o.x) >= 3 || Math.abs(q.y - o.y) >= 2)) ?? first;
+    if (b === boat) return at;
+    taken.push(at);
+  }
+  return first;
 }
 const courses = new Map();
 /** The way over the water. Boats keep away from the banks. */
@@ -222,12 +264,18 @@ export function course(ground, a, b) {
   courses.set(key, way.reverse());
   return way.map((p) => [...p]);
 }
-/** One step for every boat: load, sail, unload. */
+/** One step for every boat: load, sail, unload, and back empty to where it belongs. */
 export function sailing(s, dt) {
+  // What no boat of a village takes along any more goes back to its barn.
+  for (const v of s.villages) {
+    const dock = dockOf(v), mine = dock ? boatsFrom(v) : [];
+    for (const [k, o] of mine.length ? Object.entries(dock.store) : []) if (o.n >= 1 && !mine.some((b) => cargoOf(s, b)[k])) { if (OUTSIDE.includes(k)) blend(dock.landed[k] ??= { n: 0, q: o.q }, o.n, o.q); else lay(s, k, dock.landed[k] ??= { n: 0, q: o.q }, o.n, o.q); delete dock.store[k]; }
+  }
   for (const boat of s.boats) {
-    const v = villageOf(s, boat), home = capital(s), away = boat.at !== 'home', here = away ? v : home, there = away ? home : v, dock = dockOf(here), goal = dockOf(there);
+    const start = startOf(s, boat), end = goalOf(s, boat), dock = dockOf(start), goal = dockOf(end), own = hereOf(s, boat) === start;
     if (!dock || !goal) continue;
-    if (!boat.dock) { const b = berth(s, dock); boat.x = b.x; boat.y = b.y; boat.dock = true; }
+    if (!boat.dock) { const b = berth(s, own ? dock : goal, boat); boat.x = b.x; boat.y = b.y; boat.dock = true; }
+    const sail = () => { const a = berth(s, dock, boat), b = berth(s, goal, boat); boat.way = own ? course(s.ground, a, b) : course(s.ground, b, a); };
     if (boat.way.length) {
       let far = BOAT * dt;
       while (far > 0 && boat.way.length) {
@@ -236,26 +284,44 @@ export function sailing(s, dt) {
         if (d <= far) { boat.x = x; boat.y = y; boat.way.shift(); far -= d; } else { boat.x += (dx / d) * far; boat.y += (dy / d) * far; far = 0; }
       }
       if (boat.way.length) continue;
+      boat.waited = 0; boat.at = boat.at === 'home' ? 'away' : 'home';
+      if (!own) continue;
       // Landed at the other end.
       for (const o of boat.load) if (OUTSIDE.includes(o.good)) blend(goal.landed[o.good] ??= { n: 0, q: o.q }, o.n, o.q); else lay(s, o.good, goal.landed[o.good] ??= { n: 0, q: o.q }, o.n, o.q, o.at);
       if (loadOf(boat) >= 1) firstTime(s, 'boat');
-      boat.load = []; boat.waited = 0; boat.at = away ? 'home' : 'away';
+      boat.sent = { hour: s.hour, goods: boat.load.map((o) => [o.good, Math.round(o.n)]) };
+      boat.load = [];
       continue;
     }
-    const list = away ? v.route.out : v.route.in, most = Math.min(step(dock).boat, step(goal).boat);
     boat.waited += dt;
+    // A moment at the quay, then back for the next load.
+    if (!own) { if (boat.waited > 0.5) sail(); continue; }
     if (boat.waited < 1) continue;
-    for (const k of Object.keys(list).sort((a, b) => rank(s, there, b) - rank(s, there, a))) {
+    const list = cargoOf(s, boat), most = step(dock).boat;
+    // What was taken off the list goes back to the landing stage.
+    for (const o of boat.load.filter((q) => !list[q.good])) { if (OUTSIDE.includes(o.good)) blend(dock.landed[o.good] ??= { n: 0, q: o.q }, o.n, o.q); else lay(s, o.good, dock.landed[o.good] ??= { n: 0, q: o.q }, o.n, o.q, o.at); boat.load.splice(boat.load.indexOf(o), 1); }
+    for (const k of Object.keys(list).sort((a, b) => rank(s, boat, b) - rank(s, boat, a))) {
       const pile = dock.store[k];
-      if (!list[k] || !(pile?.n >= 1)) continue;
-      const n = Math.floor(Math.min(pile.n, most - loadOf(boat), wanted(s, there, k)));
+      if (!(pile?.n >= 1)) continue;
+      const n = Math.floor(Math.min(pile.n, most - loadOf(boat), missing(s, boat, k)));
       if (n < 1) continue;
       const at = OUTSIDE.includes(k) ? undefined : ageOf(s, k, pile, n);
       pile.n -= n;
       const o = boat.load.find((p) => p.good === k);
       if (o) blend(o, n, pile.q); else boat.load.push({ good: k, n, q: pile.q, at });
     }
-    const other = away ? v.route.in : v.route.out, waiting = Object.keys(other).some((k) => other[k] && goal.store[k]?.n >= 6);
-    if (loadOf(boat) >= most * 0.6 || (boat.waited > 5 && (loadOf(boat) >= 1 || waiting))) boat.way = course(s.ground, berth(s, dock), berth(s, goal));
+    const n = loadOf(boat), when = boat.when ?? 'full';
+    if (n < 1 || !(boat.go || (when === 'full' ? n >= most * 0.6 || boat.waited > 5 : when > 0 && !sailsIn(s, boat)))) continue;
+    delete boat.go; boat.last = s.hour;
+    sail();
+  }
+}
+/** Before version 23 one boat went back and forth for both villages. */
+export function ownBoats(s) {
+  const left = s.boats;
+  s.boats = [];
+  for (const v of s.villages.slice(1)) {
+    const old = left.find((b) => b.village === v.id), side = old?.at === 'away' ? 'out' : 'in';
+    for (const o of ['in', 'out']) s.boats.push(old && o === side ? { ...old, side } : newBoat(s, v, o));
   }
 }

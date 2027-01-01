@@ -51,7 +51,15 @@ function put(s, b, good, n, q, at) {
   pile(s, good, s.goods[good], fit, q, at);
   if (n > fit + 0.5) { const [x, y] = doorOf(b); tell(x, y, 'The barn is full. Some goods are lost', 'done'); }
 }
-const count = (s, tier) => homes(s).filter((b) => b.family && BUILDINGS[b.type].tier === tier).length;
+// How many homes of each kind there are. Within one step of the simulation that is asked thousands of times, so it is only counted once.
+const counts = new WeakMap();
+let counting = false;
+export const countOnce = (on) => { counting = on; };
+const count = (s, tier) => {
+  let o = counting ? counts.get(s) : null;
+  if (!o || o.at !== s.hour) { o = { at: s.hour }; for (const b of homes(s)) if (b.family) { const t = BUILDINGS[b.type].tier; o[t] = (o[t] ?? 0) + 1; } counts.set(s, o); }
+  return o[tier] ?? 0;
+};
 /** What stays in the barn for the families: about two days of food. cooking: huts eat what is made of it just as well. */
 export function reserveOf(s, good, cooking = false) {
   const huts = count(s, 1), manors = count(s, 4), towns = count(s, 3) + manors, cottages = count(s, 2) + towns;
@@ -683,7 +691,7 @@ export function emptyInto(s, b) {
 }
 
 // ---------- what goes wrong ----------
-const WAITS = { ...Object.fromEntries(Object.entries(GOODS).map(([k, o]) => [k, `Waiting for ${o.name.toLowerCase()}`])), trees: 'No grown trees nearby, a new grove helps', full: 'The barn is full', way: 'The way is blocked', list: 'Write a list for the trader', coins: 'Not enough coins for the trader\'s list' };
+const WAITS = { ...Object.fromEntries(Object.entries(GOODS).map(([k, o]) => [k, `Waiting for ${o.name.toLowerCase()}`])), trees: 'No grown trees nearby, a new grove helps', full: 'The barn is full', way: 'The way is blocked', list: 'Plan a trip for the trader', coins: 'Not enough coins for the trader\'s list' };
 /** The one problem of a building, or null. icon: shown above it on the map. */
 export function problem(s, b) {
   const d = BUILDINGS[b.type];

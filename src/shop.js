@@ -67,6 +67,10 @@ export const between = (s, b = shopOf(s)) => pace(s, b) / (step(b).draw ?? 1);
 /** Hours between two people on the way here. A good name, a bigger shop and a lively valley bring more. */
 const pace = (s, b = shopOf(s)) => (1.55 - s.name / 140) / ((1 + 0.45 * grade(b) + 0.004 * wild(s).score + 0.12 * s.stage + 0.12 * wonders(s) + (s.wonders?.greatbridge ? 0.12 : 0) + 0.03 * all(s, (v) => contentHomes(v, 2)) + 0.05 * all(s, (v) => contentHomes(v, 3)) + 0.08 * all(s, (v) => contentHomes(v, 4))) * seasonOf(s).come * (knows(s, 'fame') ? 1.25 : 1) * (during(s, 'crowd') ? 2 : 1) * (s.villages.some((v) => tended(v, 'bath').length) ? 1.25 : 1));
 
+/** Hours between two people on the road to one shop, and to one inn. When more want to come, one shops for several households and takes more home. */
+const ROAD = 0.35, TABLES = 0.7;
+/** For how many customers somebody counts. */
+const heads = (v) => v.heads ?? 1;
 /** Someone comes to the shop or an inn. They stand side by side. */
 export function visit(s, who, more, to = shopOf(s)) {
   const there = villageWith(s, to);
@@ -98,7 +102,7 @@ function sell(s, v, good, most, pile, b) {
   const n = Math.min(Math.max(1, Math.round(most * (price < fair ? 1.25 : 1))), Math.floor(pile.n));
   pile.n -= n; v.got ??= good; (v.bought ??= []).push([good, n]);
   v.pays = (v.pays ?? 0) + n * price * (v.nature ? TIP : 1);
-  s.name = Math.min(100, s.name + (pile.q - 50) / 60);
+  s.name = Math.min(100, s.name + ((pile.q - 50) / 60) * heads(v));
   (s.soldToday ??= {})[good] = (s.soldToday[good] ?? 0) + n;
   sold(s, good, n, b ?? shopOf(s));
   return null;
@@ -114,7 +118,7 @@ function serve(s, v, b) {
     if (why === 'none') { const else_ = sellable.filter((k) => !s.hold[k] && !GOODS[k].meal && store[k]?.n >= 1 && !v.list.some((q) => q.good === k)).sort((a, b) => store[b].n - store[a].n)[0]; if (else_ && !sell(s, v, else_, Math.max(1, Math.round((o.n * GOODS[o.good].price) / GOODS[else_].price)), store[else_], b)) why = null; }
     if (why && !v.why) { v.why = why; v.want = o.good; }
   }
-  if (v.pays) { earn(s, at, v.pays, 'Shop'); b.earned = (b.earned ?? 0) + v.pays; s.served++; } else if (!v.merchant) { s.missed++; v.sad = true; (books.why ??= {})[v.why] = (books.why[v.why] ?? 0) + 1; s.name = Math.max(10, s.name - (v.why === 'dear' ? 0.3 : 0.5)); }
+  if (v.pays) { earn(s, at, v.pays, 'Shop'); b.earned = (b.earned ?? 0) + v.pays; s.served += heads(v); } else if (!v.merchant) { s.missed += heads(v); v.sad = true; (books.why ??= {})[v.why] = (books.why[v.why] ?? 0) + heads(v); s.name = Math.max(10, s.name - (v.why === 'dear' ? 0.3 : 0.5) * heads(v)); }
 }
 /** Guests of the inn: they eat at the tables, pay and leave. */
 function dine(s, v, dt) {
@@ -123,12 +127,12 @@ function dine(s, v, dt) {
     const { good, n } = v.list[0];
     v.phase = 'eat'; v.dir = 'up';
     const why = !b || !workersOf(capital(s), b).length ? 'nobody' : sell(s, v, good, n, b.table?.[good]);
-    if (why) { v.why = why; v.want = good; v.sad = true; s.missed++; (s.why ??= {})[why] = (s.why[why] ?? 0) + 1; s.name = Math.max(10, s.name - 0.3); leave(); return; }
+    if (why) { v.why = why; v.want = good; v.sad = true; s.missed += heads(v); (s.why ??= {})[why] = (s.why[why] ?? 0) + heads(v); s.name = Math.max(10, s.name - 0.3 * heads(v)); leave(); return; }
     v.left = 0.8;
   }
   v.left -= dt;
   if (v.left > 0) return;
-  earn(s, { x: v.x, y: v.y - 1 }, v.pays, 'Inn'); s.served++;
+  earn(s, { x: v.x, y: v.y - 1 }, v.pays, 'Inn'); s.served += heads(v);
   leave();
 }
 /** Every inn where someone works and a meal is ready has guests of its own. A market inn brings more of them. */
@@ -140,9 +144,10 @@ function hungry(s, dt, day) {
     if (!list.length) continue;
     b.guestIn = (b.guestIn ?? 1) - dt;
     if (b.guestIn > 0) continue;
-    b.guestIn = ((pace(s) * 1.6) / (BUILDINGS[b.type].draw ?? 1)) * (0.6 + chance(s.guest, day, 84) * 0.8);
+    const gap = (pace(s) * 1.6) / (BUILDINGS[b.type].draw ?? 1), many = Math.max(1, TABLES / gap);
+    b.guestIn = gap * many * (0.6 + chance(s.guest, day, 84) * 0.8);
     const good = list[Math.floor(chance(s.guest, day, 85) * list.length)];
-    visit(s, chance(s.guest, day, 86) < 0.5 ? 'visitor1' : 'visitor2', { inn: b.id, list: [{ good, n: 1 + Math.floor(chance(s.guest, day, 87) * 3) }], limit: LEAST + chance(s.guest, day, 88) * (MOST - LEAST) }, b);
+    visit(s, chance(s.guest, day, 86) < 0.5 ? 'visitor1' : 'visitor2', { inn: b.id, heads: Math.round(many), list: [{ good, n: Math.round((1 + Math.floor(chance(s.guest, day, 87) * 3)) * many) }], limit: LEAST + chance(s.guest, day, 88) * (MOST - LEAST) }, b);
   }
 }
 /** People who come for the animals pay a quarter more. */
@@ -171,11 +176,12 @@ function callers(s, b, dt, day) {
   if (s.guide && !s.served && !s.visitors.length && full >= 1) o.wait = Math.min(o.wait, 0.2);
   if (o.wait <= 0) {
     // Few people walk to an empty shop.
-    o.wait = between(s, b) * (0.6 + chance(s.guest, day, 70) * 0.8) * (full < 1 ? 2 : 1);
+    const gap = between(s, b), group = Math.max(1, ROAD / gap);
+    o.wait = gap * group * (0.6 + chance(s.guest, day, 70) * 0.8) * (full < 1 ? 2 : 1);
     const left = [...known], list = [], wish = s.wish && s.hour < s.wish.until && known.includes(s.wish.good) && chance(s.guest, day, 77) < 0.5 ? s.wish.good : null;
     const many = 1 + Math.floor(chance(s.guest, day, 71) * Math.min(3, 1 + s.stage));
-    for (let i = 0; i < many && left.length; i++) { const good = !i && wish ? wish : left[Math.floor(chance(s.guest, day, 72 + i) * left.length)]; left.splice(left.indexOf(good), 1); list.push({ good, n: Math.max(1, Math.round(basket * Math.min(16, Math.round(((9 + chance(s.guest, day, 80 + i) * 15) * (1 + 0.4 * s.stage)) / GOODS[good].price)))) }); }
-    visit(s, chance(s.guest, day, 76) < 0.5 ? 'visitor1' : 'visitor2', { list, limit: LEAST + chance(s.guest, day, 75) * (MOST - LEAST) }, b);
+    for (let i = 0; i < many && left.length; i++) { const good = !i && wish ? wish : left[Math.floor(chance(s.guest, day, 72 + i) * left.length)]; left.splice(left.indexOf(good), 1); list.push({ good, n: Math.max(1, Math.round(basket * group * Math.min(16, Math.round(((9 + chance(s.guest, day, 80 + i) * 15) * (1 + 0.4 * s.stage)) / GOODS[good].price)))) }); }
+    visit(s, chance(s.guest, day, 76) < 0.5 ? 'visitor1' : 'visitor2', { list, heads: Math.round(group), limit: LEAST + chance(s.guest, day, 75) * (MOST - LEAST) }, b);
   }
   if (s.hour % DAY >= 12 && o.lastMerchant !== day) { o.lastMerchant = day; visit(s, 'merchant', { merchant: true, limit: 1.05, cart: { n: 0 } }, b); }
   return known;
@@ -196,7 +202,7 @@ export function guests(s, dt) {
     const b = shops.find((o) => o.id === (v.shop ?? main.id)), left = free.get(b?.id) ?? 0, books = b ? booksOf(s, b) : s;
     v.phase = 'buy'; v.dir = 'up';
     v.waited = (v.waited ?? 0) + dt;
-    if (left > 0) { free.set(b.id, left - 1); v.left -= dt; if (v.left > 0) continue; serve(s, v, b); } else if (b && (v.waited < 2.5 || v.order)) continue; else { v.sad = true; v.why = 'nobody'; s.missed++; (books.why ??= {}).nobody = (books.why.nobody ?? 0) + 1; s.name = Math.max(10, s.name - 0.5); }
+    if (left > 0) { free.set(b.id, left - 1); v.left -= dt; if (v.left > 0) continue; serve(s, v, b); } else if (b && (v.waited < 2.5 || v.order)) continue; else { v.sad = true; v.why = 'nobody'; s.missed += heads(v); (books.why ??= {}).nobody = (books.why.nobody ?? 0) + heads(v); s.name = Math.max(10, s.name - 0.5 * heads(v)); }
     v.phase = 'go';
     if (!go(v.village ? s.villages.find((o) => o.id === v.village) ?? s : s, v, ...v.from)) v.gone = true;
   }

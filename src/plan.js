@@ -4,20 +4,20 @@ import { DAY, open, plotTiles, seasonOf, takes, bears } from './rules.js';
 import { growsOn, tooCold, orderOf, forgetRests } from './village.js';
 import { needed } from './needs.js';
 
-/** Shares go in steps of a tenth. */
-const WHOLE = 10;
-/** The shares for a season, in tenths. What is left over goes to what the village needs. */
+/** Shares go in steps of a twentieth, which is 5%. */
+export const WHOLE = 20;
+/** The shares for a season, in twentieths. What is left over goes to what the village needs. */
 export const sharesOf = (s, season = seasonOf(s).id) => s.plan?.[season] ?? {};
 export const plannedIn = (s, season) => Object.values(sharesOf(s, season)).reduce((n, k) => n + k, 0);
-export function setShare(s, season, crop, tenths) {
-  const list = { ...sharesOf(s, season) }, most = WHOLE - plannedIn(s, season) + (list[crop] ?? 0), n = Math.max(0, Math.min(most, tenths));
+export function setShare(s, season, crop, parts) {
+  const list = { ...sharesOf(s, season) }, most = WHOLE - plannedIn(s, season) + (list[crop] ?? 0), n = Math.max(0, Math.min(most, parts));
   if (n) list[crop] = n; else delete list[crop];
   s.plan = { ...s.plan, [season]: list };
   forgetRests(s);
 }
 export function copyPlan(s, from, to) { s.plan = { ...s.plan, [to]: { ...sharesOf(s, from) } }; forgetRests(s); }
 export function clearPlan(s, season) { s.plan = { ...s.plan, [season]: {} }; forgetRests(s); }
-/** Takes over what grows now, rounded to tenths. */
+/** Takes over what grows now, rounded to 5%. */
 export function planAsSown(s, season) {
   const n = {}, cells = s.plots.flatMap((p) => p.cells).map((c) => c.crop ?? c.plan).filter(Boolean);
   for (const k of cells) n[k] = (n[k] ?? 0) + 1;
