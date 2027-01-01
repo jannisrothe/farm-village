@@ -422,7 +422,7 @@ for (const type of ['pointerup', 'pointercancel']) addEventListener(type, () => 
 /** Why the plants of a farm are thirsty, and what helps. */
 const thirst = (farm) => (g.waterFor(s, farm) ? 'There is water, but the farmers can\'t keep up. More hands or a better can help.' : g.wellsOf(s, farm).length ? 'The wells of this farm give too little water. Improve one or build another.' : 'This farm has no well close by, so water comes from far away. Build one near it.');
 const DOING = { fell: 'Felling a tree', make: 'At work inside', load: 'Loading a cart', swap: 'On the way with a cart', bring: 'Bringing the cart back', fetch: 'Fetching food', home: 'Carrying food home', teach: 'Teaching', tend: 'At work inside', order: 'Looking after the fields', sow: 'Digging and sowing', water: 'Watering', harvest: 'Harvesting', chop: 'Felling a marked tree', fill: 'Fetching water', build: 'Building', leave: 'Setting off for another village', unpack: 'Coming back from another village', store: 'Carrying the harvest to the farm' };
-const IDLE = { list: 'Waiting for a trip with a list', packs: 'Waiting for the goods to sell', coins: 'Waiting: not enough coins for your list', enough: 'Resting: there is enough in the barn', quiet: 'Nothing to do right now', carrier: 'Waiting for a carrier from the barn', ...Object.fromEntries(Object.entries(g.GOODS).map(([k, o]) => [k, `Waiting for ${o.name.toLowerCase()}`])), trees: 'No grown trees nearby', full: 'Waiting: the barn is full', way: 'The way is blocked' };
+const IDLE = { turn: 'Goes next, once the other trader has set off', list: 'Waiting for a trip with a list', packs: 'Waiting for the goods to sell', coins: 'Waiting: not enough coins for your list', enough: 'Resting: there is enough in the barn', quiet: 'Nothing to do right now', carrier: 'Waiting for a carrier from the barn', ...Object.fromEntries(Object.entries(g.GOODS).map(([k, o]) => [k, `Waiting for ${o.name.toLowerCase()}`])), trees: 'No grown trees nearby', full: 'Waiting: the barn is full', way: 'The way is blocked' };
 const PLACES = { shop: 'the farm shop', dock: 'the landing stage', tradepost: 'the merchant house' };
 const GUEST = { visitor1: 'A lady from the next village', visitor2: 'A traveller', merchant: 'The merchant' };
 const small = (good) => g.GOODS[good].name.toLowerCase();
@@ -571,19 +571,20 @@ function card() {
         if (list.length > 5) note(`and ${list.length - 5} more`);
         if (!list.length) note('Nothing to do right now.');
       } else if (b.type === 'dock') {
-        const list = (o) => Object.entries(o).filter(([, q]) => q.n >= 1).map(([k, q]) => `${Math.floor(q.n)} ${small(k)}`).join(', ') || 'nothing', mine = g.boatsFrom(s);
-        note(s.villages.length > 1 ? `The landing stage of ${s.title}. Its ${mine.length > 1 ? 'boats sail' : 'boat sails'} to ${listed(mine.map((o) => g.goalOf(s, o).title)) ?? 'other villages'}. Whoever works here brings in what arrives, carriers of the barn bring what is to be loaded.` : 'Boats start as soon as there is a second village.');
-        for (const o of mine) { out.push(el('h3', `To ${g.goalOf(s, o).title}`)); note(boatNow(o)); const q = el('div', '', { className: 'pair' }); q.append(sendButton(o, card), el('button', 'Goods and times', { onclick: () => { picked = null; book = { page: 'valley', tab: 'Boats', boat: o.id }; holding = false; card(); pages(); } })); out.push(q); }
+        const list = (o) => Object.entries(o).filter(([, q]) => q.n >= 1).map(([k, q]) => `${Math.floor(q.n)} ${small(k)}`).join(', ') || 'nothing', mine = g.boatsFrom(s), ships = g.shipsOf(s, s);
+        note(s.villages.length > 1 ? `The landing stage of ${s.title}. Its ${mine.length > 1 ? 'boats sail' : 'boat sails'} to ${listed([...new Set(mine.map((o) => g.goalOf(s, o).title))]) ?? 'other villages'}. Whoever works here brings in what arrives, carriers of the barn bring what is to be loaded.` : 'Boats to your other villages start as soon as there is a second one. Trading boats can take surplus down the river right away.');
+        for (const [n, o] of [...mine, ...ships].entries()) { out.push(el('h3', boatName(o, n ? [...mine, ...ships].slice(0, n) : []))); note(boatNow(o)); const q = el('div', '', { className: 'pair' }); q.append(sendButton(o, card), el('button', 'Goods and times', { onclick: () => { picked = null; book = { page: 'valley', tab: 'Boats', boat: o.id }; holding = false; card(); pages(); } })); out.push(q); }
         rows.push(['Ready for boats', list(b.store)], ['Just landed', list(b.landed)], ['One boat carries', step(b).boat]); table();
+        if (!ships.length) pair(['Sell surplus by boat', () => { picked = null; book = { page: 'valley', tab: 'Boats', from: s.id, ship: true }; }]);
         if (s.villages.length < 2) pair(['Open the valley', () => { picked = null; book = { page: 'valley', tab: 'Villages' }; }]);
         staff(b);
       } else if (b.type === 'tradepost') {
-        const gone = g.onRoad(s, b), next = g.nextTrip(s, b), list = (o) => Object.entries(o).filter(([, q]) => q.n >= 1).map(([k, q]) => `${Math.floor(q.n)} ${small(k)}`).join(', ') || 'nothing';
-        note(gone ? tripNow(gone) : next ? `Next trip: ${listed(g.stopsOf(b, next).map(placeName))}.` : 'Write a list, and the trader sets off with a cart and your coins. What a neighbour has and pays changes from day to day.');
-        if (gone?.trek) meter((s.hour - gone.trek.from) / (gone.trek.back - gone.trek.from));
+        const roads = g.roads(s, b), next = g.nextTrip(s, b), list = (o) => Object.entries(o).filter(([, q]) => q.n >= 1).map(([k, q]) => `${Math.floor(q.n)} ${small(k)}`).join(', ') || 'nothing';
+        for (const p of roads) { note(tripNow(p)); if (p.trek) meter((s.hour - p.trek.from) / (p.trek.back - p.trek.from)); }
+        if (!roads.length) note(next ? `Next trip: ${listed(g.going(s, b, next).map(placeName))}.` : 'Write a list, and the trader sets off with a cart and your coins. What a neighbour has and pays changes from day to day.');
         if (b.last) for (const t of report(b.last)) note(t);
-        rows.push(['Ready to sell', list(b.store)], ['Just brought', list(b.landed)], ['The cart holds', g.cartRoom(s, b)]); table();
-        pair(['Trips', () => { picked = null; book = { page: 'valley', tab: 'Neighbours', at: 'trips' }; }], ['Lists', () => { picked = null; book = { page: 'valley', tab: 'Neighbours', at: next ? g.stopsOf(b, next)[0] : 'salt' }; }]);
+        rows.push(['Ready to sell', list(b.store)], ['Just brought', list(b.landed)], ['One cart holds', g.cartRoom(s, b)]); table();
+        pair(['Trips', () => { picked = null; book = { page: 'valley', tab: 'Neighbours', at: 'trips' }; }], ['Lists', () => { picked = null; book = { page: 'valley', tab: 'Neighbours', at: next ? g.going(s, b, next)[0] : 'salt' }; }], ['Surplus', () => { picked = null; book = { page: 'valley', tab: 'Neighbours', at: 'surplus' }; }]);
         staff(b);
       } else if (b.type === 'steward') {
         steward(b, out, note, pair);
@@ -1202,7 +1203,6 @@ function valleyPage(out) {
       row('icon_map', s.seen[id] ? `New village in the ${g.LANDS[id].name.toLowerCase()}` : g.LANDS[id].name, s.seen[id] ? [`It will be called ${o.title}. A boat brings two families, and a landing stage, a barn, a builders\' yard, a well, a farm and two huts are ready when they arrive. Then you can build here as you do at home. This takes:`, list] : 'Not explored yet. Send someone there from the Map tab.', button('Start village', can, () => { const r = g.found(s, id); if (!r.ok) return say(r.why); const b = r.village.buildings.find((q) => q.type === 'barn'); camera.x = b.x + 2; camera.y = b.y + 3; v.keep(); book = null; })).classList.toggle('up', !!s.seen[id]);
     }
   } else {
-    if (!s.boats.length) return out.push(el('p', 'Boats sail as soon as there is a second village. Every landing stage has boats of its own.'));
     boatsPage(out, again, row, visit);
   }
 }
@@ -1213,27 +1213,44 @@ function choice(label, options, now, run) {
   pick.onchange = () => run(options.find(([value]) => String(value) === pick.value)[0]);
   return pick;
 }
-const SAILS = { full: 'When it is well loaded', 1: 'Every day', 2: 'Every 2 days', 3: 'Every 3 days', 6: 'Once a season', hand: 'Only when I send it' };
+const SAILS = { full: 'By itself, as soon as it is well loaded', always: 'By itself, again and again with whatever is there', 1: 'Every day', 2: 'Every 2 days', 3: 'Every 3 days', 6: 'Once a season', hand: 'Only when I send it' };
 const hoursText = (h) => (h > 36 ? `${Math.round(h / 24)} days` : count(Math.max(1, Math.ceil(h)), 'hour'));
 /** What a boat is doing, in one sentence. */
 function boatNow(boat) {
+  if (boat.ship) return shipNow(boat);
   const from = g.startOf(s, boat).title, to = g.goalOf(s, boat).title, load = boat.load.filter((o) => o.n >= 1).map((o) => `${Math.round(o.n)} ${small(o.good)}`).join(', '), when = boat.when ?? 'full';
-  if (g.atStart(s, boat)) return `Loading in ${from}. On board: ${load || 'nothing yet'}. ${boat.go ? 'It sails in a moment.' : when === 'hand' ? 'It waits until you send it.' : when === 'full' ? 'It sails as soon as it is well loaded, or after a few hours.' : g.sailsIn(s, boat) ? `It sails in ${hoursText(g.sailsIn(s, boat))}.` : 'It sails as soon as something is on board.'}`;
+  if (g.atStart(s, boat)) return `Loading in ${from}. On board: ${load || 'nothing yet'}. ${boat.go ? 'It sails in a moment.' : when === 'hand' ? 'It waits until you send it.' : when === 'full' ? 'It sails as soon as it is well loaded, or after a few hours.' : when === 'always' ? 'It sails again in a moment, with whatever is there.' : g.sailsIn(s, boat) ? `It sails in ${hoursText(g.sailsIn(s, boat))}.` : 'It sails as soon as something is on board.'}`;
   return boat.load.length ? `On the way to ${to} with ${load}.` : `On the way back to ${from}.${boat.go ? ' Then it goes again.' : ''}`;
 }
-const sendButton = (boat, after) => el('button', boat.go ? 'Call it off' : g.atStart(s, boat) ? 'Send it now' : 'Send it again when it is back', { onclick: () => { if (boat.go) delete boat.go; else { const r = g.sendBoat(s, boat); sound.play(r.ok ? 'pop' : 'no'); say(r.ok ? (g.atStart(s, boat) ? `The boat sets off for ${g.goalOf(s, boat).title}.` : 'It goes again as soon as it is back.') : `${r.why}.`); } holding = false; after(); save(); } });
+const aboard = (boat) => boat.load.filter((o) => o.n >= 1).map((o) => `${Math.round(o.n)} ${small(o.good)}`).join(', ');
+/** What a trading boat is doing. */
+function shipNow(boat) {
+  const when = boat.when ?? 'full';
+  if (boat.home) return `On the way back with ${Math.round(boat.coins)} coins.`;
+  if (!g.moored(boat)) return `On the way down the river${aboard(boat) ? ` with ${aboard(boat)}` : ''}.`;
+  return `Loading surplus. On board: ${aboard(boat) || 'nothing yet'}. ${boat.go ? 'It sails as soon as something is on board.' : when === 'hand' ? 'It waits until you send it.' : when === 'full' ? 'It sails as soon as it is well loaded, or after a few hours.' : when === 'always' ? 'It sails again in a moment, with whatever is there.' : g.sailsIn(s, boat) ? `It sails in ${hoursText(g.sailsIn(s, boat))}.` : 'It sails as soon as something is on board.'}`;
+}
+/** Its destination, with a number if others before it go there as well. */
+const boatName = (boat, before) => { const name = (o) => (o.ship ? 'Trading boat' : `To ${g.goalOf(s, o).title}`), n = before.filter((o) => name(o) === name(boat)).length; return `${name(boat)}${n ? `, boat ${n + 1}` : ''}`; };
+const shipButton = (boat, after) => el('button', boat.go ? 'Call it off' : g.moored(boat) ? 'Send it now' : 'Send again', { onclick: () => { if (boat.go) delete boat.go; else boat.go = true; holding = false; after(); save(); } });
+const sendButton = (boat, after) => boat.ship ? shipButton(boat, after) : el('button', boat.go ? 'Call it off' : g.atStart(s, boat) ? 'Send it now' : 'Send again', { onclick: () => { if (boat.go) delete boat.go; else { const r = g.sendBoat(s, boat); sound.play(r.ok ? 'pop' : 'no'); say(r.ok ? (g.atStart(s, boat) ? `The boat sets off for ${g.goalOf(s, boat).title}.` : 'It goes again as soon as it is back.') : `${r.why}.`); } holding = false; after(); save(); } });
 /** The boats of one landing stage: what they take along, and when they sail. */
 function boatsPage(out, again, row, visit) {
-  const clicked = s.boats.find((b) => b.id === book.boat), from = clicked ? g.startOf(s, clicked) : s, mine = g.boatsFrom(from), at = from.buildings.find((b) => b.type === 'dock' && b.built >= 1);
-  const towns = el('div', '', { className: 'tabs' }); for (const n of s.villages) { const o = el('button', `From ${n.title}`, { onclick: again(() => { book.boat = g.boatsFrom(n)[0]?.id; if (!book.boat) say(`${n.title} needs a landing stage first.`); }) }); o.setAttribute('aria-pressed', n === from); towns.append(o); } out.push(towns);
+  const known = [...s.boats, ...(s.ships ?? [])].find((b) => b.id === book.boat), clicked = known?.ship ? null : known, from = known ? (known.ship ? g.villageOf(s, known) : g.startOf(s, known)) : s.villages.find((n) => n.id === book.from) ?? s, ship = known ? !!known.ship : !!book.ship, mine = g.boatsFrom(from), at = from.buildings.find((b) => b.type === 'dock' && b.built >= 1);
+  const towns = el('div', '', { className: 'tabs' }); for (const n of s.villages) { const o = el('button', `From ${n.title}`, { onclick: again(() => { Object.assign(book, { from: n.id, boat: undefined, ship: !g.boatsFrom(n).length }); }) }); o.setAttribute('aria-pressed', n === from); towns.append(o); } out.push(towns);
   if (!at) return out.push(el('p', `${from.title} needs a landing stage before boats can sail from here.`));
-  if (!mine.length) return out.push(el('p', 'The other village has no landing stage.'));
+  const routes = mine.filter((b) => g.fleet(s, b)[0] === b), pick = el('div', '', { className: 'tabs' }), onShip = ship || !mine.length;
+  for (const b of routes) { const o = el('button', `To ${g.goalOf(s, b).title}`, { onclick: again(() => { book.boat = b.id; }) }); o.setAttribute('aria-pressed', !onShip && !!clicked === true ? g.fleet(s, clicked)[0] === b : !onShip && b === routes[0]); pick.append(o); }
+  const sells = el('button', 'Sell surplus', { onclick: again(() => { Object.assign(book, { from: from.id, boat: undefined, ship: true }); }) }); sells.setAttribute('aria-pressed', onShip); pick.append(sells); out.push(pick);
+  if (onShip) return shipsPage(out, from, again, row);
   const boat = mine.includes(clicked) ? clicked : mine[0], to = g.goalOf(s, boat), list = g.cargoOf(s, boat), room = g.boatRoom(s, boat);
-  if (mine.length > 1) { const pick = el('div', '', { className: 'tabs' }); for (const b of mine) { const o = el('button', `To ${g.goalOf(s, b).title}`, { onclick: again(() => { book.boat = b.id; }) }); o.setAttribute('aria-pressed', b === boat); pick.append(o); } out.push(pick); }
   out.push(el('h3', `${from.title} to ${to.title}`));
-  row('icon_boat', `Holds ${room} goods`, boatNow(boat), visit(at.x + 1, at.y + 1));
+  const crew = g.fleet(s, boat);
+  for (const [n, b] of crew.entries()) row('icon_boat', crew.length > 1 ? `Boat ${n + 1}, holds ${room} goods` : `Holds ${room} goods`, boatNow(b), sendButton(b, pages));
+  out.push(moreButton('Add a boat', crew.length, g.boatCost(crew.length - 1), again(() => { const r = g.moreBoats(s, boat, from); say(r.ok ? 'Another boat is ready at the landing stage.' : `${r.why}.`); })));
   const when = el('label', 'Sails '); when.append(choice('When the boat sails', g.SAILS.map((k) => [k, SAILS[k]]), boat.when ?? 'full', (k) => again(() => g.setSail(s, boat, k))())); out.push(when);
-  const go = el('div', '', { className: 'tabs' }); go.append(sendButton(boat, pages)); out.push(go);
+  if (crew.length > 1) out.push(el('p', 'All boats on this route take the same goods and sail by the same rule.'));
+  const go = el('div', '', { className: 'tabs' }); if (boat.when === 'hand') go.append(el('button', 'Let it sail by itself', { onclick: again(() => g.setSail(s, boat, 'full')) })); go.append(visit(at.x + 1, at.y + 1)); out.push(go);
   const has = (q, k) => Math.floor(g.OUTSIDE.includes(k) ? q[k] : q.goods[k].n), names = (k) => `${has(from, k)} in ${from.title}, ${has(to, k)} in ${to.title}`;
   const amounts = [...new Set([5, 10, 20, 40, 60, 100, 150, 200].filter((n) => n < room).concat(room))], put = (k, n) => again(() => { if (g.setCargo(s, boat, k, n)) say(`${to.title} no longer sends ${small(k)} here, or it would go back and forth.`); });
   const all = Object.keys(g.GOODS), on = all.filter((k) => list[k]), here = on.filter((k) => list[k] !== true || has(from, k) || has(to, k) || at.store[k]?.n >= 1), later = on.filter((k) => !here.includes(k));
@@ -1247,6 +1264,28 @@ function boatsPage(out, again, row, visit) {
   if (off.length) out.push(el('h3', 'Add goods'));
   for (const k of off.sort((a, b) => has(from, b) - has(from, a))) row(`icon_${k}`, g.GOODS[k].name, names(k), el('button', 'Add', { ariaLabel: `Add ${small(k)}`, onclick: put(k, true) }));
 }
+/** A button for one more boat, with its price. */
+function moreButton(text, now, cost, run) { const full = now >= g.MOST, b = el('button', full ? `${now} of ${g.MOST} boats` : `${text}: ${cost.coins} coins, ${cost.planks} planks`, { className: 'hire', disabled: full, onclick: run }); return b; }
+/** Trading boats of a landing stage, and what they may take. */
+function shipsPage(out, from, again, row) {
+  const all = g.shipsOf(s, from), room = g.shipRoom(from);
+  out.push(el('h3', `Trading boats of ${from.title}`), el('p', `They take surplus to towns down the river and come back with coins after about a day. They only carry what you choose below, and only after your other boats have what they need. One holds ${room} goods.`));
+  for (const [n, b] of all.entries()) row('icon_boat', `Trading boat${all.length > 1 ? ` ${n + 1}` : ''}`, [shipNow(b), ...(b.sold ? [`Sold last time: ${b.sold.goods.map(([k, m, c]) => `${m} ${small(k)} for ${c}`).join(', ')} coins.`] : [])], sendButton(b, pages));
+  out.push(moreButton(all.length ? 'Add a trading boat' : 'Buy a trading boat', all.length, g.boatCost(all.length), again(() => { const r = g.moreShips(s, from); say(r.ok ? 'The trading boat is ready at the landing stage.' : `${r.why}.`); })));
+  if (all.length) { const when = el('label', 'Sails '); when.append(choice('When the trading boats sail', g.SAILS.map((k) => [k, SAILS[k]]), all[0].when ?? 'full', (k) => again(() => g.setSail(s, all[0], k))())); out.push(when); }
+  surplusList(out, from, again);
+}
+/** What counts as surplus in a village: everything above a number you choose. */
+function surplusList(out, q, again) {
+  const keeps = g.KEEPS.map((n) => [n, n ? `Sell all above ${n}` : 'Sell all of it']), set = (k) => (n) => again(() => g.keepBack(q, k, n === '' ? null : n))();
+  out.push(el('h3', `Surplus of ${q.title}`), el('p', 'Choose how much stays in the barn, and the rest is sold for much less than in your shop: half the usual value at best, and a fifth once a lot was sold. Prices recover within a few days. What your families, workshops and builders need always stays.'));
+  const every = el('div', '', { className: 'tabs' }); every.append(choice('Surplus of everything', [['-', 'Set a rule for everything'], ['', 'Sell nothing'], ...keeps], '-', (n) => { if (n !== '-') set(null)(n); })); out.push(every);
+  for (const k of g.EXTRA.filter((o) => q.surplus?.[o] !== undefined || q.goods[o].n >= 1).sort((a, b) => q.goods[b].n - q.goods[a].n)) {
+    const now = q.surplus?.[k], extra = g.surplusOf(q, k), r = el('div', '', { className: `row${now === undefined ? ' off' : ''}` }), t = el('div');
+    t.append(el('strong', g.GOODS[k].name), el('p', `${Math.floor(q.goods[k].n)} in the barn${now === undefined ? '' : `, ${extra} too many`}. Pays about ${coins(g.bulkPrice(s, k, q.goods[k].q))} each now`));
+    r.append(icon(`icon_${k}`, 44), t, choice(`Surplus of ${small(k)}`, [['', 'Keep it'], ...keeps], now ?? '', set(k))); out.push(r);
+  }
+}
 const placeName = (id) => g.NEIGHBOURS[id].name.toLowerCase(), daysText = (n) => (n === 1 ? '1 day' : `${Math.round(n * 2) / 2} days`);
 /** Where the trader is, in one sentence. */
 function tripNow(p) {
@@ -1259,23 +1298,26 @@ function report(o) {
   const list = (what) => what.map(([k, n, c]) => `${n} ${small(k)} for ${c}`).join(', '), out = [];
   if (o.got.length) out.push(`Bought last time: ${list(o.got)} coins.`);
   if (o.sold.length) out.push(`Sold last time: ${list(o.sold)} coins.`);
+  if (o.extra?.length) out.push(`Surplus sold last time: ${list(o.extra)} coins.`);
   if (o.missed.length) out.push(`Not brought: ${o.missed.map(([k, n, why]) => `${n} ${small(k)}, ${why}`).join('; ')}.`);
   return out;
 }
 /** Lists for the trader: what to buy in another village, and what to sell there. */
 function neighboursPage(out, s, again) {
-  const b = g.postOf(s), gone = b && g.onRoad(s, b), pick = el('div', '', { className: 'tabs' });
-  if (!g.NEIGHBOURS[book.at] && !(b && book.at === 'trips')) book.at = b && g.tripsOf(b).length ? 'trips' : 'salt';
+  const b = g.postOf(s), gone = b ? g.roads(s, b) : [], pick = el('div', '', { className: 'tabs' });
+  if (!g.NEIGHBOURS[book.at] && !(b && ['trips', 'surplus'].includes(book.at))) book.at = b && g.tripsOf(b).length ? 'trips' : 'salt';
   if (b) { const t = el('button', 'Trips', { onclick: again(() => { book.at = 'trips'; }) }); t.setAttribute('aria-pressed', book.at === 'trips'); pick.append(t); }
   for (const [k, q] of Object.entries(g.NEIGHBOURS)) { const t = el('button', q.name, { onclick: again(() => { book.at = k; }) }); t.setAttribute('aria-pressed', k === book.at); pick.append(t); }
+  if (b) { const t = el('button', 'Surplus', { onclick: again(() => { book.at = 'surplus'; }) }); t.setAttribute('aria-pressed', book.at === 'surplus'); pick.append(t); }
   if (book.at === 'trips') { out.push(pick); return tripsPage(out, s, b, gone, again); }
+  if (book.at === 'surplus') { out.push(pick, el('p', 'Traders fill what room is left on their carts with surplus. The goods on your lists always come first.')); return surplusList(out, s, again); }
   const id = book.at, o = g.NEIGHBOURS[id], m = g.marketOf(s, id);
   out.push(pick, el('p', `${o.text} ${o.days === 0.5 ? 'Half a day' : o.days === 1 ? 'A day' : `${o.days} days`} each way. ${m.trust ? `Trust: ${m.trust < 25 ? 'just beginning' : m.trust < 60 ? 'growing' : m.trust < 90 ? 'good' : 'full'}. Every trade makes their goods a little cheaper.` : 'They don\'t know you yet. Every trade makes their goods a little cheaper.'}`));
   if (!b) { const site = s.buildings.find((q) => q.type === 'tradepost'); out.push(el('p', site ? 'The builders are still at work on the merchant house.' : 'Build a merchant house to send a trader there.')); if (!site) out.push(el('button', 'Build one', { onclick: () => choose('tradepost', 'homes') })); }
   const plan = b && g.planOf(b, id), used = (list) => Object.values(list).reduce((n, q) => n + (q.n ?? q), 0);
   if (b) {
     if (!vil.workersOf(s, b).length) { const hire = vil.canHire(s, b); out.push(el('p', 'Nobody works at the merchant house yet.', { className: 'bad' })); if (hire.ok) out.push(hireButton(b, () => { pages(); panels(); })); if (!hire.ok) out.push(el('p', `${hire.why}.`)); }
-    if (gone) out.push(el('p', tripNow(gone)));
+    for (const p of gone) out.push(el('p', tripNow(p)));
   }
   /** A number with a button on each side. */
   const turn = (label, text, less, more) => { const t = el('div', '', { className: 'set' }); t.append(el('button', '−', { ariaLabel: `Less: ${label}`, disabled: !less, onclick: again(less ?? (() => {})) }), el('span', text), el('button', '+', { ariaLabel: `More: ${label}`, disabled: !more, onclick: again(more ?? (() => {})) })); return t; };
@@ -1296,31 +1338,32 @@ function neighboursPage(out, s, again) {
   }
   if (!b) return;
   const ready = g.listed(b, id), trips = g.tripsOf(b).filter((t) => t.stops.includes(id)), foot = el('div', '', { className: 'tabs foot' });
-  foot.append(el('button', 'Send the trader now', { disabled: !ready, onclick: again(() => { const t = g.tripsOf(b).find((q) => q.stops.length === 1 && q.stops[0] === id) ?? g.addTrip(s, b, [id]); t.go = true; say(gone ? 'The trader goes there after this trip.' : 'The trader gets ready.'); }) }), el('button', trips.length ? 'See the trips' : 'Plan a trip there', { disabled: !ready && !trips.length, onclick: again(() => { if (!trips.length) g.addTrip(s, b, [id], 'need'); book.at = 'trips'; }) }));
+  foot.append(...(trips.some((t) => t.when === 'always') ? [] : [el('button', 'Go there again and again', { disabled: !ready, onclick: again(() => { const t = trips.find((q) => q.stops.length === 1) ?? g.addTrip(s, b, [id]); t.when = 'always'; say('Traders go there by themselves now, whenever there is something to trade.'); }) })]), el('button', 'Send a trader once', { disabled: !ready, onclick: again(() => { const t = g.tripsOf(b).find((q) => q.stops.length === 1 && q.stops[0] === id) ?? g.addTrip(s, b, [id]); t.go = true; say(gone.length >= vil.workersOf(s, b).length ? 'The next trader who is back goes there.' : 'The trader gets ready.'); }) }), el('button', trips.length ? 'See the trips' : 'Plan a trip there', { disabled: !ready && !trips.length, onclick: again(() => { if (!trips.length) g.addTrip(s, b, [id], 'always'); book.at = 'trips'; }) }));
   out.push(foot, el('p', trips.length ? `Part of ${count(trips.length, 'trip')}. Under Trips you choose when the trader goes, and which places come one after the other.` : 'Under Trips you choose when the trader goes, and which places come one after the other.'));
   if (b.last?.stops?.includes(id)) out.push(...report(b.last).map((t) => el('p', t)));
 }
-const SETS = { need: 'When something is needed', 1: 'Every day', 2: 'Every 2 days', 3: 'Every 3 days', 6: 'Once a season', hand: 'Only when I send it' };
+const SETS = { always: 'By itself, again and again', need: 'When something is needed', 1: 'Every day', 2: 'Every 2 days', 3: 'Every 3 days', 6: 'Once a season', hand: 'Only when I send it' };
 /** The trader's trips: which places one after the other, and when. */
 function tripsPage(out, s, b, gone, again) {
   const trips = g.tripsOf(b), next = g.nextTrip(s, b), ids = Object.keys(g.NEIGHBOURS);
-  out.push(el('p', `Each trip can go to several places, one after the other. The wagon holds ${g.cartRoom(s, b)} goods. What to buy and sell is on the list of each place.`));
+  out.push(el('p', `Each trip can go to several places, one after the other. ${count(vil.workersOf(s, b).length, 'trader')} of ${vil.placesOf(s, b)}, and each cart holds ${g.cartRoom(s, b)} goods. What to buy and sell is on the list of each place.${vil.placesOf(s, b) < 4 ? ' A better merchant house has room for more traders.' : ''}`));
+  if (vil.workersOf(s, b).length && vil.workersOf(s, b).length < vil.placesOf(s, b) && vil.canHire(s, b).ok) out.push(hireButton(b, () => { pages(); panels(); }));
   if (!vil.workersOf(s, b).length) { const hire = vil.canHire(s, b); out.push(el('p', 'Nobody works at the merchant house yet.', { className: 'bad' })); if (hire.ok) out.push(hireButton(b, () => { pages(); panels(); })); }
-  if (gone) out.push(el('p', tripNow(gone)));
+  for (const p of gone) out.push(el('p', tripNow(p)));
   trips.forEach((t, i) => {
-    const box = el('div', '', { className: 'trip' }), head = el('div', '', { className: 'bar' }), stops = el('div', '', { className: 'stops' }), busy = gone?.haul.trip === t.id, todo = g.stopsOf(b, t);
+    const box = el('div', '', { className: 'trip' }), head = el('div', '', { className: 'bar' }), stops = el('div', '', { className: 'stops' }), busy = gone.some((p) => p.haul.trip === t.id), todo = g.going(s, b, t), free = gone.length < vil.workersOf(s, b).length;
     head.append(el('strong', `${i + 1}. ${t.stops.map((id) => g.NEIGHBOURS[id].name).join(', then ')}`), cross(again(() => g.dropTrip(b, t)))); head.lastChild.setAttribute('aria-label', 'Remove this trip');
     for (let n = 0; n < Math.min(ids.length, t.stops.length + 1); n++) stops.append(choice(`Stop ${n + 1}`, [...(n || t.stops.length > 1 ? [['', n < t.stops.length ? 'Leave it out' : 'Add a stop']] : []), ...ids.map((id) => [id, g.NEIGHBOURS[id].name])], t.stops[n] ?? '', (id) => again(() => g.setStop(t, n, id))()));
     const when = el('label', 'Goes '); when.append(choice('When this trip starts', g.SETS.map((k) => [k, SETS[k]]), t.when, (k) => again(() => { t.when = k; })()));
-    const says = !todo.length ? 'Nothing to do there yet. Write a list for one of these places.' : busy ? 'Under way now.' : t.go ? (gone ? 'Comes next, as soon as the trader is back.' : 'The trader gets ready.') : t.when === 'hand' ? 'Waits until you send it.' : t.when > 0 ? (g.tripIn(s, t) ? `Goes again in ${hoursText(g.tripIn(s, t))}.` : 'Due now.') : t === next ? 'Something is needed, so this one comes next.' : 'Nothing is needed right now.', skip = t.stops.filter((id) => !todo.includes(id));
-    const list = (what, get) => todo.flatMap((id) => Object.entries(b.plans[id][what]).map(([k, o]) => `${get(o)} ${small(k)}`)).join(', '), buys = list('buy', (o) => o.n), sells = list('sell', (o) => o);
-    const acts = el('div', '', { className: 'tabs' }); acts.append(el('button', t.go ? 'Call it off' : busy ? 'Send it again' : 'Send it now', { disabled: !todo.length, onclick: again(() => { if (t.go) delete t.go; else t.go = true; }) }), ...t.stops.map((id) => el('button', `List: ${placeName(id)}`, { onclick: again(() => { book.at = id; }) })), ...(i ? [el('button', 'Move up', { onclick: again(() => g.tripUp(b, t)) })] : []));
+    const says = !todo.length ? 'Nothing to do there yet. Write a list for one of these places, or choose surplus to sell.' : t.go ? (free ? 'The trader gets ready.' : 'Comes next, as soon as a trader is back.') : busy ? `Under way now.${t.when === 'always' ? ' It starts again by itself.' : ''}` : t.when === 'hand' ? 'Waits until you send it.' : t.when > 0 ? (g.tripIn(s, t) ? `Goes again in ${hoursText(g.tripIn(s, t))}.` : 'Due now.') : t === next ? (t.when === 'always' ? 'There is something to trade, so this one comes next.' : 'Something is needed, so this one comes next.') : t.when === 'always' ? 'Nothing to trade right now. It starts by itself as soon as there is.' : 'Nothing is needed right now.', skip = t.stops.filter((id) => !todo.includes(id));
+    const list = (what, get) => todo.flatMap((id) => Object.entries(b.plans?.[id]?.[what] ?? {}).map(([k, o]) => `${get(o)} ${small(k)}`)).join(', '), buys = list('buy', (o) => o.n), sells = list('sell', (o) => o);
+    const acts = el('div', '', { className: 'tabs' }); if (t.when === 'hand') acts.append(el('button', 'Repeat by itself', { onclick: again(() => { t.when = 'always'; }) })); acts.append(el('button', t.go ? 'Call it off' : busy ? 'Send it again' : 'Send it now', { disabled: !todo.length, onclick: again(() => { if (t.go) delete t.go; else t.go = true; }) }), ...t.stops.map((id) => el('button', `List: ${placeName(id)}`, { onclick: again(() => { book.at = id; }) })), ...(i ? [el('button', 'Move up', { onclick: again(() => g.tripUp(b, t)) })] : []));
     box.append(head, stops, when, el('p', `${daysText(g.daysOf(todo.length ? todo : t.stops))} there and back. ${says}${todo.length && skip.length ? ` No list for the ${listed(skip.map(placeName))}, so the trader leaves it out.` : ''}`), ...(sells ? [el('p', `Sells: ${sells}.`)] : []), ...(buys ? [el('p', `Buys: ${buys}.`)] : []), acts);
-    const load = todo.reduce((n, id) => n + Object.values(b.plans[id].sell).reduce((m, o) => m + o, 0), 0); if (load > g.cartRoom(s, b)) box.append(el('p', `${load} goods to sell are too many for one trip. The first places come first.`, { className: 'bad' }));
+    const load = todo.reduce((n, id) => n + Object.values(b.plans?.[id]?.sell ?? {}).reduce((m, o) => m + o, 0), 0); if (load > g.cartRoom(s, b)) box.append(el('p', `${load} goods to sell are too many for one trip. The first places come first.`, { className: 'bad' }));
     out.push(box);
   });
-  out.push(el('button', 'Add a trip', { className: 'hire', onclick: again(() => g.addTrip(s, b, [ids.find((id) => g.listed(b, id) && !trips.some((t) => t.stops.includes(id))) ?? ids[0]])) }));
-  out.push(el('p', '"When something is needed": the trader goes when half of a good on the lists is used up, or when everything to sell is there. Trips you send by hand come first, and bring everything on the lists.'));
+  out.push(el('button', 'Add a trip', { className: 'hire', onclick: again(() => g.addTrip(s, b, [ids.find((id) => g.listed(b, id) && !trips.some((t) => t.stops.includes(id))) ?? ids[0]], 'always')) }));
+  out.push(el('p', '"By itself, again and again": traders go as long as something to buy is missing, the place still wants your goods, or there is surplus to sell. "When something is needed": the trader goes when half of a good on the lists is used up, or when everything to sell is there. Trips you send by hand come first, and bring everything on the lists.'));
   if (b.last) out.push(el('h3', `Last trip${b.last.stops ? `: ${b.last.stops.map((id) => g.NEIGHBOURS[id].name).join(', ')}` : ''}`), ...report(b.last).map((t) => el('p', t)));
 }
 const USES = { salt: 'For pickles, and for homes', glass: 'For jars, manors and the greenhouse', tea: 'For homes, and for guests at the inn', nutcake: 'For homes and the farm shop', lemon: 'For homes, and for lemonade from the fruit press', spice: 'For homes, and for finer stew, soup and cake' };

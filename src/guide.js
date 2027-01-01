@@ -131,10 +131,10 @@ export const EXPLAIN = {
   pottery: ['Clay and jars', 'The pottery needs clay from a clay pit and a little wood. Juice, jam and pickles need its jars.'],
   press: ['The fruit press', 'Fills fruit into jars as juice. Guests drink it at the inn.'],
   pickler: ['Pickles', 'Vegetables, jars and a little salt become pickles, which never go bad. Your trader buys the salt.'],
-  tradepost: ['The merchant house', 'Its trader travels to other villages. Under Valley, Neighbours you write a list for each place, and plan the trips.'],
+  tradepost: ['The merchant house', 'Its trader travels to other villages. Under Valley, Neighbours you write a list for each place, and plan the trips. A better house has room for more traders.'],
   weaver: ['Clothes', 'Flax becomes linen here, and a tailor makes clothes from it. Townhouses want them.'],
   school: ['The school', 'A teacher from a townhouse or manor earns knowledge. Choose what to learn under Village, Knowledge.'],
-  dock: ['The landing stage', 'Boats carry goods between your villages. Each village needs one, with someone who works there.'],
+  dock: ['The landing stage', 'Boats carry goods between your villages. Each village needs one, with someone who works there. Trading boats can also sell surplus down the river.'],
   up: ['Upgrades', 'Better tools work at once. Bigger steps take the builders a few hours. A yellow arrow above a building means it can grow into something better. The arrow goes once you have looked, or after a day. Village, Upgrades always lists everything.'],
 };
 /** Which card belongs to something from the build bar. */

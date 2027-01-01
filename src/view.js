@@ -432,7 +432,7 @@ export function view(canvas) {
     // Plots, trees, fences and finished buildings lie in the tiles already. Here comes what moves, what is marked, and what is being built.
     if (['road', 'trail', 'plot'].includes(ghost?.what) || select?.kind === 'plot') for (const n of near) for (const p of n.plots) if (ghost?.what || select.ref === p.id) pointer(ways(n).gate.get(p.id), put);
     // A boat passes under a bridge, so it is painted first.
-    for (const b of s.boats) if (b.dock) put(Math.abs(b.y - ROAD_Y) < 4 || s.villages[0].buildings.some((o) => o.type === 'greatbridge' && Math.abs(b.y - o.y - 1) < 4) ? -7 : b.y + 0.9, () => boat(b));
+    for (const b of [...s.boats, ...(s.ships ?? [])]) if (b.dock) put(Math.abs(b.y - ROAD_Y) < 4 || s.villages[0].buildings.some((o) => o.type === 'greatbridge' && Math.abs(b.y - o.y - 1) < 4) ? -7 : b.y + 0.9, () => boat(b));
     // The great bridge too: its deck lies on the ground, and people walk over it.
     for (const n of near) for (const b of n.buildings) if (b.type === 'greatbridge') put(-6, () => {
       const done = b.built >= 1, box = sprite(done ? 'greatbridge' : 'greatbridge0', b.x + 4, b.y + (done ? 3.4 : 3.1), { hit: { kind: 'building', ref: b.id }, mark: mark('building', b.id), alpha: done ? 1 : 0.75 + 0.25 * Math.min(1, b.built * 3) });

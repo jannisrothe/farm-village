@@ -243,9 +243,11 @@ export function carry(s, p, b) {
     if (m && !workersOf(s, to).length) continue;
     const w = wants(s, to), some = w.goods[0]?.n ?? 0;
     if (!some) continue;
-    const all = Math.min(w.room, w.goods.reduce((n, o) => n + o.n, 0)), fill = m ? 0 : sum(to.store) / step(to).shelf;
+    const all = Math.min(w.room, w.goods.reduce((n, o) => n + o.n, 0)), fill = m ? 0 : w.fill ?? sum(to.store) / step(to).shelf;
     let worth = 0;
-    if (m && GOODS[w.goods[0].good].meal) worth = 90 - (60 * (to.table?.[w.goods[0].good]?.n ?? 0)) / tableOf(to);
+    // Surplus for the boats only goes when nothing else has to be carried.
+    if (w.rest) worth = 5;
+    else if (m && GOODS[w.goods[0].good].meal) worth = 90 - (60 * (to.table?.[w.goods[0].good]?.n ?? 0)) / tableOf(to);
     else if (m) { const lacks = parts.filter(([k]) => w.goods.some((o) => o.good === k)); worth = 90 - 9 * Math.min(...(lacks.length ? lacks : parts).map(([k, n]) => have(s, to, k) / n)); }
     else if (to.type === 'tradepost') worth = 75;
     else if (all >= (fill < 0.2 ? 2 : 8)) worth = (isShop(to) ? (fill < 0.15 ? 105 : 85) : 65) - 60 * fill;

@@ -24,6 +24,7 @@ export * from './festival.js';
 import { stands, atFeast, toFeast, celebrate, feastOver } from './festival.js';
 export * from './steward.js';
 export * from './trade.js';
+export * from './surplus.js';
 export { PROJECTS, partOf, lacking, supplied, wonders, give, spare as spareFor, bridgeX } from './projects.js';
 export const DAY = 24;
 export const SOIL_COST = 1, GROVE_COST = 3;
