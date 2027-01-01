@@ -1240,7 +1240,7 @@ const hoursText = (h) => (h > 36 ? `${Math.round(h / 24)} days` : count(Math.max
 function boatNow(boat) {
   if (boat.ship) return shipNow(boat);
   const from = g.startOf(s, boat).title, to = g.goalOf(s, boat).title, load = boat.load.filter((o) => o.n >= 1).map((o) => `${Math.round(o.n)} ${small(o.good)}`).join(', '), when = boat.when ?? 'full';
-  if (g.atStart(s, boat)) return `Loading in ${from}. On board: ${load || 'nothing yet'}. ${boat.go ? 'It sails in a moment.' : when === 'hand' ? 'It waits until you send it.' : when === 'full' ? 'It sails as soon as it is well loaded, or after a few hours.' : when === 'always' ? 'It sails again in a moment, with whatever is there.' : g.sailsIn(s, boat) ? `It sails in ${hoursText(g.sailsIn(s, boat))}.` : 'It sails as soon as something is on board.'}`;
+  if (g.atStart(s, boat)) return `Loading in ${from}. On board: ${load || 'nothing yet'}. ${g.waitsForCarriers(s, boat) ? 'The carriers of the barn have not brought anything yet. The longer it waits, the sooner they come, and more carriers help.' : boat.go ? 'It sails in a moment.' : when === 'hand' ? 'It waits until you send it.' : when === 'full' ? 'It sails as soon as it is well loaded, or after a few hours.' : when === 'always' ? 'It sails again in a moment, with whatever is there.' : g.sailsIn(s, boat) ? `It sails in ${hoursText(g.sailsIn(s, boat))}.` : 'It sails as soon as something is on board.'}`;
   return boat.load.length ? `On the way to ${to} with ${load}.` : `On the way back to ${from}.${boat.go ? ' Then it goes again.' : ''}`;
 }
 const aboard = (boat) => boat.load.filter((o) => o.n >= 1).map((o) => `${Math.round(o.n)} ${small(o.good)}`).join(', ');

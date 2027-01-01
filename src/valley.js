@@ -240,13 +240,19 @@ export function shipments(s, dock) {
   // Surplus for trading boats lies beside the other goods and takes no room from them.
   const need = asked(s), extra = forShips(s, s, dock, need), more = boatsFrom(s).length - new Set(boatsFrom(s).map((b) => b.village)).size, left = Math.floor(step(dock).shelf + more * step(dock).boat - sum(dock.store) + extra.lies);
   const carried = (k) => s.people.reduce((n, p) => n + (p.trip?.to === dock.id && p.cart?.good === k ? p.cart.n : 0), 0);
-  const goods = Object.entries(need).map(([good, n]) => ({ good, n: Math.floor(Math.min(left, n - (dock.store[good]?.n ?? 0) - carried(good), spare(s, good, dock))) })).filter((o) => o.n >= 1).sort((a, b) => b.n * (GOODS[b.good]?.price ?? 2) - a.n * (GOODS[a.good]?.price ?? 2));
+  // Every route has room for a full load of its own, so that goods for one village never keep those for another away.
+  const routes = boatsFrom(s).filter((b) => fleet(s, b)[0] === b).map((b) => { const list = Object.keys(cargoOf(s, b)), most = fleet(s, b).length * step(dock).boat, has = list.reduce((n, k) => n + (dock.store[k]?.n ?? 0) + carried(k), 0) + fleet(s, b).reduce((n, o) => n + (atStart(s, o) ? loadOf(o) : 0), 0); return { list, free: most - has, full: has / most }; });
+  const own = (good) => routes.filter((r) => r.list.includes(good)), roomOf = (good) => Math.max(left, ...own(good).map((r) => r.free)), late = (good) => Math.min(...own(good).map((r) => (r.full < 0.5 ? 0 : 1)));
+  // Routes with little ready come first, then whatever is worth most.
+  const goods = Object.entries(need).map(([good, n]) => ({ good, n: Math.floor(Math.min(roomOf(good), n - (dock.store[good]?.n ?? 0) - carried(good), spare(s, good, dock))) })).filter((o) => o.n >= 1).sort((a, b) => late(a.good) - late(b.good) || b.n * (GOODS[b.good]?.price ?? 2) - a.n * (GOODS[a.good]?.price ?? 2));
   // Other villages first, then what is too much. rest: nothing but surplus is left to bring.
   const rest = !goods.length, fill = (sum(dock.store) - extra.lies) / step(dock).shelf;
   let free = extra.room - s.people.reduce((n, p) => n + (p.trip?.to === dock.id && p.trip.leg === 'out' && p.cart && !goods.some((o) => o.good === p.cart.good) ? p.cart.n : 0), 0);
   for (const o of extra.goods) { const had = goods.find((q) => q.good === o.good), n = Math.min(free, o.n - (had?.n ?? 0)); if (n < 1) continue; free -= n; if (had) had.n += n; else goods.push({ good: o.good, n }); }
-  return { room: Math.max(0, left) + Math.max(0, extra.room), goods, rest, fill };
+  return { room: Math.max(0, left, ...goods.map((o) => o.n)) + Math.max(0, extra.room), goods, rest, fill };
 }
+/** Whether an empty boat waits only because the carriers of the barn have not come yet. */
+export const waitsForCarriers = (s, boat) => { const from = startOf(s, boat), dock = dockOf(from); return !!dock && atStart(s, boat) && loadOf(boat) < 1 && Object.keys(cargoOf(s, boat)).some((k) => !(dock.store[k]?.n >= 1) && missing(s, boat, k) >= 1 && spare(from, k, dock) >= 1); };
 /** The water next to a landing stage, clear of everything. Every boat that comes here has a place of its own. */
 export function berth(s, dock, boat = null) {
   const { w, h } = BUILDINGS.dock, cx = dock.x + w / 2, cy = dock.y + h / 2, spots = new Map();

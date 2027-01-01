@@ -258,19 +258,23 @@ export function carry(s, p, b) {
     if (s.people.some((q) => q.trip?.to === to.id && byId(s, q.job)?.type === 'barn' && (m ? q.trip.leg !== 'back' : q.trip.leg === 'load'))) continue;
     if (m && !workersOf(s, to).length) continue;
     const w = wants(s, to), some = w.goods[0]?.n ?? 0;
-    if (!some) continue;
+    if (!some) { delete to.late; continue; }
     const all = Math.min(w.room, w.goods.reduce((n, o) => n + o.n, 0)), fill = m ? 0 : w.fill ?? sum(to.store) / step(to).shelf;
     let worth = 0;
     // Surplus for the boats only goes when nothing else has to be carried.
-    if (w.rest) worth = 5;
+    // The longer a landing stage waits, the more it counts. Otherwise busy carriers would never get there. Surplus waits longer.
+    const late = to.type === 'dock' ? s.hour - (to.late ??= s.hour) : 0;
+    if (w.rest) worth = 5 + 3 * late;
     else if (m && GOODS[w.goods[0].good].meal) worth = 90 - (60 * (to.table?.[w.goods[0].good]?.n ?? 0)) / tableOf(to);
     else if (m) { const lacks = parts.filter(([k]) => w.goods.some((o) => o.good === k)); worth = 90 - 9 * Math.min(...(lacks.length ? lacks : parts).map(([k, n]) => have(s, to, k) / n)); }
     else if (to.type === 'tradepost') worth = 75;
-    else if (all >= (fill < 0.2 ? 2 : 8)) worth = (isShop(to) ? (fill < 0.15 ? 105 : 85) : 65) - 60 * fill;
+    else if (all >= (fill < 0.2 ? 2 : 8)) worth = (isShop(to) ? (fill < 0.15 ? 105 : 85) : 65) - 60 * fill + 8 * late;
     if (worth > 0) list.push({ to, worth: worth - Math.hypot(to.x - b.x, to.y - b.y) / 3 });
   }
   if (!list.length) return false;
-  start(s, p, b, list.sort((x, y) => y.worth - x.worth)[0].to);
+  const { to } = list.sort((x, y) => y.worth - x.worth)[0];
+  start(s, p, b, to);
+  if (p.trip) delete to.late;
   return !!p.trip;
 }
 /** A workshop that has waited for hours although the barn has what it needs. */
