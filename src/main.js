@@ -453,6 +453,8 @@ function card() {
   box.hidden = !picked;
   goals();
   if (!picked) return;
+  // Whoever looks at a building has seen that it can be improved, so its arrow goes.
+  if (picked.kind === 'building') { const b = s.buildings.find((o) => o.id === picked.ref); if (b) vil.sawOffer(s, b); }
   /** Who works here, and a way to send or call back someone. */
   const staff = (b, text) => {
     const here = vil.workersOf(s, b), places = vil.placesOf(s, b), trade = g.BUILDINGS[b.type].trade;

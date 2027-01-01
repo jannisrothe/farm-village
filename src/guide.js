@@ -135,7 +135,7 @@ export const EXPLAIN = {
   weaver: ['Clothes', 'Flax becomes linen here, and a tailor makes clothes from it. Townhouses want them.'],
   school: ['The school', 'A teacher from a townhouse or manor earns knowledge. Choose what to learn under Village, Knowledge.'],
   dock: ['The landing stage', 'Boats carry goods between your villages. Each village needs one, with someone who works there.'],
-  up: ['Upgrades', 'Better tools work at once. Bigger steps take the builders a few hours. A yellow arrow above a building means it can grow into something better.'],
+  up: ['Upgrades', 'Better tools work at once. Bigger steps take the builders a few hours. A yellow arrow above a building means it can grow into something better. The arrow goes once you have looked, or after a day. Village, Upgrades always lists everything.'],
 };
 /** Which card belongs to something from the build bar. */
 export const topicOf = (id) => (BUILDINGS[id]?.tier === 1 ? 'hut' : ['road', 'trail'].includes(id) ? 'path' : DECOR[id] || id === 'grove' ? 'decor' : id);

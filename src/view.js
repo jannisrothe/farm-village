@@ -1,8 +1,8 @@
 // Draws the valley. Knows nothing about rules beyond reading the state.
 import { W, H, cell, chance, WATER, GRASS, TREES, paved, riverAt, armAt, onWater, regionAt, MARKS, ROAD_Y } from './map.js';
-import { BUILDINGS, mixOf, DRY, changed, grown, reachOf, seasonOf, ways, outputsOf, sellers, isShop, customersAt, HALL, STALLS, LODGE_REACH, WELL_NEAR, riseOf, seen, treesOn, shapeOf, sizeOf, troubleOf, spent, wellsOf, farmsAt, shopOf, doorOf, FEASTS, MIDDLE, TABLES, lampsLit } from './rules.js';
+import { BUILDINGS, mixOf, DRY, changed, grown, reachOf, seasonOf, ways, outputsOf, sellers, isShop, customersAt, HALL, STALLS, LODGE_REACH, WELL_NEAR, seen, treesOn, shapeOf, sizeOf, troubleOf, spent, wellsOf, farmsAt, shopOf, doorOf, FEASTS, MIDDLE, TABLES, lampsLit } from './rules.js';
 import { PROJECTS } from './projects.js';
-import { problem, charm, canMoveUp } from './village.js';
+import { problem, charm, offersUp } from './village.js';
 import { nature } from './nature.js';
 import { works } from './upgrades.js';
 import { block, forget as repaint, BLOCK, KEPT } from './ground.js';
@@ -867,7 +867,7 @@ export function view(canvas) {
       if (bx < -6 * camera.tile || by < -4 * camera.tile || bx > wide || by > high + 6 * camera.tile) continue;
       // What a building lacks is looked up twice a second, not for every picture.
       let known = lacks.get(b);
-      if (!known || time > known.till) { const up = riseOf(b.type); lacks.set(b, known = { till: time + 0.4 + (b.id % 8) * 0.03, name: up && s.stage >= up.stage && !b.work && canMoveUp(s, b).ok ? 'eq_up' : problem(s, b)?.icon }); }
+      if (!known || time > known.till) lacks.set(b, known = { till: time + 0.4 + (b.id % 8) * 0.03, name: offersUp(s, b) ? 'eq_up' : problem(s, b)?.icon });
       const { name } = known;
       if (!name) continue;
       const [, , , h] = places[drawn(b)], [sx, sy] = toScreen(b.x + sizeOf(b).w / 2, b.y + (b.face % 2 ? 3.1 : 2.1) - (h / 64) * 1.02 - 0.3 + Math.sin(time * 2.4 + b.id) * 0.06);

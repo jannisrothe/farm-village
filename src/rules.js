@@ -12,7 +12,7 @@ import { supplied, advance, bridgeFits, PROJECTS } from './projects.js';
 import { SEASON_DAYS, SEASONS, STAGES, CROPS, GOODS, OUTSIDE, BUILDINGS, DECOR, PATHS, WELL_NEAR, FAMILIES, IMPORTS, HOME_MORE, ROOMS, RIVER_NEAR, CHARACTERS, makesOf, outputOf, riseOf, ABROAD, FRUIT, HALL, STALLS } from './data.js';
 import { hauling, away, unpack, trading, marketDay, addTrip } from './trade.js';
 import { lay, badIn, perish, ageOf } from './fresh.js';
-import { countOnce, jobWork, finishTrip, tripWay, shopping, finishShopping, newDay, wants, planOrders, orderOf, foremanOf, canLead, lead, tenths, canMoveUp, problems, placesOf, workersOf, candidates, canWork, assign, emptyInto, growsOn, stays, barnTakes, enough } from './village.js';
+import { countOnce, jobWork, finishTrip, tripWay, shopping, finishShopping, newDay, wants, planOrders, orderOf, foremanOf, canLead, lead, tenths, canMoveUp, noteOffers, problems, placesOf, workersOf, candidates, canWork, assign, emptyInto, growsOn, stays, barnTakes, enough } from './village.js';
 
 export * from './data.js';
 export * from './shop.js';
@@ -849,7 +849,7 @@ export function moveUp(s, b) {
   if (!can.ok) return can;
   const rise = riseOf(b.type);
   book(s, 'Building', -rise.coins); s.planks -= rise.planks; s.bricks -= rise.bricks ?? 0; s.goods.glass.n -= rise.glass ?? 0;
-  Object.assign(b, { turn: BUILDINGS[b.type].next, work: 0.001, order: s.order++ });
+  Object.assign(b, { turn: BUILDINGS[b.type].next, work: 0.001, order: s.order++ }); delete b.offer;
   return yes;
 }
 
@@ -1193,7 +1193,7 @@ function oneStep(s, dt) {
   for (const [i, at] of Object.entries(s.young)) if (s.hour - at >= GROWN) delete s.young[i];
   const beats = Math.floor(s.hour * BEATS + 1e-6) - Math.floor((s.hour - dt) * BEATS + 1e-6);
   if (beats) for (const v of s.villages) { fieldsGrow(v, beats / BEATS); settlers(v); planOrders(v); }
-  if (Math.floor(s.hour) > Math.floor(s.hour - dt)) for (const v of s.villages) { perish(v); wear(v); wellsFill(v); for (const k of v.lost) if (!k.startsWith('fell') || Math.floor(s.hour) % DAY === 0) v.lost.delete(k); } // What one person could not reach is tried again every hour. Woodcutters have other trees, so for them once a day is enough.
+  if (Math.floor(s.hour) > Math.floor(s.hour - dt)) for (const v of s.villages) { perish(v); wear(v); wellsFill(v); noteOffers(v); for (const k of v.lost) if (!k.startsWith('fell') || Math.floor(s.hour) % DAY === 0) v.lost.delete(k); } // What one person could not reach is tried again every hour. Woodcutters have other trees, so for them once a day is enough.
   if (nextStage(s)?.ready) { s.stage++; news.push({ kind: 'stage', stage: s.stage }); }
   if (Math.floor(s.hour / DAY + 1e-9) > before) {
     for (const v of s.villages) { fade(v); newDay(v); thrownAway(v); for (const b of ready(v, 'well')) { b.usedBefore = b.used ?? {}; b.used = {}; } }

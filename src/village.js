@@ -678,6 +678,11 @@ export function canMoveUp(s, b) {
   if (s.goods.glass.n < (rise.glass ?? 0)) return no(`Needs ${rise.glass} glass. A trader buys it in the salt village`);
   return { ok: true };
 }
+/** Notes when a building could first be improved. */
+export const noteOffers = (s) => { for (const b of s.buildings) if (b.offer === undefined && riseOf(b.type) && canMoveUp(s, b).ok) b.offer = s.hour; };
+/** Whether the arrow above a building still shows: for a day, or until someone has looked at the card. It comes back for the next level only. */
+export const offersUp = (s, b) => !!riseOf(b.type) && s.hour - (b.offer ?? s.hour) < DAY && canMoveUp(s, b).ok;
+export const sawOffer = (s, b) => { if (offersUp(s, b)) b.offer = s.hour - DAY; };
 /** Only this recipe from now on. What is left inside goes back to the barn. */
 export function cook(s, b, n) {
   if ((b.recipe ?? 0) === n) return;
