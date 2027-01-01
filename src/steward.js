@@ -1,11 +1,11 @@
 // A steward runs a village by your rules and never spends more a day than you allow.
-import { DAY, CROPS, BUILDINGS, RISE, homes, ready, familyOf, farms, farmersOf, unhired, tilesOf, doorOf, go, open, sow, place, addPlot, plotTiles, livedIn, foodFor, wellNear, costOf, moveUp, person, tell, touch, hired, stored, room, grown, markTree, tilesPer, upgrades, buy, spent } from './rules.js';
+import { DAY, CROPS, BUILDINGS, RISE, homes, ready, familyOf, farms, farmersOf, unhired, tilesOf, doorOf, go, open, sow, place, addPlot, changePlot, freeTiles, SOIL_COST, plotTiles, livedIn, foodFor, wellNear, costOf, moveUp, person, tell, touch, hired, stored, room, grown, markTree, tilesPer, upgrades, buy, spent } from './rules.js';
 import { W, TREES, placeAt } from './map.js';
 import { hire, bestCrop, nextCrop, cure, canMoveUp, placesOf, workersOf, problem } from './village.js';
-import { freeSpot, freePlot } from './valley.js';
+import { freeSpot, freePlot, widerPlot } from './valley.js';
 
 const no = (why) => ({ ok: false, why });
-export const RULES = { spend: 200, sow: true, homes: 12, improve: true, staff: true };
+export const RULES = { spend: 200, sow: true, homes: 12, improve: true, staff: true, sized: true };
 /** Money a steward never touches. */
 export const PURSE = 100;
 export const stewardOf = (s) => s.people.find((p) => p.steward) ?? null;
@@ -44,9 +44,23 @@ export function stewardSows(s, p, most, buys = (crop, tiles) => sow(s, crop, til
   const rest = tiles.filter((_, i) => bare[i] && help[i] === undefined), crop = !rest.length ? null : p.again ? nextCrop(s, p) : bestCrop(s, p, most);
   if (crop) buys(crop, rest);
 }
+/** Plots a steward draws, the largest first. Each can also lie the other way round. */
+const SIZES = [[12, 10], [12, 8], [10, 8], [10, 6], [8, 6], [7, 5], [6, 4], [4, 4]];
+/** Seeds for a tile of a usual crop, so that a new plot can also be sown. */
+const SEED = 2;
+/** Gives a farm with idle hands more land: a new plot as large as farmers, money and space allow, or a larger one where the steward drew one before. */
+function moreLand(s, b, coins, pay) {
+  const most = Math.min(freeTiles(s, b), Math.floor(coins / (SOIL_COST + SEED)));
+  const draw = () => { for (const [w, h] of SIZES) if (w * h <= most) { const box = find(s, `plot${b.id} ${w}`, () => freePlot(s, b, w, h) ?? (w === h ? null : freePlot(s, b, h, w))); if (box) { const can = pay(() => addPlot(s, box, b.id)); if (can.ok) can.plot.drawn = true; return can.ok; } } return false; };
+  const widen = () => s.plots.some((p) => { if (p.farm !== b.id || !p.drawn) return false; const box = find(s, `wide${p.id} ${Math.floor(most / 8)}`, () => widerPlot(s, p, most)); return !!box && pay(() => changePlot(s, p, box)).ok; });
+  // A little room makes a plot larger, and small plots come last.
+  return most >= 24 ? draw() || widen() : widen() || draw();
+}
 /** One look around: at most one thing is built, everything else is put in order. */
 function round(s, r) {
   const left = () => Math.min(r.spend - r.spent, s.coins - PURSE);
+  // Every plot a steward drew once was 4 by 4. Those may grow now.
+  if (!r.sized) { for (const p of s.plots) if (p.w === 4 && p.h === 4) p.drawn = true; r.sized = true; }
   const pay = (run) => { const had = s.coins, done = run(); r.spent += Math.max(0, had - s.coins); return done; };
   if (r.staff) {
     // One person everywhere first, then the farms are filled up.
@@ -57,7 +71,7 @@ function round(s, r) {
   const forSeeds = () => Math.min(left(), r.spend * 0.5 - (r.seeds ?? 0));
   // With a full barn, sowing would only waste seeds.
   if (r.sow && stored(s) < room(s) * 0.8) {
-    for (const b of farms(s)) { const hands = farmersOf(s, b).length; if (hands && tilesOf(s, b) + 16 <= hands * tilesPer(b) && left() >= 16) { const box = find(s, `plot${b.id}`, () => freePlot(s, b, 4, 4)); if (box) pay(() => addPlot(s, box, b.id)); } }
+    for (const b of farms(s)) { const hands = farmersOf(s, b).length; if (hands && freeTiles(s, b) >= 8 && left() >= 24) moreLand(s, b, left(), pay); }
     for (const p of s.plots) {
       if (s.hour < p.wait) continue;
       const bare = p.cells.filter((c) => !c.crop && !c.plan).length;

@@ -343,7 +343,7 @@ const end = (e) => {
   const d = drag;
   if (e.type === 'pointerup' && !d.pinch) {
     if (d.grip) {
-      if (edit) { const r = g.changePlot(s, d.grip.p, edit.box); if (!r.ok) say(r.why); else if (r.coins) float(edit.box.x + edit.box.w / 2, edit.box.y, `−${r.coins}`, 'coin'); picked.tile = null; save(); } else pick(e);
+      if (edit) { const r = g.changePlot(s, d.grip.p, edit.box); if (r.ok) delete d.grip.p.drawn; if (!r.ok) say(r.why); else if (r.coins) float(edit.box.x + edit.box.w / 2, edit.box.y, `−${r.coins}`, 'coin'); picked.tile = null; save(); } else pick(e);
     } else if (!d.pan) { if (tool === 'clear') over = under(e); use(); }
     else if (d.far < 6 && picked?.gate) {
       const at = gateHere(e);
@@ -754,7 +754,7 @@ function steward(b, out, note, pair) {
   const p = g.stewardOf(s), r = s.rules;
   if (!p) {
     const next = g.applicants(s)[0];
-    note('A steward sows bare plots, builds huts, improves homes and finds people for the workshops. You decide how much may be spent a day.');
+    note('A steward sows bare plots, draws new ones as large as the farmers manage, builds huts, improves homes and finds people for the workshops. You decide how much may be spent a day.');
     if (next) pair([`Appoint ${next.p.name} ${next.from.buildings.find((o) => o.id === next.p.home).family} from ${next.from.title}`, () => { const can = g.appoint(s); if (!can.ok) say(can.why); }]); else note('Only people from townhouses can become stewards, and one of the family stays at home.');
     return;
   }

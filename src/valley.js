@@ -109,6 +109,22 @@ export function freePlot(s, b, w, h) {
   }
   return best;
 }
+/** A plot of this farm made as large as it can be where it lies, with a tile of air around it, or null. more: how many tiles it may gain. */
+export function widerPlot(s, p, more) {
+  const taken = builtOn(s, true), mine = (x, y) => x >= p.x && y >= p.y && x < p.x + p.w && y < p.y + p.h;
+  let box = { x: p.x, y: p.y, w: p.w, h: p.h };
+  const grow = (o) => {
+    if (o.w * o.h - p.w * p.h > more) return false;
+    for (let y = o.y - 1; y <= o.y + o.h; y++) for (let x = o.x - 1; x <= o.x + o.w; x++) if (!mine(x, y) && taken(x, y)) return false;
+    return plotFits(s, o, { own: p, farm: p.farm }).ok;
+  };
+  for (let on = true; on;) {
+    const { x, y, w, h } = box, across = [{ x, y, w: w + 1, h }, { x: x - 1, y, w: w + 1, h }], down = [{ x, y, w, h: h + 1 }, { x, y: y - 1, w, h: h + 1 }];
+    const next = (w <= h ? [...across, ...down] : [...down, ...across]).find(grow);
+    if (next) box = next; else on = false;
+  }
+  return box.w * box.h > p.w * p.h ? box : null;
+}
 /** Everything a new village takes, and whether it is there. */
 export function foundingNeeds(s) {
   const home = capital(s), coins = foundingCoins(s), food = Math.floor(spareFood(home));
