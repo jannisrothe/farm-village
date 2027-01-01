@@ -143,7 +143,7 @@ export const holdOf = (s, b) => step(b).hold * (knows(s, 'springs') ? 1.25 : 1);
 /** What runs into a well in a day: less in summer, half as much during a dry wind. */
 export const refillOf = (s, b) => holdOf(s, b) * (seasonOf(s).id === 'summer' ? 0.8 : 1) * (during(s, 'dry') ? 0.5 : 1);
 /** How far it is from a well to a farm: to the farmhouse or to the closest of its plots. */
-const wellToFarm = (s, b, farm) => { const { w, h } = sizeOf(b), x = b.x + w / 2, y = b.y + h / 2, off = (o) => Math.hypot(Math.max(o.x - x, 0, x - o.x - o.w), Math.max(o.y - y, 0, y - o.y - o.h)); return Math.min(off({ x: farm.x, y: farm.y, ...sizeOf(farm) }), ...s.plots.filter((p) => p.farm === farm.id).map(off)); };
+export const wellToFarm = (s, b, farm) => { const { w, h } = sizeOf(b), x = b.x + w / 2, y = b.y + h / 2, off = (o) => Math.hypot(Math.max(o.x - x, 0, x - o.x - o.w), Math.max(o.y - y, 0, y - o.y - o.h)); return Math.min(off({ x: farm.x, y: farm.y, ...sizeOf(farm) }), ...s.plots.filter((p) => p.farm === farm.id).map(off)); };
 /** The wells the farmers of a farm use, for all of its plots. */
 export const wellsOf = (s, farm) => (farm ? ready(s, 'well').filter((b) => wellToFarm(s, b, farm) <= step(b).pump) : []);
 /** The farms that fetch water from a well. */
@@ -854,7 +854,7 @@ export function moveUp(s, b) {
 }
 
 // ---------- work ----------
-const openSite = (b) => (b.built < 1 && (!PROJECTS[b.type] || supplied(b))) || b.work;
+export const openSite = (b) => (b.built < 1 && (!PROJECTS[b.type] || supplied(b))) || b.work;
 
 export const hasLodge = (s) => ready(s, 'lodge').length > 0;
 function builderChores(s) {

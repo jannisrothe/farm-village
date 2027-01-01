@@ -754,7 +754,7 @@ function steward(b, out, note, pair) {
   const p = g.stewardOf(s), r = s.rules;
   if (!p) {
     const next = g.applicants(s)[0];
-    note('A steward sows bare plots, draws new ones as large as the farmers manage, builds huts, improves homes and finds people for the workshops. You decide how much may be spent a day.');
+    note('A steward sows bare plots, draws new ones as large as the farmers manage, builds wells for the farms, builds huts, improves homes and finds people for the workshops. When nobody is free for work, new homes come first. You decide how much may be spent a day.');
     if (next) pair([`Appoint ${next.p.name} ${next.from.buildings.find((o) => o.id === next.p.home).family} from ${next.from.title}`, () => { const can = g.appoint(s); if (!can.ok) say(can.why); }]); else note('Only people from townhouses and manors can become stewards, and one of the family stays at home.');
     return;
   }
@@ -764,7 +764,9 @@ function steward(b, out, note, pair) {
   const spend = steps('spend', [0, 50, 100, 200, 400, 800, 1600]), homes = steps('homes', [0, 4, 8, 12, 16, 20, 30, 40, 50, 60]);
   line(`Up to ${r.spend} coins a day`, ['Less', () => spend(-1)], ['More', () => spend(1)]);
   line(`Build up to ${r.homes} homes`, ['Less', () => homes(-1)], ['More', () => homes(1)]);
-  for (const [key, text] of [['sow', 'Sow bare plots and draw new ones'], ['improve', 'Improve happy homes'], ['staff', 'Find people for workshops']]) { const label = el('label'), tick = el('input', '', { type: 'checkbox', checked: r[key] }); if (r[key]) tick.setAttribute('checked', ''); tick.onchange = () => { r[key] = tick.checked; holding = false; card(); save(); }; label.append(tick, text); out.push(label); }
+  for (const [key, text] of [['sow', 'Sow bare plots, draw new ones, build farms and wells'], ['improve', 'Improve happy homes'], ['staff', 'Find people for workshops']]) { const label = el('label'), tick = el('input', '', { type: 'checkbox', checked: r[key] }); if (r[key]) tick.setAttribute('checked', ''); tick.onchange = () => { r[key] = tick.checked; holding = false; card(); save(); }; label.append(tick, text); out.push(label); }
+  const wait = { food: 'there is too little food in the barn for another family', wood: 'there is too little wood for a hut', coins: 'there are not enough coins', limit: 'the coins for today are spent', room: 'there is no free place for a hut. Clear trees or make room' }[r.wait];
+  if (wait) note(`No new homes right now: ${wait}.`);
   pair(['Dismiss', () => g.dismiss(s)]);
 }
 
